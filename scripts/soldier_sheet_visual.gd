@@ -30,8 +30,17 @@ const HIT_SHADER: Shader = preload("res://shaders/soldier_hit_flash.gdshader")
 @export var reference_height_px: float = 150.0
 ## Множитель размера вспышки у дула; 1.0 соответствует студии.
 @export_range(0.5, 4.0, 0.1) var flash_size_multiplier: float = 1.0
+## Тень по силуэту у каждого солдата. По умолчанию выключена: почти не видна, а стоит спрайт и разрыв батча на солдата.
+@export var draw_shadow: bool = false
+## Голубое свечение забрала, оружия и брони (маска SheetGlow). Выключено ради FPS: на экране почти не видно. true вернёт свечение.
+@export var draw_glow: bool = false
 
 static var _additive_material: CanvasItemMaterial
+static var _tint_materials: Dictionary = {}
+## Слой тела и слой свечения разнесены: все тела (обычный материал) идут подряд, потом все свечения (ADD),
+## иначе порядок «тело, свечение, тело, свечение…» рвёт батч на каждом солдате.
+const BODY_Z: int = 1
+const GLOW_Z: int = 2
 static var _flash_texture: GradientTexture2D
 
 var available: bool = false
@@ -75,10 +84,7 @@ func set_accent(enabled: bool, color: Color = Color.WHITE, flash_multiplier: flo
 	flash_size_multiplier = _base_flash_multiplier * (flash_multiplier if enabled else 1.0)
 	if enabled:
 		_accent_flash_texture = _make_flash_texture(color)
-		if _tint_material == null:
-			_tint_material = ShaderMaterial.new()
-			_tint_material.shader = GLOW_TINT_SHADER
-		_tint_material.set_shader_parameter("tint", color)
+		_tint_material = _get_tint_material(color)
 	if is_instance_valid(glow_sprite):
 		var accent_material: Material = _tint_material
 		var base_material: Material = _get_additive_material()
@@ -119,6 +125,17 @@ static func _get_additive_material() -> CanvasItemMaterial:
 		_additive_material = CanvasItemMaterial.new()
 		_additive_material.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	return _additive_material
+
+## Один ShaderMaterial на цвет акцента для всех солдат: одинаковый материал позволяет склеивать их свечения в один батч.
+static func _get_tint_material(color: Color) -> ShaderMaterial:
+	var key: String = color.to_html(true)
+	if _tint_materials.has(key):
+		return _tint_materials[key] as ShaderMaterial
+	var tint_material: ShaderMaterial = ShaderMaterial.new()
+	tint_material.shader = GLOW_TINT_SHADER
+	tint_material.set_shader_parameter("tint", color)
+	_tint_materials[key] = tint_material
+	return tint_material
 
 static func _get_flash_texture() -> GradientTexture2D:
 	if _flash_texture == null:
@@ -174,22 +191,24 @@ func _ready() -> void:
 	add_child(body_sprite)
 	# Тень по силуэту: тот же кадр, зеркало от ступней со сдвигом по ShadowLight.DIR.
 	# z -1: над плитой и задними барьерами, под телом солдата и передними барьерами.
-	shadow_sprite = Sprite2D.new()
-	shadow_sprite.name = "SheetShadow"
-	shadow_sprite.centered = false
-	shadow_sprite.offset = -SoldierSheetData.PIVOT
-	shadow_sprite.z_index = -1
-	shadow_sprite.vframes = 5
-	shadow_sprite.transform = ShadowLight.ground_basis()
-	shadow_sprite.modulate = Color(ShadowLight.COLOR, ShadowLight.ALPHA)
-	add_child(shadow_sprite)
+	if draw_shadow:
+		shadow_sprite = Sprite2D.new()
+		shadow_sprite.name = "SheetShadow"
+		shadow_sprite.centered = false
+		shadow_sprite.offset = -SoldierSheetData.PIVOT
+		shadow_sprite.z_index = -1
+		shadow_sprite.vframes = 5
+		shadow_sprite.transform = ShadowLight.ground_basis()
+		shadow_sprite.modulate = Color(ShadowLight.COLOR, ShadowLight.ALPHA)
+		add_child(shadow_sprite)
 	glow_sprite = Sprite2D.new()
 	glow_sprite.name = "SheetGlow"
 	glow_sprite.centered = false
 	glow_sprite.offset = -SoldierSheetData.PIVOT
-	glow_sprite.z_index = 1
+	glow_sprite.z_index = GLOW_Z
 	glow_sprite.vframes = 5
 	glow_sprite.material = _get_additive_material()
+	glow_sprite.visible = draw_glow
 	add_child(glow_sprite)
 	if _accent_on:
 		set_accent(true, _accent_color, flash_size_multiplier / maxf(_base_flash_multiplier, 0.01))
@@ -218,7 +237,8 @@ func set_direction(index: int) -> void:
 		return
 	body_sprite.flip_h = flip
 	glow_sprite.flip_h = flip
-	shadow_sprite.flip_h = flip
+	if shadow_sprite != null:
+		shadow_sprite.flip_h = flip
 	# Вспышка позади корпуса только у вида N (флаг behind в данных студии), иначе поверх.
 	flash_layer.z_index = 0 if is_behind() else 13
 	_update_frame()
@@ -233,8 +253,9 @@ func _set_mode(shooting: bool) -> void:
 	var columns: int = SoldierSheetData.SHOT_FRAMES if shooting else SoldierSheetData.IDLE_FRAMES
 	body_sprite.hframes = columns
 	glow_sprite.hframes = columns
-	shadow_sprite.texture = body_sprite.texture
-	shadow_sprite.hframes = columns
+	if shadow_sprite != null:
+		shadow_sprite.texture = body_sprite.texture
+		shadow_sprite.hframes = columns
 	_frame = -1
 
 ## Запускает кадры отдачи; вспышка у дула рисуется параллельно.
@@ -287,7 +308,8 @@ func _update_frame() -> void:
 	var coords: Vector2i = Vector2i(frame_value, row)
 	body_sprite.frame_coords = coords
 	glow_sprite.frame_coords = coords
-	shadow_sprite.frame_coords = coords
+	if shadow_sprite != null:
+		shadow_sprite.frame_coords = coords
 
 func _update_glow() -> void:
 	var pulse: float = 1.0 - glow_pulse + glow_pulse * (0.5 + 0.5 * sin(TAU * (_clock + _glow_phase) / GLOW_PULSE_PERIOD))

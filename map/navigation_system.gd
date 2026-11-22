@@ -28,6 +28,30 @@ func get_neighbours(cell: Vector2i) -> Array[Vector2i]:
 func is_walkable(cell: Vector2i) -> bool:
 	return grid.is_walkable(cell)
 
+const CELL_COUNT: int = MapGridType.WIDTH * MapGridType.HEIGHT
+## Те же 8 направлений и в том же порядке, что DIRECTIONS (порядок задаёт, какой из равных путей выберет поиск).
+const STEP_X: Array[int] = [1, -1, 0, 0, 1, 1, -1, -1]
+const STEP_Y: Array[int] = [0, 0, 1, -1, 1, -1, 1, -1]
+const MAX_CACHED_PATHS: int = 512
+
+## Проходимость клеток одним массивом: пересчитывается только когда у сетки выросла version.
+var _walk_cache: PackedByteArray = PackedByteArray()
+var _walk_version: int = -1
+## Готовые пути на текущую версию сетки: жуки одной волны стартуют из одних и тех же клеток.
+var _path_cache: Dictionary = {}
+
+func _sync_with_grid() -> void:
+	var version: int = grid.version
+	if version == _walk_version and _walk_cache.size() == CELL_COUNT:
+		return
+	_walk_version = version
+	_path_cache.clear()
+	_walk_cache.resize(CELL_COUNT)
+	for cell_y: int in MapGridType.HEIGHT:
+		for cell_x: int in MapGridType.WIDTH:
+			_walk_cache[cell_y * MapGridType.WIDTH + cell_x] = 1 if grid.is_walkable(Vector2i(cell_x, cell_y)) else 0
+
+@warning_ignore("integer_division")
 func find_path(start: Vector2i, goal: Vector2i) -> Array[Vector2i]:
 	var path: Array[Vector2i] = []
 	if not grid.is_valid_cell(start) or not grid.is_valid_cell(goal):
@@ -35,26 +59,62 @@ func find_path(start: Vector2i, goal: Vector2i) -> Array[Vector2i]:
 	if start == goal:
 		path.append(start)
 		return path
-	# Очередь с указателем вместо pop_front: pop_front у массива O(n), а поиск запускается для каждого жука.
-	var frontier: Array[Vector2i] = [start]
-	var head: int = 0
-	var came_from: Dictionary = {start: start}
-	while head < frontier.size():
-		var current: Vector2i = frontier[head]
-		head += 1
-		if current == goal:
-			break
-		for next_cell: Vector2i in get_neighbours(current):
-			if not came_from.has(next_cell):
-				came_from[next_cell] = current
-				frontier.append(next_cell)
-	if not came_from.has(goal):
+	_sync_with_grid()
+	var width: int = MapGridType.WIDTH
+	var height: int = MapGridType.HEIGHT
+	var start_index: int = start.y * width + start.x
+	var goal_index: int = goal.y * width + goal.x
+	var cache_key: int = start_index * CELL_COUNT + goal_index
+	if _path_cache.has(cache_key):
+		path.assign(_path_cache[cache_key] as Array)
 		return path
-	var cursor: Vector2i = goal
-	while cursor != start:
-		path.push_front(cursor)
-		cursor = came_from[cursor] as Vector2i
-	path.push_front(start)
+	# Поиск в ширину на индексах клеток. Результат тот же, что у прежней версии на Dictionary:
+	# родитель клетки это первый, кто её обнаружил, поэтому ранний выход при находке цели путь не меняет.
+	var came_from: PackedInt32Array = PackedInt32Array()
+	came_from.resize(CELL_COUNT)
+	came_from.fill(-1)
+	var frontier: PackedInt32Array = PackedInt32Array()
+	frontier.resize(CELL_COUNT)
+	var head: int = 0
+	var tail: int = 1
+	frontier[0] = start_index
+	came_from[start_index] = start_index
+	var found: bool = false
+	while head < tail and not found:
+		var current: int = frontier[head]
+		head += 1
+		var current_x: int = current % width
+		var current_y: int = current / width
+		for direction: int in 8:
+			var next_x: int = current_x + STEP_X[direction]
+			var next_y: int = current_y + STEP_Y[direction]
+			if next_x < 0 or next_x >= width or next_y < 0 or next_y >= height:
+				continue
+			var next_index: int = next_y * width + next_x
+			if _walk_cache[next_index] == 0:
+				continue
+			if direction >= 4:
+				# Диагональ: срезать угол нельзя, обе соседние по оси клетки должны быть проходимы.
+				if _walk_cache[current_y * width + next_x] == 0 or _walk_cache[next_y * width + current_x] == 0:
+					continue
+			if came_from[next_index] != -1:
+				continue
+			came_from[next_index] = current
+			if next_index == goal_index:
+				found = true
+				break
+			frontier[tail] = next_index
+			tail += 1
+	if came_from[goal_index] != -1:
+		var cursor: int = goal_index
+		while cursor != start_index:
+			path.append(Vector2i(cursor % width, cursor / width))
+			cursor = came_from[cursor]
+		path.append(start)
+		path.reverse()
+	if _path_cache.size() >= MAX_CACHED_PATHS:
+		_path_cache.clear()
+	_path_cache[cache_key] = path.duplicate()
 	return path
 
 ## Есть ли прямая видимость между клетками: все клетки линии Брезенхема проходимы (стартовая не проверяется).

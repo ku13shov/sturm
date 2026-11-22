@@ -20,6 +20,11 @@ extends Node2D
 const VERTICAL_SQUASH: float = 0.7
 
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
+## Общий меш камешков (держим ссылку: draw_mesh хранит только RID).
+var _mesh: ArrayMesh
+var _mesh_vertices: PackedVector2Array = PackedVector2Array()
+var _mesh_colors: PackedColorArray = PackedColorArray()
+var _mesh_indices: PackedInt32Array = PackedInt32Array()
 
 
 func _ready() -> void:
@@ -29,8 +34,38 @@ func _ready() -> void:
 
 func _draw() -> void:
 	_rng.seed = seed_value
+	_mesh_vertices = PackedVector2Array()
+	_mesh_colors = PackedColorArray()
+	_mesh_indices = PackedInt32Array()
 	if pebbles_enabled:
 		_draw_pebbles()
+	# Все камешки одним мешем: раньше каждый полигон был отдельным draw call (~800 штук каждый кадр,
+	# потому что слой занимает всю карту и отсекается целиком).
+	if _mesh_indices.is_empty():
+		_mesh = null
+		return
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = _mesh_vertices
+	arrays[Mesh.ARRAY_COLOR] = _mesh_colors
+	arrays[Mesh.ARRAY_INDEX] = _mesh_indices
+	_mesh = ArrayMesh.new()
+	_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	draw_mesh(_mesh, null)
+
+
+## Добавляет закрашенный полигон в общий меш: та же триангуляция, что у draw_colored_polygon,
+## и тот же порядок рисования (индексы идут в порядке добавления).
+func _add_polygon(points: PackedVector2Array, color: Color) -> void:
+	var triangles: PackedInt32Array = Geometry2D.triangulate_polygon(points)
+	if triangles.is_empty():
+		return
+	var base_index: int = _mesh_vertices.size()
+	_mesh_vertices.append_array(points)
+	for _point: Vector2 in points:
+		_mesh_colors.append(color)
+	for triangle_index: int in triangles:
+		_mesh_indices.append(base_index + triangle_index)
 
 
 func _is_free(point: Vector2) -> bool:
@@ -71,9 +106,9 @@ func _draw_pebble(center: Vector2, radius: float) -> void:
 	var shadow: PackedVector2Array = PackedVector2Array()
 	for point: Vector2 in points:
 		shadow.append(point + Vector2(1.2, 1.6))
-	draw_colored_polygon(shadow, Color(0.03, 0.02, 0.02, 0.28))
-	draw_colored_polygon(points, pebble_color)
+	_add_polygon(shadow, Color(0.03, 0.02, 0.02, 0.28))
+	_add_polygon(points, pebble_color)
 	var top: PackedVector2Array = PackedVector2Array()
 	for point: Vector2 in points:
 		top.append(center + (point - center) * 0.55 + Vector2(-0.4, -radius * 0.18))
-	draw_colored_polygon(top, pebble_highlight)
+	_add_polygon(top, pebble_highlight)

@@ -1,0 +1,36 @@
+ПРОБА РАЗБОРА: солдаты ур.1 (level 0), зданий 6
+базовый draw calls (все видно): 392.0
+категория | узлов | draw calls снимает при скрытии
+CPUParticles2D Pad/CPUParticlesD | 12 | 0.0
+Node2D NodeD/GroundWear | 5 | 152.0
+Node2D NodeD/SoldierVisual (+6 детей) | 5 | 146.0
+Node2D SheetVisual/SheetFlash mat=CanvasItemMaterial/blend1 | 24 | -0.7
+Node2D SoldierBottom/SheetVisual (+4 детей) | 6 | 22.0
+Node2D SoldierDefender/GroundWear | 1 | 30.7
+Node2D SoldierDefender/SoldierVisual (+6 детей) | 1 | 28.0
+Node2D SoldierLeft/SheetVisual (+4 детей) | 6 | 22.0
+Node2D SoldierRight/SheetVisual (+4 детей) | 6 | 24.0
+Node2D SoldierTop/SheetVisual (+4 детей) | 6 | 24.0
+Node2D SoldierVisual/Pad (+15 детей) | 6 | 74.7
+Node2D SoldierVisual/SoldierBottom (+9 детей) | 6 | 22.0
+Node2D SoldierVisual/SoldierLeft (+9 детей) | 6 | 22.3
+Node2D SoldierVisual/SoldierRight (+9 детей) | 6 | 24.0
+Node2D SoldierVisual/SoldierTop (+9 детей) | 6 | 24.0
+Node2D Towers/NodeD (+8 детей) | 5 | 301.0
+Node2D Towers/SoldierDefender (+8 детей) | 1 | 59.0
+Sprite2D NodeD/GroundDecal | 5 | 4.3
+Sprite2D Pad/SpriteD | 42 | 40.0
+Sprite2D Pad/SpriteD (+2 детей) | 12 | 35.7
+Sprite2D SheetVisual/SheetBody | 24 | 44.0
+Sprite2D SheetVisual/SheetGlow mat=CanvasItemMaterial/blend1 | 24 | 45.0
+Sprite2D SheetVisual/SheetShadow | 24 | 46.0
+Sprite2D SoldierBottom/Shadow | 6 | 12.0
+Sprite2D SoldierDefender/GroundDecal | 1 | -0.3
+Sprite2D SoldierLeft/Shadow | 6 | 10.7
+Sprite2D SoldierRight/Shadow | 6 | 12.0
+Sprite2D SoldierTop/Shadow | 6 | 11.0
+Sprite2D SoldierVisual/GroundShadow | 6 | 4.2
+Sprite2D SpriteD/SpriteD | 12 | -2.0
+Sprite2D SpriteD/SpriteD mat=CanvasItemMaterial/blend1 | 12 | -1.2
+сумма по категориям 1236.3 (может отличаться от базы из-за перекрытия и порядка батчей)
+ГОТОВО

@@ -3,6 +3,11 @@ extends Node2D
 ## Фоновая пыль карты: медленные мягкие полосы дымки, которые дрейфуют по ветру,
 ## и редкий пылевой вихрь. Лежит над землёй, но под юнитами и зданиями. Без частиц на юнитах.
 
+@export_group("Общее")
+## Весь слой разом (дымка, пылинки, вихрь). По умолчанию выключен ради fps на слабых телефонах:
+## выключенный слой не создаёт узлы и не считается. Включается из debug-меню (set_effects_enabled).
+@export var effects_enabled: bool = false
+
 @export_group("Карта")
 ## Полуразмеры карты в мире, px. Дымка зацикливается в этих границах.
 @export var half_extent: Vector2 = Vector2(1024.0, 1024.0)
@@ -47,6 +52,7 @@ const DEVIL_PUFFS: int = 18
 const HAZE_Z_INDEX: int = 9
 
 var _haze_root: Node2D
+var _effects_built: bool = false
 
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _soft_texture: Texture2D
@@ -77,6 +83,23 @@ func _ready() -> void:
 	_haze_root.z_as_relative = false
 	_haze_root.z_index = HAZE_Z_INDEX
 	add_child(_haze_root)
+	set_effects_enabled(effects_enabled)
+
+
+## Включает или выключает весь слой. Выключенный слой скрыт и не обрабатывается (частицы тоже),
+## узлы создаются только при первом включении.
+func set_effects_enabled(value: bool) -> void:
+	effects_enabled = value
+	if value:
+		_build_effects()
+	visible = value
+	process_mode = Node.PROCESS_MODE_INHERIT if value else Node.PROCESS_MODE_DISABLED
+
+
+func _build_effects() -> void:
+	if _effects_built:
+		return
+	_effects_built = true
 	if haze_enabled:
 		_spawn_haze()
 	if motes_enabled:

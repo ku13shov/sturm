@@ -80,6 +80,8 @@ const ROW_SECTORS: Array[Vector2] = [
 @onready var contact_shadow: Sprite2D = $ContactShadow
 
 ## Тень по силуэту: те же кадры листа, что у тела, отражённые от линии земли по ShadowLight.DIR.
+## Включена обратно 2026-11-21 (пользователь: после остальных правок просадок ниже ~39 FPS нет, на 90 Гц не ниже 50). Это вторая полупрозрачная копия спрайта на жука; при новых просадках выключить первым.
+const DRAW_SILHOUETTE_SHADOW: bool = true
 var silhouette_shadow: AnimatedSprite2D
 ## true, когда лист и маска загружены и узел можно показывать.
 var available: bool = false
@@ -154,15 +156,16 @@ func _ready() -> void:
 	var sprite_offset: Vector2 = Vector2(-pivot_in_frame.x + frame_size.x * 0.5, -pivot_in_frame.y + frame_size.y * 0.5)
 	animated_sprite.offset = sprite_offset
 	glow_sprite.offset = sprite_offset
-	silhouette_shadow = AnimatedSprite2D.new()
-	silhouette_shadow.name = "SilhouetteShadow"
-	silhouette_shadow.sprite_frames = animated_sprite.sprite_frames
-	silhouette_shadow.offset = sprite_offset
-	silhouette_shadow.z_index = -1
-	silhouette_shadow.modulate = Color(ShadowLight.COLOR, ShadowLight.ALPHA)
-	add_child(silhouette_shadow)
-	move_child(silhouette_shadow, contact_shadow.get_index() + 1)
-	silhouette_shadow.pause()
+	if DRAW_SILHOUETTE_SHADOW:
+		silhouette_shadow = AnimatedSprite2D.new()
+		silhouette_shadow.name = "SilhouetteShadow"
+		silhouette_shadow.sprite_frames = animated_sprite.sprite_frames
+		silhouette_shadow.offset = sprite_offset
+		silhouette_shadow.z_index = -1
+		silhouette_shadow.modulate = Color(ShadowLight.COLOR, ShadowLight.ALPHA)
+		add_child(silhouette_shadow)
+		move_child(silhouette_shadow, contact_shadow.get_index() + 1)
+		silhouette_shadow.pause()
 	var scale_factor: float = _sprite_scale()
 	animated_sprite.scale = Vector2.ONE * scale_factor
 	glow_sprite.scale = Vector2.ONE * scale_factor
@@ -189,7 +192,22 @@ func _add_row_animations(frames: SpriteFrames, prefix: String, source: Texture2D
 			atlas.region = Rect2(index * frame_size.x, row * frame_size.y, frame_size.x, frame_size.y)
 			frames.add_frame(animation_name, atlas)
 
+## Общий кэш кадров: тело и маска свечения одинаковы у всех жуков, а SpriteFrames хранит только данные
+## (текущая анимация и кадр лежат в самом AnimatedSprite2D). Без кэша каждый жук создавал ~510 AtlasTexture.
+static var frames_cache: Dictionary = {}
+
+func _frames_cache_key(source: Texture2D, attack_source: Texture2D, death_source: Texture2D) -> String:
+	return "%d|%d|%d|%d|%d|%d|%d|%d" % [
+		source.get_instance_id(),
+		attack_source.get_instance_id() if attack_source != null else 0,
+		death_source.get_instance_id() if death_source != null else 0,
+		frame_count, attack_frame_count, death_frame_count, frame_size.x, frame_size.y]
+
 func _build_sprite_frames(source: Texture2D, attack_source: Texture2D = null, death_source: Texture2D = null) -> SpriteFrames:
+	var cache_key: String = _frames_cache_key(source, attack_source, death_source)
+	var cached: SpriteFrames = frames_cache.get(cache_key) as SpriteFrames
+	if cached != null:
+		return cached
 	var frames: SpriteFrames = SpriteFrames.new()
 	frames.remove_animation(&"default")
 	_add_row_animations(frames, "row", source, frame_count, true)
@@ -197,6 +215,7 @@ func _build_sprite_frames(source: Texture2D, attack_source: Texture2D = null, de
 		_add_row_animations(frames, "attack", attack_source, attack_frame_count, false)
 	if death_source != null:
 		_add_row_animations(frames, "death", death_source, death_frame_count, false)
+	frames_cache[cache_key] = frames
 	return frames
 
 func _set_row(row: int, flip: bool) -> void:
@@ -344,7 +363,8 @@ func _process_action(delta: float, bug: GrayboxBug) -> void:
 	_show_action_frame(int(floor(progress * total)), total)
 	if is_death:
 		contact_shadow.modulate.a = 1.0 - smoothstep(0.55, 1.0, progress)
-		silhouette_shadow.modulate.a = ShadowLight.ALPHA * (1.0 - smoothstep(0.55, 1.0, progress))
+		if silhouette_shadow != null:
+			silhouette_shadow.modulate.a = ShadowLight.ALPHA * (1.0 - smoothstep(0.55, 1.0, progress))
 		if progress >= 1.0 and not death_emitted:
 			death_emitted = true
 			death_finished.emit()

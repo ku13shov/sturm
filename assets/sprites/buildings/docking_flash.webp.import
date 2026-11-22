@@ -3,19 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cd0brubyuh7e6"
-path="res://.godot/imported/docking_flash.webp-2adb96260c4b06fb2b95b45161397d27.ctex"
+path.s3tc="res://.godot/imported/docking_flash.webp-2adb96260c4b06fb2b95b45161397d27.s3tc.ctex"
+path.etc2="res://.godot/imported/docking_flash.webp-2adb96260c4b06fb2b95b45161397d27.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/sprites/buildings/docking_flash.webp"
-dest_files=["res://.godot/imported/docking_flash.webp-2adb96260c4b06fb2b95b45161397d27.ctex"]
+dest_files=["res://.godot/imported/docking_flash.webp-2adb96260c4b06fb2b95b45161397d27.s3tc.ctex", "res://.godot/imported/docking_flash.webp-2adb96260c4b06fb2b95b45161397d27.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

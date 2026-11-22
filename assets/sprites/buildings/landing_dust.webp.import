@@ -3,19 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dromo58ne221h"
-path="res://.godot/imported/landing_dust.webp-22319cde3e81bdb5d2b3f0c6d295f91f.ctex"
+path.s3tc="res://.godot/imported/landing_dust.webp-22319cde3e81bdb5d2b3f0c6d295f91f.s3tc.ctex"
+path.etc2="res://.godot/imported/landing_dust.webp-22319cde3e81bdb5d2b3f0c6d295f91f.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/sprites/buildings/landing_dust.webp"
-dest_files=["res://.godot/imported/landing_dust.webp-22319cde3e81bdb5d2b3f0c6d295f91f.ctex"]
+dest_files=["res://.godot/imported/landing_dust.webp-22319cde3e81bdb5d2b3f0c6d295f91f.s3tc.ctex", "res://.godot/imported/landing_dust.webp-22319cde3e81bdb5d2b3f0c6d295f91f.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

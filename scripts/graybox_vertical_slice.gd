@@ -95,6 +95,33 @@ var debug_fog_button: Button
 var debug_spawn_button: Button
 var debug_close_button: Button
 var debug_rocks_button: Button
+## P1 (PERF_PLAN): экран замеров для снятия скриншотов на устройстве. Только отладка, на игру не влияет.
+var debug_perf_button: Button
+var debug_dust_button: Button
+## P3-диагностика: кнопка по кругу прячет по одной группе объектов (только отрисовка, логика игры не меняется),
+## чтобы по панели замеров увидеть, сколько draw calls и FPS стоит каждая группа.
+var debug_groups_button: Button
+var debug_hide_mode: int = 0
+var debug_hide_cooldown: float = 0.0
+const DEBUG_HIDE_LABELS: Array[String] = [
+	"всё видно", "без жуков", "без солдат ур.1-2", "без бункеров (ур.3)", "без прочих зданий",
+	"без камешков", "без скал", "без декораций", "без тумана", "без земли",
+	"без свечений солдат", "без барьеров ур.2", "без полосок и свечений тумбы",
+	"без свечений жуков", "без теней жуков", "низкое разрешение (432 px)",
+]
+## Метка сборки: показывается в панели замеров, чтобы на телефоне было видно, какая версия установлена.
+const PERF_BUILD_TAG: String = "P3b-3 + Compatibility 2026-11-21"
+## Сохранённый режим масштабирования окна: нужен, чтобы режим 15 мог вернуть нативное разрешение.
+var debug_saved_scale_mode: int = -1
+var perf_stats_label: Label
+var perf_stats_enabled: bool = false
+var perf_stats_cooldown: float = 0.0
+var perf_worst_frame_ms: float = 0.0
+var perf_process_sum_ms: float = 0.0
+var perf_process_max_ms: float = 0.0
+var perf_physics_sum_ms: float = 0.0
+var perf_physics_max_ms: float = 0.0
+var perf_sample_count: int = 0
 var rock_debug_overlay: RockDebugOverlay
 var debug_cell_diamond_enabled: bool = false
 ## Индекс режима спавна: 0 = случайно, 1..8 = фиксированная сторона (см. DEBUG_SPAWN_LABELS).
@@ -105,10 +132,13 @@ var fog_reveal_infinite: bool = false
 @onready var test_hud_panel: Control = $TestHUD
 
 const FOG_MASK_SIZE: int = 64
-const FOG_MASK_UPDATE_INTERVAL: float = 1.0
+const FOG_MASK_UPDATE_INTERVAL: float = 0.25
 var fog_mask_image: Image
 var fog_mask_texture: ImageTexture
 var fog_mask_rebuild_cooldown: float = 0.0
+## Подпись источников света последней пересборки (позиции и радиусы): при совпадении маска не пересчитывается.
+var fog_mask_signature: PackedFloat32Array = PackedFloat32Array()
+var fog_mask_signature_valid: bool = false
 
 @onready var pause_menu: Control = $PauseMenu
 @onready var pause_menu_status: Label = $PauseMenu/Center/Card/Box/Status
@@ -548,8 +578,8 @@ func _setup_debug_controls() -> void:
 
 	debug_menu = Panel.new()
 	debug_menu.name = "DebugMenu"
-	debug_menu.position = Vector2(8.0, 355.0)
-	debug_menu.size = Vector2(300.0, 310.0)
+	debug_menu.position = Vector2(8.0, 205.0)
+	debug_menu.size = Vector2(300.0, 460.0)
 	debug_menu.z_index = 2700
 	debug_menu.visible = false
 	add_child(debug_menu)
@@ -588,12 +618,243 @@ func _setup_debug_controls() -> void:
 	debug_rocks_button.pressed.connect(_on_debug_rocks_pressed)
 	debug_menu.add_child(debug_rocks_button)
 
+	debug_perf_button = Button.new()
+	debug_perf_button.position = Vector2(14.0, 253.0)
+	debug_perf_button.size = Vector2(270.0, 42.0)
+	debug_perf_button.text = "ЗАМЕРЫ FPS: ВЫКЛ"
+	debug_perf_button.pressed.connect(_on_debug_perf_pressed)
+	debug_menu.add_child(debug_perf_button)
+
+	debug_dust_button = Button.new()
+	debug_dust_button.position = Vector2(14.0, 303.0)
+	debug_dust_button.size = Vector2(270.0, 42.0)
+	debug_dust_button.text = "ПЫЛЬ И ДЫМКА: ВЫКЛ"
+	debug_dust_button.pressed.connect(_on_debug_dust_pressed)
+	debug_menu.add_child(debug_dust_button)
+
+	debug_groups_button = Button.new()
+	debug_groups_button.position = Vector2(14.0, 353.0)
+	debug_groups_button.size = Vector2(270.0, 42.0)
+	debug_groups_button.text = "СКРЫТЬ: " + DEBUG_HIDE_LABELS[0]
+	debug_groups_button.pressed.connect(_on_debug_groups_pressed)
+	debug_menu.add_child(debug_groups_button)
+
 	debug_close_button = Button.new()
-	debug_close_button.position = Vector2(14.0, 255.0)
+	debug_close_button.position = Vector2(14.0, 405.0)
 	debug_close_button.size = Vector2(270.0, 38.0)
 	debug_close_button.text = "ЗАКРЫТЬ"
 	debug_close_button.pressed.connect(_on_debug_button_pressed)
 	debug_menu.add_child(debug_close_button)
+
+var debug_hidden_nodes: Array[CanvasItem] = []
+
+func _on_debug_groups_pressed() -> void:
+	_restore_debug_hidden()
+	debug_hide_mode = (debug_hide_mode + 1) % DEBUG_HIDE_LABELS.size()
+	debug_groups_button.text = "СКРЫТЬ: " + DEBUG_HIDE_LABELS[debug_hide_mode]
+	_apply_debug_hide()
+	perf_worst_frame_ms = 0.0
+	perf_stats_cooldown = 0.0
+
+func _restore_debug_hidden() -> void:
+	for item: CanvasItem in debug_hidden_nodes:
+		if is_instance_valid(item):
+			item.visible = true
+	debug_hidden_nodes.clear()
+	if debug_saved_scale_mode >= 0:
+		get_window().content_scale_mode = debug_saved_scale_mode as Window.ContentScaleMode
+		debug_saved_scale_mode = -1
+
+func _debug_hide_item(item: CanvasItem) -> void:
+	# Прячем только то, что сейчас видно: узлы, которые игра сама скрыла (например, стройка), не трогаем.
+	if is_instance_valid(item) and item.visible:
+		item.visible = false
+		debug_hidden_nodes.append(item)
+
+func _apply_debug_hide() -> void:
+	if debug_hide_mode == 0:
+		return
+	match debug_hide_mode:
+		1:
+			_debug_hide_item(enemies)
+		2, 3, 4:
+			for tower_node: Node in towers.get_children():
+				var tower: GrayboxTower = tower_node as GrayboxTower
+				if tower == null:
+					continue
+				var is_soldiers: bool = tower.building_id == 163
+				var is_bunker: bool = is_soldiers and tower.upgrade_level >= 2
+				if (debug_hide_mode == 2 and is_soldiers and not is_bunker) or (debug_hide_mode == 3 and is_bunker) or (debug_hide_mode == 4 and not is_soldiers):
+					_debug_hide_item(tower)
+		5:
+			_debug_hide_item(entities.get_node_or_null("GroundDetailLayer") as CanvasItem)
+		6:
+			for child: Node in entities.get_children():
+				if child is StaticBody2D:
+					_debug_hide_item(child as CanvasItem)
+		7:
+			_debug_hide_item(entities.get_node_or_null("DecorationLayer") as CanvasItem)
+		8:
+			_debug_hide_item(fog_mask)
+		9:
+			_debug_hide_item(entities.get_node_or_null("MarsGround") as CanvasItem)
+		10, 11, 12:
+			for tower_node: Node in towers.get_children():
+				var soldier_tower: GrayboxTower = tower_node as GrayboxTower
+				if soldier_tower == null or soldier_tower.building_id != 163:
+					continue
+				_debug_hide_soldier_parts(soldier_tower, debug_hide_mode)
+		13, 14:
+			for bug_node: Node in enemies.get_children():
+				_debug_hide_bug_parts(bug_node, debug_hide_mode)
+		15:
+			# Рендер в базовом разрешении 432 px вместо нативных ~1080 px: пикселей примерно в 6 раз меньше.
+			# Если FPS в бою резко растёт, узкое место заполнение пикселей (fill-rate), а не скрипты и draw calls.
+			if debug_saved_scale_mode < 0:
+				debug_saved_scale_mode = int(get_window().content_scale_mode)
+				get_window().content_scale_mode = Window.CONTENT_SCALE_MODE_VIEWPORT
+
+## Режимы 13-14: прячет у жуков свечение (GlowAnimatedSprite2D) или тень по силуэту (SilhouetteShadow).
+func _debug_hide_bug_parts(node: Node, mode: int) -> void:
+	if node is BugSheetVisual8Dir:
+		var visual: BugSheetVisual8Dir = node as BugSheetVisual8Dir
+		if mode == 13:
+			_debug_hide_item(visual.glow_sprite)
+		elif mode == 14:
+			_debug_hide_item(visual.silhouette_shadow)
+		return
+	for child: Node in node.get_children():
+		_debug_hide_bug_parts(child, mode)
+
+## Режимы 10-12: прячет у зданий солдат свечения солдат, слои барьеров ур.2 или полоски и свечения тумбы.
+func _debug_hide_soldier_parts(node: Node, mode: int) -> void:
+	if mode == 10 and node.name == "SheetGlow":
+		_debug_hide_item(node as CanvasItem)
+	elif node is SoldierPad:
+		var pad: SoldierPad = node as SoldierPad
+		if mode == 11:
+			_debug_hide_item(pad._back_layer)
+			_debug_hide_item(pad._front_layer)
+		elif mode == 12:
+			for strip: Sprite2D in pad._strips:
+				_debug_hide_item(strip)
+			for glow: Sprite2D in pad._glows:
+				_debug_hide_item(glow)
+	for child: Node in node.get_children():
+		_debug_hide_soldier_parts(child, mode)
+
+## Раз в 0,5 с применяет скрытие заново: новые здания и жуки появляются во время игры.
+func _tick_debug_hide(delta: float) -> void:
+	if debug_hide_mode == 0:
+		return
+	debug_hide_cooldown -= delta
+	if debug_hide_cooldown > 0.0:
+		return
+	debug_hide_cooldown = 0.5
+	_apply_debug_hide()
+
+func _on_debug_dust_pressed() -> void:
+	var dust_layer: MapDustLayer = entities.get_node_or_null("DustLayer") as MapDustLayer
+	if dust_layer == null:
+		return
+	dust_layer.set_effects_enabled(not dust_layer.effects_enabled)
+	debug_dust_button.text = "ПЫЛЬ И ДЫМКА: " + ("ВКЛ" if dust_layer.effects_enabled else "ВЫКЛ")
+
+## Детектор для панели замеров: жук дольше STUCK_SECONDS остаётся в радиусе STUCK_RADIUS (в единицах карты)
+## от одной точки, хотя до цели далеко, он не парализован и не атакует. Состояние хранится в meta жука.
+const STUCK_RADIUS: float = 40.0
+const STUCK_SECONDS: float = 5.0
+
+func _perf_stuck_report() -> String:
+	var now_ms: int = Time.get_ticks_msec()
+	var stuck_count: int = 0
+	var detail: String = ""
+	for bug_node: Node in enemies.get_children():
+		var bug: GrayboxBug = bug_node as GrayboxBug
+		if not is_instance_valid(bug) or bug.is_dying:
+			continue
+		var map_unit: float = maxf(bug.map_scale(), 0.001)
+		if not bug.has_meta("stuck_anchor"):
+			bug.set_meta("stuck_anchor", bug.global_position)
+			bug.set_meta("stuck_anchor_ms", now_ms)
+			continue
+		var anchor: Vector2 = bug.get_meta("stuck_anchor") as Vector2
+		var moved_far: bool = bug.global_position.distance_to(anchor) / map_unit > STUCK_RADIUS
+		var target_alive: bool = is_instance_valid(bug.target)
+		var distance_to_target: float = bug.global_position.distance_to(bug.target.global_position) / map_unit if target_alive else -1.0
+		var waiting_legitimately: bool = (target_alive and distance_to_target <= 34.0) or Time.get_ticks_msec() / 1000.0 < bug.paralyzed_until
+		if moved_far or waiting_legitimately:
+			bug.set_meta("stuck_anchor", bug.global_position)
+			bug.set_meta("stuck_anchor_ms", now_ms)
+			continue
+		if now_ms - int(bug.get_meta("stuck_anchor_ms")) >= int(STUCK_SECONDS * 1000.0):
+			stuck_count += 1
+			if detail == "":
+				var target_name: String = str(bug.target.name) if target_alive else "нет цели"
+				detail = "\n  цель %s, до цели %.0f, точка %d/%d, скорость %.0f" % [target_name, distance_to_target, bug.path_index, bug.path_points.size(), bug.velocity.length() / map_unit]
+	return "%d%s" % [stuck_count, detail]
+
+func _on_debug_perf_pressed() -> void:
+	perf_stats_enabled = not perf_stats_enabled
+	debug_perf_button.text = "ЗАМЕРЫ FPS: " + ("ВКЛ" if perf_stats_enabled else "ВЫКЛ")
+	perf_worst_frame_ms = 0.0
+	perf_stats_cooldown = 0.0
+	if is_instance_valid(perf_stats_label):
+		perf_stats_label.visible = perf_stats_enabled
+
+func _update_perf_stats(delta: float) -> void:
+	if not perf_stats_enabled:
+		return
+	perf_worst_frame_ms = maxf(perf_worst_frame_ms, delta * 1000.0)
+	var process_ms_now: float = Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+	var physics_ms_now: float = Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
+	perf_process_sum_ms += process_ms_now
+	perf_process_max_ms = maxf(perf_process_max_ms, process_ms_now)
+	perf_physics_sum_ms += physics_ms_now
+	perf_physics_max_ms = maxf(perf_physics_max_ms, physics_ms_now)
+	perf_sample_count += 1
+	perf_stats_cooldown -= delta
+	if perf_stats_cooldown > 0.0:
+		return
+	perf_stats_cooldown = 0.5
+	var sample_count: float = float(maxi(perf_sample_count, 1))
+	if not is_instance_valid(perf_stats_label):
+		perf_stats_label = Label.new()
+		perf_stats_label.name = "PerfStatsLabel"
+		perf_stats_label.position = Vector2(0.0, minimap_control.size.y + 30.0)
+		perf_stats_label.z_index = 40
+		perf_stats_label.add_theme_color_override("font_color", Color(0.85, 1.0, 0.85, 1.0))
+		perf_stats_label.add_theme_font_size_override("font_size", 11)
+		var backdrop: StyleBoxFlat = StyleBoxFlat.new()
+		backdrop.bg_color = Color(0.0, 0.0, 0.0, 0.6)
+		backdrop.set_content_margin_all(4.0)
+		perf_stats_label.add_theme_stylebox_override("normal", backdrop)
+		minimap_control.add_child(perf_stats_label)
+	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
+	var seconds: int = int(play_time)
+	var mb: float = 1048576.0
+	perf_stats_label.text = "t %d:%02d  атака %d\nFPS %d  худший кадр %.0f мс\nprocess ср %.1f / макс %.0f мс\nphysics ср %.1f / макс %.0f мс\nузлы %d  объекты %d\norphan %d  ресурсы %d\ndraw calls %d  объекты рендера %d\nрендер cpu %.1f / gpu %.1f мс\nпамять %.0f МБ  видео %.0f МБ\nжуки %d  здания %d\nзастряли: %s\nскрыто: %s\nсборка: %s" % [
+		seconds / 60, seconds % 60, wave_manager.wave_number,
+		Engine.get_frames_per_second(), perf_worst_frame_ms,
+		perf_process_sum_ms / sample_count, perf_process_max_ms,
+		perf_physics_sum_ms / sample_count, perf_physics_max_ms,
+		int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)),
+		int(Performance.get_monitor(Performance.OBJECT_COUNT)),
+		int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)),
+		int(Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT)),
+		int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
+		int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)),
+		RenderingServer.viewport_get_measured_render_time_cpu(get_viewport().get_viewport_rid()),
+		RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid()),
+		Performance.get_monitor(Performance.MEMORY_STATIC) / mb,
+		Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / mb,
+		enemies.get_child_count(), towers.get_child_count(), _perf_stuck_report(), DEBUG_HIDE_LABELS[debug_hide_mode], PERF_BUILD_TAG]
+	perf_worst_frame_ms = 0.0
+	perf_process_sum_ms = 0.0
+	perf_process_max_ms = 0.0
+	perf_physics_sum_ms = 0.0
+	perf_physics_max_ms = 0.0
+	perf_sample_count = 0
 
 func _on_debug_button_pressed() -> void:
 	if not is_instance_valid(debug_menu):
@@ -1239,11 +1500,13 @@ func _process_repairs(delta: float) -> void:
 
 func _process_construction(delta: float) -> void:
 	var completed: Array[GrayboxTower] = []
+	var stale_keys: Array = []
 	for tower_key: Variant in construction_states.keys():
-		var tower: GrayboxTower = tower_key as GrayboxTower
-		if not is_instance_valid(tower):
-			completed.append(tower)
+		# Башню могли снести/разрушить во время стройки: приведение освобождённого объекта даёт ошибку каждый кадр.
+		if not is_instance_valid(tower_key):
+			stale_keys.append(tower_key)
 			continue
+		var tower: GrayboxTower = tower_key as GrayboxTower
 		var state: Dictionary = construction_states[tower]
 		state["elapsed"] = float(state["elapsed"]) + delta
 		var progress: float = clampf(float(state["elapsed"]) / float(state["duration"]), 0.0, 1.0)
@@ -1290,6 +1553,8 @@ func _process_construction(delta: float) -> void:
 				tower.upgrade(true)
 			tower.combat_enabled = true
 			completed.append(tower)
+	for stale_key: Variant in stale_keys:
+		construction_states.erase(stale_key)
 	for tower: GrayboxTower in completed:
 		var completed_state: Dictionary = construction_states.get(tower, {}) as Dictionary
 		construction_states.erase(tower)
@@ -1324,25 +1589,52 @@ func _rebuild_fog_mask() -> void:
 		return
 	var map_origin: Vector2 = base.position - MAP_HALF_EXTENT
 	var map_size: Vector2 = MAP_HALF_EXTENT * 2.0
-	var source_data: Array[Dictionary] = []
+	var source_positions: PackedVector2Array = PackedVector2Array()
+	var source_radii: PackedFloat32Array = PackedFloat32Array()
+	var signature: PackedFloat32Array = PackedFloat32Array()
+	signature.append(map_origin.x)
+	signature.append(map_origin.y)
 	for source: Dictionary in _fog_reveal_sources():
 		var source_node: Node2D = source["node"] as Node2D
-		source_data.append({"position": entities.to_local(source_node.global_position), "radius": float(source["radius"])})
+		var source_position: Vector2 = entities.to_local(source_node.global_position)
+		var source_radius: float = float(source["radius"])
+		source_positions.append(source_position)
+		source_radii.append(source_radius)
+		signature.append(source_position.x)
+		signature.append(source_position.y)
+		signature.append(source_radius)
+	# Источники не сдвинулись и радиусы те же: маска была бы точно такой же, пересчёт не нужен.
+	if fog_mask_signature_valid and signature == fog_mask_signature:
+		return
+	fog_mask_signature = signature
+	fog_mask_signature_valid = true
+	var reveal_values: PackedFloat32Array = PackedFloat32Array()
+	reveal_values.resize(FOG_MASK_SIZE * FOG_MASK_SIZE)
+	reveal_values.fill(0.0)
+	var mask_size_float: float = float(FOG_MASK_SIZE)
+	for source_index: int in source_positions.size():
+		var source_position: Vector2 = source_positions[source_index]
+		var source_radius: float = source_radii[source_index]
+		# Вне радиуса вклад источника равен 0, поэтому считаем только прямоугольник вокруг него (с запасом в клетку).
+		var x_from: int = clampi(floori((source_position.x - source_radius - map_origin.x) / map_size.x * mask_size_float - 0.5) - 1, 0, FOG_MASK_SIZE - 1)
+		var x_to: int = clampi(ceili((source_position.x + source_radius - map_origin.x) / map_size.x * mask_size_float - 0.5) + 1, 0, FOG_MASK_SIZE - 1)
+		var y_from: int = clampi(floori((source_position.y - source_radius - map_origin.y) / map_size.y * mask_size_float - 0.5) - 1, 0, FOG_MASK_SIZE - 1)
+		var y_to: int = clampi(ceili((source_position.y + source_radius - map_origin.y) / map_size.y * mask_size_float - 0.5) + 1, 0, FOG_MASK_SIZE - 1)
+		for y: int in range(y_from, y_to + 1):
+			for x: int in range(x_from, x_to + 1):
+				var map_position: Vector2 = map_origin + Vector2((float(x) + 0.5) / FOG_MASK_SIZE * map_size.x, (float(y) + 0.5) / FOG_MASK_SIZE * map_size.y)
+				var distance_ratio: float = source_position.distance_to(map_position) / source_radius
+				var value_index: int = y * FOG_MASK_SIZE + x
+				reveal_values[value_index] = maxf(reveal_values[value_index], 1.0 - smoothstep(0.78, 1.0, distance_ratio))
 	var pixel_data: PackedByteArray = PackedByteArray()
 	pixel_data.resize(FOG_MASK_SIZE * FOG_MASK_SIZE * 4)
-	for y: int in FOG_MASK_SIZE:
-		for x: int in FOG_MASK_SIZE:
-			var map_position: Vector2 = map_origin + Vector2((float(x) + 0.5) / FOG_MASK_SIZE * map_size.x, (float(y) + 0.5) / FOG_MASK_SIZE * map_size.y)
-			var reveal: float = 0.0
-			for source: Dictionary in source_data:
-				var distance_ratio: float = (source["position"] as Vector2).distance_to(map_position) / float(source["radius"])
-				reveal = maxf(reveal, 1.0 - smoothstep(0.78, 1.0, distance_ratio))
-			var reveal_byte: int = roundi(reveal * 255.0)
-			var pixel_index: int = (y * FOG_MASK_SIZE + x) * 4
-			pixel_data[pixel_index] = reveal_byte
-			pixel_data[pixel_index + 1] = reveal_byte
-			pixel_data[pixel_index + 2] = reveal_byte
-			pixel_data[pixel_index + 3] = 255
+	for value_index: int in FOG_MASK_SIZE * FOG_MASK_SIZE:
+		var reveal_byte: int = roundi(reveal_values[value_index] * 255.0)
+		var pixel_index: int = value_index * 4
+		pixel_data[pixel_index] = reveal_byte
+		pixel_data[pixel_index + 1] = reveal_byte
+		pixel_data[pixel_index + 2] = reveal_byte
+		pixel_data[pixel_index + 3] = 255
 	fog_mask_image.set_data(FOG_MASK_SIZE, FOG_MASK_SIZE, false, Image.FORMAT_RGBA8, pixel_data)
 	fog_mask_texture.update(fog_mask_image)
 
@@ -1374,6 +1666,8 @@ func _process(_delta: float) -> void:
 		fps_label.add_theme_font_size_override("font_size", 12)
 		minimap_control.add_child(fps_label)
 	fps_label.text = "FPS: %d" % Engine.get_frames_per_second()
+	_update_perf_stats(_delta)
+	_tick_debug_hide(_delta)
 	if not game_over and not game_paused and not intro_pending:
 		play_time += _delta
 	_process_construction(_delta)
@@ -2199,6 +2493,13 @@ func _target_for_bug(world_position: Vector2, current_target: Node2D) -> Node2D:
 			nearest_tower = tower
 	if is_instance_valid(nearest_tower):
 		return nearest_tower
+	# Уже выбранная башня остаётся целью, пока жива и не осталась позади жука, даже издалека. Раньше цель,
+	# выбранная «коридором» за 1000 единиц, терялась при первом же отклонении пути от прямой (жук обходит скалу),
+	# жук разворачивался к базе, потом снова к башне, и каждая смена перестраивала путь: жук топтался на месте.
+	if is_instance_valid(held_tower) and held_tower.health > 0.0:
+		var far_held_pos: Vector2 = entities.to_local(held_tower.global_position)
+		if far_held_pos.distance_to(base_map_pos) < world_position.distance_to(base_map_pos) - 4.0:
+			return held_tower
 	# Also intercept defensive buildings placed directly in the bug's approach corridor.
 	# This prevents a bug from walking through a line of separated soldiers merely
 	# because the next one is outside the temporary 150 px interest radius.

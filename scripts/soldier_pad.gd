@@ -89,7 +89,14 @@ var _barrier_tex := {}
 var _appear_t := -1.0
 var _appear_off := {}
 var _shadow_layer: CanvasGroup
+## Тени барьеров рисуются через CanvasGroup, это отдельный проход во внутренний буфер и копия кадра:
+## на мобильном GPU дорого, а тени почти не видны. По умолчанию выключены.
+@export var barrier_shadows_enabled: bool = false
 var _barrier_shadows := {}
+## Сprite полоски/свечения барьера -> тело его куска (видимость и положение берутся от тела).
+var _overlay_owner := {}
+## Слой после дрожи/анимации ещё раз ставит позиции в покой.
+var _pos_dirty := true
 var _shadow_ry := -1.0
 
 # Линия основания куска в пикселях его текстуры: v = b0 + m * u (x = b0, y = m).
@@ -261,7 +268,7 @@ func _apply_barriers() -> void:
 		_build_barriers()
 	_back_layer.visible = barriers_enabled
 	_front_layer.visible = barriers_enabled
-	_shadow_layer.visible = barriers_enabled and _state < State.COLLAPSE
+	_shadow_layer.visible = barrier_shadows_enabled and barriers_enabled and _state < State.COLLAPSE
 
 
 ## Анимация появления барьеров при апгрейде: куски по очереди опускаются сверху,
@@ -324,9 +331,20 @@ func _build_barriers() -> void:
 			tex[kind + st + "m"] = load(mp) if ResourceLoader.exists(mp) else null
 	_barrier_tex = tex
 	_barriers_built = true
+	# Полоски и свечения кусков лежат не внутри куска, а в общих слоях после всех тел: порядок «тела, полоски, свечения»
+	# даёт несколько склеенных батчей вместо «тело, полоска, свечение» на каждый кусок (по замеру ~26 draw calls на здание).
+	var overlays := {}
+	for layer_name in ["back", "front"]:
+		var layer: Node2D = _back_layer if layer_name == "back" else _front_layer
+		for kind_name in ["strips", "glows"]:
+			var root := Node2D.new()
+			root.name = "Overlay_%s_%s" % [layer_name, kind_name]
+			layer.add_child(root)
+			overlays[layer_name + kind_name] = root
 	for entry in SoldierPadBarrierData.PIECES:
 		var id: String = entry[0]
 		var kind: String = entry[1]
+		var layer_key: String = "back" if entry[2] else "front"
 		var holder := Node2D.new()
 		(_back_layer if entry[2] else _front_layer).add_child(holder)
 		holder.position = entry[3]
@@ -338,13 +356,17 @@ func _build_barriers() -> void:
 		if tex[kind + "wm"] != null:
 			strip = Sprite2D.new()
 			strip.centered = false
-			body.add_child(strip)
+			strip.set_meta("kind", kind)
+			(overlays[layer_key + "strips"] as Node2D).add_child(strip)
 			_strips.append(strip)
+			_overlay_owner[strip] = body
 			glow = Sprite2D.new()
 			glow.centered = false
+			glow.set_meta("kind", kind)
 			glow.material = _add_mat
-			body.add_child(glow)
+			(overlays[layer_key + "glows"] as Node2D).add_child(glow)
 			_glows.append(glow)
+			_overlay_owner[glow] = body
 		var rubble := _make_rubble()
 		holder.add_child(rubble)
 		var shadow_anchor := Node2D.new()
@@ -359,6 +381,17 @@ func _build_barriers() -> void:
 		_sprites[id] = holder
 		_rest[id] = holder.position
 		_barrier_pieces.append({"id": id, "kind": kind, "body": body, "strip": strip, "glow": glow, "rubble": rubble, "shadow": shadow, "entry": entry, "rank": randf(), "state": -1})
+	for layer_name in ["back", "front"]:
+		var end_layer: Node2D = _back_layer if layer_name == "back" else _front_layer
+		for group_name in ["strips", "glows"]:
+			var group: Node2D = overlays[layer_name + group_name]
+			var ordered: Array = group.get_children()
+			# Одинаковая текстура-маска рядом склеивается в один draw call; порядок полосок и ADD-свечений на вид не влияет.
+			ordered.sort_custom(func(a: Node, b: Node) -> bool: return String(a.get_meta("kind")) < String(b.get_meta("kind")))
+			for sorted_node: Node in ordered:
+				group.move_child(sorted_node, -1)
+		end_layer.move_child(overlays[layer_name + "strips"] as Node, -1)
+		end_layer.move_child(overlays[layer_name + "glows"] as Node, -1)
 	_refresh_barrier_state(true)
 
 
@@ -421,8 +454,22 @@ func _refresh_barrier_state(initial := false) -> void:
 			var s: Sprite2D = info[k]
 			if s != null:
 				s.texture = mask
+		_place_overlays(info)
 	if changed and not initial and _state == State.ALIVE:
 		_shake = maxf(_shake, 3.0)
+
+
+## Полоска и свечение куска больше не дети тела: ставим их туда же, где они были бы внутри куска
+## (положение держателя плюс трансформ тела).
+func _place_overlays(info: Dictionary) -> void:
+	var body: Sprite2D = info["body"]
+	var holder: Node2D = body.get_parent() as Node2D
+	var t := body.transform
+	var placed := Transform2D(t.x, t.y, holder.position + t.origin)
+	for k in ["strip", "glow"]:
+		var s: Sprite2D = info[k]
+		if s != null:
+			s.transform = placed
 
 
 func _pad_ry() -> float:
@@ -535,7 +582,10 @@ func reset() -> void:
 		s.visible = true
 	_spark_list.clear()
 	_smoke.emitting = false
-	_shadow_layer.visible = barriers_enabled
+	_pos_dirty = true
+	for info: Dictionary in _barrier_pieces:
+		_place_overlays(info)
+	_shadow_layer.visible = barrier_shadows_enabled and barriers_enabled
 
 
 ## Тумба получает финальный масштаб от башни уже после своего _ready, поэтому тени пересчитываются при смене сжатия по Y.
@@ -608,19 +658,28 @@ func _apply_lamp(l: Array) -> void:
 	var c: Color = l[0]
 	var i: float = l[1]
 	for s in _strips:
-		s.visible = i > 0.0
+		var strip_owner: Sprite2D = _overlay_owner.get(s)
+		s.visible = i > 0.0 and (strip_owner == null or strip_owner.visible)
 		s.modulate = Color(c, i)
 	for g in _glows:
-		g.visible = i > 0.0
+		var glow_owner: Sprite2D = _overlay_owner.get(g)
+		g.visible = i > 0.0 and (glow_owner == null or glow_owner.visible)
 		g.modulate = Color(c, minf(1.0, i * glow_strength * 0.8))
 
 
 func _apply_shake() -> void:
+	# Пока ничего не трясётся и не появляется, позиции уже стоят в покое: не пишем их заново каждый кадр.
+	var animating := _shake > 0.0 or _appear_t >= 0.0
+	if not animating and not _pos_dirty:
+		return
+	_pos_dirty = animating
 	var off := Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * _shake
 	for n in _sprites:
 		(_sprites[n] as Node2D).position = (_rest[n] as Vector2) + off + (_appear_off.get(n, Vector2.ZERO) as Vector2)
 	for n in _barrier_shadows:
 		(_barrier_shadows[n] as Node2D).position = (_rest[n] as Vector2) + off
+	for info: Dictionary in _barrier_pieces:
+		_place_overlays(info)
 
 
 func _collapse() -> void:
