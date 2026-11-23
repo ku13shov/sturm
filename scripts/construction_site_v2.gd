@@ -176,13 +176,15 @@ static func _xf_rot(angle: float) -> Transform2D:
 static func _xf_scale(sx: float, sy: float) -> Transform2D:
 	return Transform2D(Vector2(sx, 0.0), Vector2(0.0, sy), Vector2.ZERO)
 
-func setup(footprint: int, duration: float, is_upgrade: bool = false, chevrons: int = 2) -> void:
+func setup(footprint: int, duration: float, is_upgrade: bool = false, chevrons: int = 2, building_width_px: float = 0.0) -> void:
 	name = "ConstructionSite"
 	_is_upgrade = is_upgrade
 	_chevrons = clampi(chevrons, 1, 4)
 	var site: Dictionary = _cfg.get("site", {})
 	var widths: Dictionary = site.get("building_width_by_footprint", {})
 	var bw: float = float(widths.get(str(clampi(footprint, 1, 3)), 96.0))
+	if building_width_px > 0.0:
+		bw = building_width_px # ширина здания задана явно (энергостанция уже, чем 144 из конфига)
 	var fp_w: float = _num(site, "footprint_width_px", 1010.0)
 	var k: float = bw / fp_w
 	scale = Vector2(k, k)

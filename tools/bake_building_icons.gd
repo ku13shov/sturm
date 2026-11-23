@@ -13,7 +13,6 @@ const JOBS: Array = [
 	["soldiers_l2", "res://scenes/graybox/graybox_soldier_defender.tscn", 1],
 	["soldiers_l3", "res://scenes/graybox/graybox_soldier_defender.tscn", 2],
 	["fire_tower", "res://scenes/graybox/graybox_tower.tscn", 0],
-	["energy_station", "res://scenes/graybox/graybox_energy_station.tscn", 0],
 	["laser_tower", "res://scenes/graybox/graybox_laser_tower.tscn", 0],
 	["plasma_tower", "res://scenes/graybox/graybox_plasma_tower.tscn", 0],
 	["radar_tower", "res://scenes/graybox/graybox_radar_tower.tscn", 0],
@@ -24,6 +23,9 @@ const BASE_TEXTURES: Array = [
 	["base_l1", "res://assets/sprites/buildings/central_base_l1.webp"],
 	["base_l2", "res://assets/sprites/buildings/central_base_l2.webp"],
 	["base_l3", "res://assets/sprites/buildings/central_base_l3.webp"],
+	["energy_station_l1", "res://assets/sprites/buildings/power/power_1_base.webp"],
+	["energy_station_l2", "res://assets/sprites/buildings/power/power_2_base.webp"],
+	["energy_station_l3", "res://assets/sprites/buildings/power/power_3_base.webp"],
 ]
 
 func _ready() -> void:

@@ -12,7 +12,6 @@ const ITEMS: Array[Dictionary] = [
 	{"name": "soldiers_1", "scene": "res://scenes/graybox/graybox_soldier_defender.tscn", "level": 0},
 	{"name": "soldiers_2", "scene": "res://scenes/graybox/graybox_soldier_defender.tscn", "level": 1},
 	{"name": "soldiers_3", "scene": "res://scenes/graybox/graybox_soldier_defender.tscn", "level": 2},
-	{"name": "energy_station", "scene": "res://scenes/graybox/graybox_energy_station.tscn", "level": -1},
 	{"name": "fire_tower", "scene": "res://scenes/graybox/graybox_tower.tscn", "level": -1},
 	{"name": "laser_tower", "scene": "res://scenes/graybox/graybox_laser_tower.tscn", "level": -1},
 	{"name": "plasma_tower", "scene": "res://scenes/graybox/graybox_plasma_tower.tscn", "level": -1},

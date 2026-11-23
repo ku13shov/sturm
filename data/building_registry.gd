@@ -16,6 +16,8 @@ const BUILDINGS: Dictionary = {
 		"name": "energy_station", "display_name": "Энергостанция", "help_name": "Энергостанция",
 		"max_health": 400, "cost": 1500, "prototype_cost": 1500, "defense": 15,
 		"construction_time": 25.0, "unique": true,
+		"upgrade_cost": 4500, "upgrade_costs": [4500, 8000], "max_upgrade_level": 2,
+		"upgrade_time": 35.0, "upgrade_health_bonus": 200,
 		"footprint": Vector2i(2, 2), "base_clearance_radius": 140.0,
 		"combat_status": "NON_COMBAT", "ui_stats_status": SCREENSHOT_CONFIRMED,
 		"status": ORIGINAL_CONFIRMED, "scene_path": "res://scenes/graybox/graybox_energy_station.tscn"

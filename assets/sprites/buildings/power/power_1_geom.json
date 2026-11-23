@@ -1,0 +1,410 @@
+{
+ "version": 2,
+ "level": 1,
+ "px_scale": 0.55,
+ "src_canvas": 1254,
+ "crop_origin_src": [
+  118,
+  297
+ ],
+ "crop_size_src": [
+  1040,
+  760
+ ],
+ "tex_size": [
+  572,
+  418
+ ],
+ "foot_center": [
+  281.6,
+  408.65
+ ],
+ "base_width_px": 555.5,
+ "node_scale_for_game_width": "game_w / base_width_px",
+ "note": "все координаты ниже в пикселях текстуры (верхний левый угол = 0,0); радиусы и размеры старых anim.json умножать на px_scale, координаты пересчитывать как (p - crop_origin_src) * px_scale",
+ "files": {
+  "base": "power_1_base.webp",
+  "s1": "power_1_s1.webp",
+  "s2": "power_1_s2.webp"
+ },
+ "layers": {
+  "arc1": {
+   "type": "arc",
+   "atlas": "power_1_fx_atlas.webp",
+   "atlas_rect": [
+    0,
+    0,
+    472,
+    192
+   ],
+   "dst": [
+    55.0,
+    27.5
+   ],
+   "dst_size": [
+    472.45,
+    191.95
+   ],
+   "centroid": [
+    281.93,
+    112.86
+   ]
+  },
+  "arc3": {
+   "type": "arc",
+   "atlas": "power_1_fx_atlas.webp",
+   "atlas_rect": [
+    474,
+    0,
+    292,
+    181
+   ],
+   "dst": [
+    141.9,
+    8.25
+   ],
+   "dst_size": [
+    291.5,
+    180.95
+   ],
+   "centroid": [
+    296.18,
+    86.24
+   ]
+  },
+  "glow": {
+   "type": "glow",
+   "atlas": "power_1_fx_atlas.webp",
+   "atlas_rect": [
+    768,
+    0,
+    191,
+    179
+   ],
+   "dst": [
+    182.6,
+    -1.65
+   ],
+   "dst_size": [
+    190.85,
+    179.3
+   ],
+   "centroid": [
+    273.85,
+    79.86
+   ]
+  },
+  "arc4": {
+   "type": "arc",
+   "atlas": "power_1_fx_atlas.webp",
+   "atlas_rect": [
+    0,
+    194,
+    285,
+    169
+   ],
+   "dst": [
+    159.5,
+    21.45
+   ],
+   "dst_size": [
+    284.9,
+    168.85
+   ],
+   "centroid": [
+    307.18,
+    98.67
+   ]
+  },
+  "arc2": {
+   "type": "arc",
+   "atlas": "power_1_fx_atlas.webp",
+   "atlas_rect": [
+    287,
+    194,
+    293,
+    162
+   ],
+   "dst": [
+    147.4,
+    52.25
+   ],
+   "dst_size": [
+    293.15,
+    162.25
+   ],
+   "centroid": [
+    306.13,
+    118.64
+   ]
+  }
+ },
+ "arc_pivot": [
+  273.9,
+  79.75
+ ],
+ "pts": {
+  "red": [
+   [
+    126.5,
+    123.2
+   ],
+   [
+    451.0,
+    154.55
+   ]
+  ],
+  "lit": [
+   [
+    69.85,
+    212.3
+   ],
+   [
+    60.5,
+    263.45
+   ],
+   [
+    504.9,
+    263.45
+   ],
+   [
+    298.65,
+    303.05
+   ],
+   [
+    238.7,
+    344.85
+   ],
+   [
+    351.45,
+    344.3
+   ],
+   [
+    443.85,
+    122.1
+   ]
+  ]
+ },
+ "shards": [
+  {
+   "name": "power_1_shard_00",
+   "pos": [
+    96,
+    70
+   ],
+   "size": [
+    112,
+    103
+   ]
+  },
+  {
+   "name": "power_1_shard_01",
+   "pos": [
+    135,
+    9
+   ],
+   "size": [
+    137,
+    92
+   ]
+  },
+  {
+   "name": "power_1_shard_02",
+   "pos": [
+    240,
+    4
+   ],
+   "size": [
+    97,
+    109
+   ]
+  },
+  {
+   "name": "power_1_shard_03",
+   "pos": [
+    317,
+    24
+   ],
+   "size": [
+    118,
+    107
+   ]
+  },
+  {
+   "name": "power_1_shard_04",
+   "pos": [
+    56,
+    151
+   ],
+   "size": [
+    125,
+    101
+   ]
+  },
+  {
+   "name": "power_1_shard_05",
+   "pos": [
+    185,
+    89
+   ],
+   "size": [
+    110,
+    104
+   ]
+  },
+  {
+   "name": "power_1_shard_06",
+   "pos": [
+    226,
+    152
+   ],
+   "size": [
+    126,
+    102
+   ]
+  },
+  {
+   "name": "power_1_shard_07",
+   "pos": [
+    267,
+    83
+   ],
+   "size": [
+    108,
+    130
+   ]
+  },
+  {
+   "name": "power_1_shard_08",
+   "pos": [
+    356,
+    86
+   ],
+   "size": [
+    125,
+    99
+   ]
+  },
+  {
+   "name": "power_1_shard_09",
+   "pos": [
+    2,
+    200
+   ],
+   "size": [
+    100,
+    105
+   ]
+  },
+  {
+   "name": "power_1_shard_10",
+   "pos": [
+    151,
+    165
+   ],
+   "size": [
+    88,
+    118
+   ]
+  },
+  {
+   "name": "power_1_shard_11",
+   "pos": [
+    224,
+    236
+   ],
+   "size": [
+    120,
+    94
+   ]
+  },
+  {
+   "name": "power_1_shard_12",
+   "pos": [
+    319,
+    162
+   ],
+   "size": [
+    88,
+    128
+   ]
+  },
+  {
+   "name": "power_1_shard_13",
+   "pos": [
+    393,
+    171
+   ],
+   "size": [
+    115,
+    92
+   ]
+  },
+  {
+   "name": "power_1_shard_14",
+   "pos": [
+    462,
+    201
+   ],
+   "size": [
+    98,
+    117
+   ]
+  },
+  {
+   "name": "power_1_shard_15",
+   "pos": [
+    54,
+    228
+   ],
+   "size": [
+    140,
+    111
+   ]
+  },
+  {
+   "name": "power_1_shard_16",
+   "pos": [
+    132,
+    277
+   ],
+   "size": [
+    129,
+    112
+   ]
+  },
+  {
+   "name": "power_1_shard_17",
+   "pos": [
+    226,
+    322
+   ],
+   "size": [
+    124,
+    89
+   ]
+  },
+  {
+   "name": "power_1_shard_18",
+   "pos": [
+    301,
+    270
+   ],
+   "size": [
+    110,
+    122
+   ]
+  },
+  {
+   "name": "power_1_shard_19",
+   "pos": [
+    385,
+    243
+   ],
+   "size": [
+    99,
+    110
+   ]
+  }
+ ]
+}

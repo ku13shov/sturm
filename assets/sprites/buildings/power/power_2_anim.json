@@ -1,0 +1,627 @@
+{
+ "version": 2,
+ "level": 2,
+ "px_scale": 0.55,
+ "tex_size": [
+  572,
+  528
+ ],
+ "crop_origin_src": [
+  120,
+  92
+ ],
+ "units": "все координаты, радиусы и размеры в px ТЕКСТУРЫ (верхний левый угол = 0,0); в игре scale спрайта = building_game_width_px / base_width_px",
+ "site": {
+  "building_game_width_px": 144,
+  "base_width_px": 555.5,
+  "game_scale": 0.2592,
+  "foot_center": [
+   280.5,
+   521.4
+  ]
+ },
+ "frames": {
+  "base": "power_2_base.webp",
+  "s1": "power_2_s1.webp",
+  "s2": "power_2_s2.webp"
+ },
+ "hp_thresholds": {
+  "damaged_le": 0.6,
+  "critical_le": 0.25
+ },
+ "crossfade_s": 0.33,
+ "collapse": {
+  "shard_dir": "shards_2/",
+  "shards": [
+   {
+    "name": "power_2_shard_00",
+    "pos": [
+     225,
+     2
+    ],
+    "size": [
+     115,
+     108
+    ]
+   },
+   {
+    "name": "power_2_shard_01",
+    "pos": [
+     154,
+     71
+    ],
+    "size": [
+     137,
+     129
+    ]
+   },
+   {
+    "name": "power_2_shard_02",
+    "pos": [
+     103,
+     148
+    ],
+    "size": [
+     110,
+     114
+    ]
+   },
+   {
+    "name": "power_2_shard_03",
+    "pos": [
+     259,
+     96
+    ],
+    "size": [
+     132,
+     122
+    ]
+   },
+   {
+    "name": "power_2_shard_04",
+    "pos": [
+     330,
+     150
+    ],
+    "size": [
+     119,
+     113
+    ]
+   },
+   {
+    "name": "power_2_shard_05",
+    "pos": [
+     55,
+     215
+    ],
+    "size": [
+     128,
+     125
+    ]
+   },
+   {
+    "name": "power_2_shard_06",
+    "pos": [
+     180,
+     195
+    ],
+    "size": [
+     121,
+     79
+    ]
+   },
+   {
+    "name": "power_2_shard_07",
+    "pos": [
+     223,
+     260
+    ],
+    "size": [
+     128,
+     106
+    ]
+   },
+   {
+    "name": "power_2_shard_08",
+    "pos": [
+     281,
+     189
+    ],
+    "size": [
+     101,
+     136
+    ]
+   },
+   {
+    "name": "power_2_shard_09",
+    "pos": [
+     375,
+     207
+    ],
+    "size": [
+     120,
+     155
+    ]
+   },
+   {
+    "name": "power_2_shard_10",
+    "pos": [
+     2,
+     297
+    ],
+    "size": [
+     95,
+     117
+    ]
+   },
+   {
+    "name": "power_2_shard_11",
+    "pos": [
+     49,
+     322
+    ],
+    "size": [
+     143,
+     126
+    ]
+   },
+   {
+    "name": "power_2_shard_12",
+    "pos": [
+     147,
+     268
+    ],
+    "size": [
+     91,
+     125
+    ]
+   },
+   {
+    "name": "power_2_shard_13",
+    "pos": [
+     222,
+     347
+    ],
+    "size": [
+     121,
+     97
+    ]
+   },
+   {
+    "name": "power_2_shard_14",
+    "pos": [
+     312,
+     282
+    ],
+    "size": [
+     109,
+     125
+    ]
+   },
+   {
+    "name": "power_2_shard_15",
+    "pos": [
+     389,
+     337
+    ],
+    "size": [
+     100,
+     126
+    ]
+   },
+   {
+    "name": "power_2_shard_16",
+    "pos": [
+     456,
+     303
+    ],
+    "size": [
+     104,
+     125
+    ]
+   },
+   {
+    "name": "power_2_shard_17",
+    "pos": [
+     124,
+     388
+    ],
+    "size": [
+     121,
+     111
+    ]
+   },
+   {
+    "name": "power_2_shard_18",
+    "pos": [
+     218,
+     433
+    ],
+    "size": [
+     127,
+     91
+    ]
+   },
+   {
+    "name": "power_2_shard_19",
+    "pos": [
+     301,
+     387
+    ],
+    "size": [
+     114,
+     119
+    ]
+   }
+  ],
+  "note": "после смерти скрыть s2, показать осколки в pos (rest = pos), как BunkerTower._build_shards"
+ },
+ "state_fx": {
+  "0": {
+   "glow": 1,
+   "fx": 1,
+   "flow": 1,
+   "arcs": 1,
+   "arcPause": 1,
+   "red": 1,
+   "lit": 1,
+   "flick": 0,
+   "steam": 0.3,
+   "smoke": 0,
+   "litCol": "#29e0d0"
+  },
+  "1": {
+   "glow": 0.65,
+   "fx": 0.7,
+   "flow": 0,
+   "arcs": 0.7,
+   "arcPause": 1.8,
+   "red": 0.85,
+   "lit": 0.55,
+   "flick": 0.15,
+   "steam": 1,
+   "smoke": 0.3,
+   "litCol": "#ffbb00"
+  },
+  "2": {
+   "glow": 0.12,
+   "fx": 0.35,
+   "flow": 0,
+   "arcs": 0.45,
+   "arcPause": 3,
+   "red": 1,
+   "lit": 0.55,
+   "flick": 0.5,
+   "steam": 1.4,
+   "smoke": 1,
+   "litCol": "#ff2a1a"
+  }
+ },
+ "particles": {
+  "steamLife": 1.6,
+  "steamS0": 7.7,
+  "steamS1": 38.5,
+  "steamRise": 38.5,
+  "steamA": 0.65,
+  "smokeLife": 3.2,
+  "smokeS0": 9.9,
+  "smokeS1": 68.75,
+  "smokeRise": 49.5,
+  "smokeA": 0.65,
+  "wind": 6.6,
+  "rate": 5.3,
+  "enabled": true,
+  "emitters": [
+   {
+    "x": 110.0,
+    "y": 284.9,
+    "kind": "steam",
+    "min_state": 0
+   },
+   {
+    "x": 462.0,
+    "y": 301.4,
+    "kind": "steam",
+    "min_state": 0
+   },
+   {
+    "x": 280.5,
+    "y": 106.15,
+    "kind": "steam",
+    "min_state": 0
+   },
+   {
+    "x": 321.75,
+    "y": 348.15,
+    "kind": "steam",
+    "min_state": 0
+   },
+   {
+    "x": 368.5,
+    "y": 383.9,
+    "kind": "steam",
+    "min_state": 1
+   },
+   {
+    "x": 151.25,
+    "y": 405.9,
+    "kind": "steam",
+    "min_state": 1
+   },
+   {
+    "x": 420.75,
+    "y": 408.65,
+    "kind": "steam",
+    "min_state": 1
+   },
+   {
+    "x": 269.5,
+    "y": 306.9,
+    "kind": "steam",
+    "min_state": 1
+   },
+   {
+    "x": 319.0,
+    "y": 174.9,
+    "kind": "smoke",
+    "min_state": 2
+   },
+   {
+    "x": 231.0,
+    "y": 221.65,
+    "kind": "smoke",
+    "min_state": 2
+   },
+   {
+    "x": 426.25,
+    "y": 323.4,
+    "kind": "smoke",
+    "min_state": 2
+   },
+   {
+    "x": 165.0,
+    "y": 394.9,
+    "kind": "smoke",
+    "min_state": 2
+   },
+   {
+    "x": 412.5,
+    "y": 405.9,
+    "kind": "smoke",
+    "min_state": 2
+   },
+   {
+    "x": 264.0,
+    "y": 86.9,
+    "kind": "smoke",
+    "min_state": 1
+   }
+  ],
+  "note": "размеры, подъём и ветер уже в px текстуры (умножены на px_scale); пар белый-голубой (236,243,248), дым серый (92,90,96), обычный блендинг; точка активна при state >= min_state; пар min_state 0: импульсы, период 6 с, ~25% времени, rate*3"
+ },
+ "layers": {
+  "glow": {
+   "type": "glow",
+   "atlas": "power_2_fx_atlas.webp",
+   "atlas_rect": [
+    133,
+    0,
+    142,
+    131
+   ],
+   "dst": [
+    199.65,
+    141.35
+   ],
+   "dst_size": [
+    141.9,
+    130.9
+   ]
+  },
+  "tower": {
+   "type": "glow",
+   "atlas": "power_2_fx_atlas.webp",
+   "atlas_rect": [
+    0,
+    0,
+    131,
+    153
+   ],
+   "dst": [
+    216.7,
+    -23.1
+   ],
+   "dst_size": [
+    131.45,
+    152.9
+   ]
+  },
+  "arc1": {
+   "type": "arc",
+   "atlas": "power_1_fx_atlas.webp",
+   "atlas_rect": [
+    0,
+    0,
+    472,
+    192
+   ],
+   "dst": [
+    56.65,
+    116.6
+   ],
+   "dst_size": [
+    472.45,
+    191.95
+   ]
+  },
+  "arc2": {
+   "type": "arc",
+   "atlas": "power_1_fx_atlas.webp",
+   "atlas_rect": [
+    287,
+    194,
+    293,
+    162
+   ],
+   "dst": [
+    149.05,
+    141.35
+   ],
+   "dst_size": [
+    293.15,
+    162.25
+   ]
+  },
+  "arc3": {
+   "type": "arc",
+   "atlas": "power_1_fx_atlas.webp",
+   "atlas_rect": [
+    474,
+    0,
+    292,
+    181
+   ],
+   "dst": [
+    143.55,
+    97.35
+   ],
+   "dst_size": [
+    291.5,
+    180.95
+   ]
+  },
+  "arc4": {
+   "type": "arc",
+   "atlas": "power_1_fx_atlas.webp",
+   "atlas_rect": [
+    0,
+    194,
+    285,
+    169
+   ],
+   "dst": [
+    161.15,
+    110.55
+   ],
+   "dst_size": [
+    284.9,
+    168.85
+   ]
+  }
+ },
+ "glow": {
+  "min": 0.2,
+  "max": 0.55,
+  "period_s": 1.8,
+  "scale": 1,
+  "boost_on_arc": 0.35
+ },
+ "arcs": {
+  "variants": [
+   "arc1",
+   "arc2",
+   "arc3",
+   "arc4"
+  ],
+  "no_repeat": true,
+  "duration_ms": [
+   60,
+   120
+  ],
+  "pause_s": [
+   0.3,
+   1.5
+  ],
+  "intensity": 1,
+  "scale": 0.65,
+  "scale_pivot": [
+   275.55,
+   168.85
+  ],
+  "double_strike_chance": 0.3,
+  "double_gap_ms": 40,
+  "double_len_factor": 0.6,
+  "flicker": [
+   0.8,
+   1
+  ]
+ },
+ "red_indicators": {
+  "points": [
+   [
+    118.25,
+    233.75
+   ],
+   [
+    451.0,
+    259.6
+   ]
+  ],
+  "color": "#ff2a1a",
+  "radius_px": 24.75,
+  "alpha": 1.15,
+  "period_s": 1.4,
+  "min": 0.1,
+  "phase_offset_per_point": 0.5
+ },
+ "base_lights": {
+  "points": [
+   [
+    68.2,
+    325.05
+   ],
+   [
+    59.95,
+    375.1
+   ],
+   [
+    503.25,
+    375.65
+   ],
+   [
+    300.85,
+    416.9
+   ],
+   [
+    341.0,
+    410.3
+   ],
+   [
+    375.1,
+    443.3
+   ],
+   [
+    237.6,
+    458.15
+   ],
+   [
+    347.6,
+    458.15
+   ],
+   [
+    443.3,
+    226.6
+   ]
+  ],
+  "color": "#29e0d0",
+  "radius_px": 22.0,
+  "alpha": 0.95,
+  "period_s": 2.4,
+  "phase_spread": 0
+ },
+ "tower": {
+  "min": 0.35,
+  "max": 0.85,
+  "period_s": 2.2,
+  "scale": 1,
+  "size_xy": [
+   1.15,
+   1.27
+  ],
+  "size_pivot": [
+   280.5,
+   47.3
+  ],
+  "phase_rad": 1.2
+ }
+}

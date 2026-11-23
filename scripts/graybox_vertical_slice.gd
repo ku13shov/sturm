@@ -20,6 +20,8 @@ const REPAIR_COST_PER_HP: float = 3.0
 const REPAIR_RATE_HP_PER_SECOND: float = 2.0
 const FIRE_TOWER_ID: int = 153
 const ENERGY_STATION_ID: int = 151
+## Центр ромба основания энергостанции в кадре выше центра занятой зоны (у платформы солдат совпадает), поэтому узел опущен.
+const ENERGY_STATION_DROP_PX: float = 18.0
 const CENTRAL_BASE_ID: int = 155
 const SOLDIERS_ID: int = 163
 const SUPPORTED_BUILDING_IDS: Array[int] = BUILDING_REGISTRY.PLAYABLE_IDS
@@ -529,7 +531,7 @@ func _restore_building(building_data: Dictionary) -> void:
 		return
 	var tower: GrayboxTower = _scene_for_building(building_id).instantiate() as GrayboxTower
 	tower.building_id = building_id
-	tower.position = _slice_world_from_cell(cell)
+	tower.position = _building_world_position(cell, building_id)
 	tower.z_index = 5
 	towers.add_child(tower)
 	_apply_cell_diamond_debug(tower)
@@ -1454,7 +1456,8 @@ func _start_construction(tower: GrayboxTower, is_upgrade: bool = false) -> void:
 	if ConstructionSiteV2.is_available():
 		site = ConstructionSiteV2.new()
 		tower.add_child(site)
-		site.setup(BUILDING_REGISTRY.footprint(tower.building_id).x, duration, is_upgrade, tower.upgrade_level + 2)
+		var site_width_px: float = GrayboxEnergyStation.BUILDING_WIDTH_PX if tower is GrayboxEnergyStation else 0.0
+		site.setup(BUILDING_REGISTRY.footprint(tower.building_id).x, duration, is_upgrade, tower.upgrade_level + 2, site_width_px)
 		for child: Node in tower.get_children():
 			if child is CanvasItem and original_visibility.has(child.name) and child != tower.range_indicator:
 				fade_nodes.append(child as CanvasItem)
@@ -2040,6 +2043,18 @@ func _build_cost(building_id: int) -> int:
 func _building_footprint(building_id: int) -> Vector2i:
 	return BUILDING_REGISTRY.footprint(building_id)
 
+## Где стоит узел здания. Footprint 2x2 занимает клетки якорь..якорь+1, поэтому его центр на пол-клетки дальше
+## якорной клетки по x и y. Энергостанцию ставим в этот центр: арт, пятно и площадка стройки привязаны к центру
+## основания, иначе здание выглядит смещённым относительно занятых клеток и зазора.
+func _building_world_position(cell: Vector2i, building_id: int) -> Vector2:
+	var position_in_world: Vector2 = _slice_world_from_cell(cell)
+	if building_id != ENERGY_STATION_ID:
+		return position_in_world
+	var footprint: Vector2i = _building_footprint(building_id)
+	var half_x: float = float(footprint.x - 1) * 0.5
+	var half_y: float = float(footprint.y - 1) * 0.5
+	return position_in_world + Vector2(half_x - floorf(half_x), half_y - floorf(half_y)) * MapGrid.CELL_SIZE + Vector2(0.0, ENERGY_STATION_DROP_PX)
+
 func _footprint_cells(anchor: Vector2i, building_id: int) -> Array[Vector2i]:
 	var footprint: Vector2i = _building_footprint(building_id)
 	var start: Vector2i = anchor - Vector2i(floori(float(footprint.x - 1) / 2.0), floori(float(footprint.y - 1) / 2.0))
@@ -2407,7 +2422,7 @@ func _try_build_tower(screen_position: Vector2) -> void:
 	var building_scene: PackedScene = _scene_for_building(selected_building_id)
 	var tower: GrayboxTower = building_scene.instantiate() as GrayboxTower
 	tower.building_id = selected_building_id
-	tower.position = _slice_world_from_cell(cell)
+	tower.position = _building_world_position(cell, selected_building_id)
 	tower.z_index = 5
 	towers.add_child(tower)
 	var ground_wear: GroundWear = GroundWear.new()
@@ -2814,7 +2829,6 @@ func _sync_range_display() -> void:
 
 const BUILDING_ICON_DIR: String = "res://assets/ui/icons/"
 const BUILDING_ICON_FILES: Dictionary = {
-	151: "energy_station",
 	153: "fire_tower",
 	157: "laser_tower",
 	159: "beacon",
@@ -2829,6 +2843,8 @@ func _building_icon(building_id: int, level: int) -> Texture2D:
 		file_name = "base_l%d" % clampi(level + 1, 1, 3)
 	elif building_id == SOLDIERS_ID:
 		file_name = "soldiers_l%d" % clampi(level + 1, 1, 3)
+	elif building_id == ENERGY_STATION_ID:
+		file_name = "energy_station_l%d" % clampi(level + 1, 1, 3)
 	else:
 		file_name = str(BUILDING_ICON_FILES.get(building_id, "fire_tower"))
 	return _load_icon_texture(BUILDING_ICON_DIR + file_name + ".png")

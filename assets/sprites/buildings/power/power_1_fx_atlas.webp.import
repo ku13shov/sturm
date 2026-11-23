@@ -2,9 +2,9 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://pfwky23v7ri7"
-path.s3tc="res://.godot/imported/energy_station.png-81346a70a6a720f62e966be6925693a4.s3tc.ctex"
-path.etc2="res://.godot/imported/energy_station.png-81346a70a6a720f62e966be6925693a4.etc2.ctex"
+uid="uid://bpn17q4el76gs"
+path.s3tc="res://.godot/imported/power_1_fx_atlas.webp-7385516722ee9df10937828fc5d3cc2f.s3tc.ctex"
+path.etc2="res://.godot/imported/power_1_fx_atlas.webp-7385516722ee9df10937828fc5d3cc2f.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -12,8 +12,8 @@ metadata={
 
 [deps]
 
-source_file="res://assets/ui/icons/energy_station.png"
-dest_files=["res://.godot/imported/energy_station.png-81346a70a6a720f62e966be6925693a4.s3tc.ctex", "res://.godot/imported/energy_station.png-81346a70a6a720f62e966be6925693a4.etc2.ctex"]
+source_file="res://assets/sprites/buildings/power/power_1_fx_atlas.webp"
+dest_files=["res://.godot/imported/power_1_fx_atlas.webp-7385516722ee9df10937828fc5d3cc2f.s3tc.ctex", "res://.godot/imported/power_1_fx_atlas.webp-7385516722ee9df10937828fc5d3cc2f.etc2.ctex"]
 
 [params]
 

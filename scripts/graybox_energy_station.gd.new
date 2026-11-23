@@ -1,0 +1,79 @@
+class_name GrayboxEnergyStation
+extends GrayboxTower
+
+## Визуал энергостанции (3 уровня по upgrade_level). Без ассетов остаётся старый RetroSprite.
+var power_visual: PowerStationVisual
+
+
+func _ready() -> void:
+	super._ready()
+	_setup_power_visual()
+
+
+func _setup_power_visual() -> void:
+	var level: int = clampi(upgrade_level + 1, 1, PowerStationVisual.LEVELS)
+	if not PowerStationVisual.assets_available(level):
+		push_warning("GrayboxEnergyStation: нет ассетов энергостанции, остаётся старый спрайт")
+		return
+	power_visual = PowerStationVisual.new()
+	power_visual.name = "PowerVisual"
+	power_visual.z_index = 1
+	add_child(power_visual)
+	power_visual.set_level(level)
+	if not power_visual.available:
+		power_visual.queue_free()
+		power_visual = null
+		return
+	power_visual.set_health(health, max_health)
+	var retro: CanvasItem = get_node_or_null("RetroSprite") as CanvasItem
+	if retro != null:
+		retro.visible = false
+	repair_fx_offset = Vector2(0.0, -power_visual.top_offset_px() * 0.8)
+	modulate = Color.WHITE
+	health_changed.connect(_on_station_health_changed)
+	destroyed.connect(_on_station_destroyed)
+
+
+func _on_station_health_changed(current_health: float, maximum_health: float) -> void:
+	if is_instance_valid(power_visual):
+		power_visual.set_health(current_health, maximum_health)
+
+
+## Смерть: визуал переезжает к родителю башни и разваливается на осколки, сама башня удаляется сразу.
+func _on_station_destroyed() -> void:
+	if is_instance_valid(power_visual) and is_instance_valid(get_parent()):
+		power_visual.detach_and_destroy(get_parent())
+
+
+func take_damage(amount: float) -> void:
+	var before: float = health
+	super.take_damage(amount)
+	if is_instance_valid(power_visual) and health > 0.0 and health < before:
+		power_visual.on_hit()
+
+
+func repair_by(amount: float) -> void:
+	super.repair_by(amount)
+	if amount > 0.0 and health > 0.0 and is_instance_valid(power_visual):
+		power_visual.on_repair()
+
+
+func upgrade(animate_visual: bool = true) -> bool:
+	var ok: bool = super.upgrade(animate_visual)
+	if ok and is_instance_valid(power_visual):
+		power_visual.set_level(clampi(upgrade_level + 1, 1, PowerStationVisual.LEVELS))
+		repair_fx_offset = Vector2(0.0, -power_visual.top_offset_px() * 0.8)
+	return ok
+
+
+## Красный оттенок «повреждено» базового класса не нужен: состояние показывают кадры s1/s2.
+func _set_state(next_state: String) -> void:
+	super._set_state(next_state)
+	if is_instance_valid(power_visual):
+		modulate = Color.WHITE
+
+
+func _process(_delta: float) -> void:
+	# Energy/economy role is confirmed; an attack consumer is not.
+	# Do not invent income or combat semantics until the original runtime path is closed.
+	return

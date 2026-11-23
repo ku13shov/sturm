@@ -32,8 +32,8 @@ const HIT_SHADER: Shader = preload("res://shaders/soldier_hit_flash.gdshader")
 @export_range(0.5, 4.0, 0.1) var flash_size_multiplier: float = 1.0
 ## Тень по силуэту у каждого солдата. По умолчанию выключена: почти не видна, а стоит спрайт и разрыв батча на солдата.
 @export var draw_shadow: bool = false
-## Голубое свечение забрала, оружия и брони (маска SheetGlow). Выключено ради FPS: на экране почти не видно. true вернёт свечение.
-@export var draw_glow: bool = false
+## Голубое свечение забрала, оружия и брони (маска SheetGlow). Включено обратно 2026-11-22 по решению пользователя; false выключит ради FPS.
+@export var draw_glow: bool = true
 
 static var _additive_material: CanvasItemMaterial
 static var _tint_materials: Dictionary = {}
