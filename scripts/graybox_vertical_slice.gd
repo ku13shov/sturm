@@ -11,7 +11,7 @@ const RADAR_TOWER_SCENE: PackedScene = preload("res://scenes/graybox/graybox_rad
 const BEACON_SCENE: PackedScene = preload("res://scenes/graybox/graybox_beacon.tscn")
 const CENTRAL_BASE_TEMPLATE_SCENE: PackedScene = preload("res://scenes/graybox/graybox_central_base_template.tscn")
 const ROCK_FORMATION_SCENE: PackedScene = preload("res://scenes/map/rock_formation.tscn")
-const BUILD_PALETTE_SUPPORTED_IDS: Array[int] = BUILDING_REGISTRY.INITIAL_IDS
+const BUILD_PALETTE_SUPPORTED_IDS: Array[int] = BUILDING_REGISTRY.PALETTE_IDS
 const BALANCE: Dictionary = preload("res://data/game_balance.gd").GRAYBOX
 const BUILDING_REGISTRY: Script = preload("res://data/building_registry.gd")
 const TEMPORARY_TOWER_COST: int = BALANCE["tower_cost"]
@@ -22,6 +22,9 @@ const FIRE_TOWER_ID: int = 153
 const ENERGY_STATION_ID: int = 151
 ## Центр ромба основания энергостанции в кадре выше центра занятой зоны (у платформы солдат совпадает), поэтому узел опущен.
 const ENERGY_STATION_DROP_PX: float = 18.0
+## Лазерная башня: узел стоит в центре основания тумбы (LaserTowerVisual.FOOT_REL), поэтому в центр занятых клеток без сдвига.
+const LASER_TOWER_ID: int = 157
+const LASER_TOWER_DROP_PX: float = 0.0
 const CENTRAL_BASE_ID: int = 155
 const SOLDIERS_ID: int = 163
 const SUPPORTED_BUILDING_IDS: Array[int] = BUILDING_REGISTRY.PLAYABLE_IDS
@@ -36,6 +39,8 @@ const LARGE_CONSTRUCTION_TIME: float = 3.0
 const END_SCREEN_SCENE: PackedScene = preload("res://scenes/ui/end_screen.tscn")
 ## Пауза между гибелью базы / последнего жука и экраном итогов — чтобы успеть это увидеть.
 const END_SCREEN_DELAY: float = 2.0
+## Поражение (база пала): ждём дольше, пока идёт сцена гибели базы с осколками.
+const BASE_LOSS_DELAY: float = 3.0
 ## Сколько убитых жуков нужно для звания 0, 1, 2, 3.
 const RANK_THRESHOLDS: Array[int] = [0, 10, 18, 43]
 
@@ -205,6 +210,15 @@ var action_active_until: float = 0.0
 var experience: int = 0
 var rank: int = 0
 var base_upgrade_level: int = 1
+## Модернизация базы идёт на площадке стройки: {site, elapsed, duration, level_set}. Пусто, когда не идёт.
+var base_upgrade_state: Dictionary = {}
+var debug_base_hp_step: int = 0
+var debug_base_attacked: bool = false
+var debug_base_view_level: int = 1
+var debug_base_menu: Panel
+var debug_base_hp_button: Button
+var debug_base_attack_button: Button
+var debug_base_view_button: Button
 var action_charges: Dictionary = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0, 10: 0, 11: 0, 12: 0}
 var unlocked_action_ids: Array[int] = []
 var researched: Dictionary = {}
@@ -451,7 +465,9 @@ func _apply_save_data(save_data: Dictionary) -> void:
 	towers_lost = maxi(int(save_data.get("towers_lost", 0)), 0)
 	rank = clampi(int(save_data.get("rank", rank)), 0, 12)
 	experience = enemy_kills
-	base_upgrade_level = clampi(int(save_data.get("base_upgrade_level", base_upgrade_level)), 1, 4)
+	base_upgrade_level = clampi(int(save_data.get("base_upgrade_level", base_upgrade_level)), 1, 3)
+	if is_instance_valid(base):
+		base.set_visual_level(base_upgrade_level)
 	base.defense = maxf(float(save_data.get("base_defense", base.defense)), 0.0)
 	base.health = clampf(float(save_data.get("base_health", base.health)), 1.0, base.max_health)
 	base.health_changed.emit(base.health, base.max_health)
@@ -648,6 +664,34 @@ func _setup_debug_controls() -> void:
 	debug_close_button.pressed.connect(_on_debug_button_pressed)
 	debug_menu.add_child(debug_close_button)
 
+	# Вторая панель внутри дебаг-меню: центральная база (окно игры 432 px, колонкой справа не влезает).
+	debug_menu.size = Vector2(300.0, 510.0)
+	debug_close_button.position = Vector2(14.0, 455.0)
+	var base_open: Button = Button.new()
+	base_open.position = Vector2(14.0, 405.0)
+	base_open.size = Vector2(270.0, 42.0)
+	base_open.text = "ЦЕНТРАЛЬНАЯ БАЗА  ›"
+	base_open.pressed.connect(_on_debug_base_menu_toggled.bind(true))
+	debug_menu.add_child(base_open)
+	debug_base_menu = Panel.new()
+	debug_base_menu.name = "DebugBaseMenu"
+	debug_base_menu.position = Vector2.ZERO
+	debug_base_menu.size = debug_menu.size
+	debug_base_menu.visible = false
+	debug_menu.add_child(debug_base_menu)
+	var base_title: Label = Label.new()
+	base_title.position = Vector2(14.0, 10.0)
+	base_title.size = Vector2(270.0, 28.0)
+	base_title.text = "ДЕБАГ: ЦЕНТРАЛЬНАЯ БАЗА"
+	debug_base_menu.add_child(base_title)
+	debug_base_hp_button = _add_debug_base_button("БАЗА: HP 100%", 48.0, _on_debug_base_hp_pressed)
+	_add_debug_base_button("БАЗА: РАЗРУШИТЬ", 98.0, _on_debug_base_destroy_pressed)
+	_add_debug_base_button("БАЗА: ПОСАДКА МОДУЛЯ", 148.0, _on_debug_base_landing_pressed)
+	_add_debug_base_button("БАЗА: МОДЕРНИЗАЦИЯ (беспл.)", 198.0, _on_debug_base_upgrade_pressed)
+	debug_base_attack_button = _add_debug_base_button("БАЗА: АТАКУЮТ: ВЫКЛ", 248.0, _on_debug_base_attack_pressed)
+	debug_base_view_button = _add_debug_base_button("БАЗА: ВИД УРОВНЯ 1", 298.0, _on_debug_base_view_pressed)
+	_add_debug_base_button("‹  НАЗАД", 455.0, _on_debug_base_menu_toggled.bind(false))
+	
 var debug_hidden_nodes: Array[CanvasItem] = []
 
 func _on_debug_groups_pressed() -> void:
@@ -1070,12 +1114,14 @@ func _ready() -> void:
 		intro_pending = false
 		commander_intro.visible = false
 		_load_game()
+		base.visual_set_landed()
 		# После успешной загрузки волны уже восстановлены; start() запускаем только если сохранения не было.
 		if not wave_manager.running and not wave_manager.finished:
 			wave_manager.start()
 	else:
 		intro_pending = true
 		commander_intro.visible = true
+		base.visual_hold_module()
 		# Gameplay is gated by intro_pending; keep the tree running so embedded Godot playtest input cannot appear frozen.
 		get_tree().paused = false
 		_update_continue_button()
@@ -1088,6 +1134,7 @@ func _on_intro_confirmed() -> void:
 	intro_pending = false
 	commander_intro.visible = false
 	get_tree().paused = false
+	base.visual_play_landing()
 	wave_manager.start()
 	_update_hud("Атака Марса началась")
 
@@ -1131,6 +1178,58 @@ func _close_build_palette() -> void:
 	build_palette_popup.visible = false
 	build_picker_open = false
 	pending_build_cell = Vector2i(-1, -1)
+
+# ---- Дебаг центральной базы (вид, повреждения, гибель, посадка, модернизация) -------------------------
+
+func _on_debug_base_menu_toggled(show_base: bool) -> void:
+	debug_base_menu.visible = show_base
+
+func _on_debug_base_hp_pressed() -> void:
+	if base.health <= 0.0:
+		return
+	debug_base_hp_step = (debug_base_hp_step + 1) % 3
+	var ratio: float = [1.0, 0.6, 0.25][debug_base_hp_step]
+	base.health = base.max_health * ratio
+	base.health_changed.emit(base.health, base.max_health)
+	debug_base_hp_button.text = "БАЗА: HP %d%%" % int(round(ratio * 100.0))
+	_update_hud("Тест: здоровье базы %d%%" % int(round(ratio * 100.0)))
+
+func _on_debug_base_destroy_pressed() -> void:
+	if base.health <= 0.0:
+		return
+	base.shield_points = 0.0
+	base.invulnerability_until = 0.0
+	base.take_damage(base.max_health * 100.0)
+	_update_hud("Тест: база разрушена")
+
+func _on_debug_base_landing_pressed() -> void:
+	base.visual_play_landing()
+	_update_hud("Тест: посадка модуля")
+
+func _on_debug_base_upgrade_pressed() -> void:
+	if base_upgrade_level >= 3 or not base_upgrade_state.is_empty() or base.health <= 0.0:
+		_update_hud("Тест: модернизация сейчас недоступна")
+		return
+	_start_base_upgrade()
+
+func _on_debug_base_attack_pressed() -> void:
+	debug_base_attacked = not debug_base_attacked
+	base.visual_set_attacked(debug_base_attacked)
+	debug_base_attack_button.text = "БАЗА: АТАКУЮТ: " + ("ВКЛ" if debug_base_attacked else "ВЫКЛ")
+
+func _on_debug_base_view_pressed() -> void:
+	debug_base_view_level = debug_base_view_level % 3 + 1
+	base.set_visual_level(debug_base_view_level)
+	debug_base_view_button.text = "БАЗА: ВИД УРОВНЯ %d" % debug_base_view_level
+
+func _add_debug_base_button(label: String, y: float, handler: Callable) -> Button:
+	var b: Button = Button.new()
+	b.position = Vector2(14.0, y)
+	b.size = Vector2(270.0, 42.0)
+	b.text = label
+	b.pressed.connect(handler)
+	debug_base_menu.add_child(b)
+	return b
 
 func _test_spawn_enemy() -> void:
 	_spawn_bug(spawn_points[spawn_counter % spawn_points.size()], false)
@@ -1435,8 +1534,10 @@ func _update_minimap() -> void:
 	minimap_base_marker.size = marker_size
 
 func _start_construction(tower: GrayboxTower, is_upgrade: bool = false) -> void:
-	var large_building: bool = tower.building_id == ENERGY_STATION_ID
+	var large_building: bool = tower.building_id == ENERGY_STATION_ID or tower.building_id == LASER_TOWER_ID
 	tower.combat_enabled = false
+	if tower is GrayboxEnergyStation:
+		(tower as GrayboxEnergyStation).first_build_pending = not is_upgrade
 	repair_states.erase(tower)
 	var original_visibility: Dictionary = {}
 	for child: Node in tower.get_children():
@@ -1575,7 +1676,8 @@ func _initialize_fog_mask() -> void:
 
 func _fog_reveal_sources() -> Array[Dictionary]:
 	var sources: Array[Dictionary] = []
-	if is_instance_valid(base) and base.health > 0.0:
+	# Пока идёт сцена гибели базы, её область остаётся открытой (иначе туман закрыл бы осколки и вспышку).
+	if is_instance_valid(base) and (base.health > 0.0 or base.visual_is_dying()):
 		sources.append({"node": base, "radius": FOG_BASE_RADIUS_PIXELS})
 	for tower_node: Node in towers.get_children():
 		var tower: GrayboxTower = tower_node as GrayboxTower
@@ -1674,6 +1776,7 @@ func _process(_delta: float) -> void:
 	if not game_over and not game_paused and not intro_pending:
 		play_time += _delta
 	_process_construction(_delta)
+	_process_base_upgrade(_delta)
 	_process_repairs(_delta)
 	if is_instance_valid(fog_mask) and playfield.size.x > 0.0 and playfield.size.y > 0.0:
 		_update_fog_mask_uniforms()
@@ -1719,6 +1822,29 @@ func _has_energy_station() -> bool:
 		if is_instance_valid(tower) and not tower.is_queued_for_deletion() and tower.building_id == ENERGY_STATION_ID:
 			return true
 	return false
+
+## Здание из поля requires_building (реестр) должно стоять живым и достроенным (первая стройка закончена).
+func _building_requirement_met(building_id: int) -> bool:
+	var required_id: int = int(BUILDING_REGISTRY.profile(building_id).get("requires_building", 0))
+	if required_id == 0:
+		return true
+	for tower_node: Node in towers.get_children():
+		var tower: GrayboxTower = tower_node as GrayboxTower
+		if not is_instance_valid(tower) or tower.is_queued_for_deletion() or tower.building_id != required_id:
+			continue
+		var station: GrayboxEnergyStation = tower as GrayboxEnergyStation
+		if station != null:
+			if station.is_powering():
+				return true
+		elif tower.health > 0.0 and not construction_states.has(tower):
+			return true
+	return false
+
+func _requirement_hint(building_id: int) -> String:
+	var required_id: int = int(BUILDING_REGISTRY.profile(building_id).get("requires_building", 0))
+	if required_id == 0:
+		return ""
+	return "Сначала постройте: %s" % BUILDING_REGISTRY.display_name(required_id)
 
 func _refresh_progression_ui() -> void:
 	for index: int in range(action_picker.item_count):
@@ -2048,12 +2174,13 @@ func _building_footprint(building_id: int) -> Vector2i:
 ## основания, иначе здание выглядит смещённым относительно занятых клеток и зазора.
 func _building_world_position(cell: Vector2i, building_id: int) -> Vector2:
 	var position_in_world: Vector2 = _slice_world_from_cell(cell)
-	if building_id != ENERGY_STATION_ID:
+	if building_id != ENERGY_STATION_ID and building_id != LASER_TOWER_ID:
 		return position_in_world
 	var footprint: Vector2i = _building_footprint(building_id)
 	var half_x: float = float(footprint.x - 1) * 0.5
 	var half_y: float = float(footprint.y - 1) * 0.5
-	return position_in_world + Vector2(half_x - floorf(half_x), half_y - floorf(half_y)) * MapGrid.CELL_SIZE + Vector2(0.0, ENERGY_STATION_DROP_PX)
+	var drop_px: float = ENERGY_STATION_DROP_PX if building_id == ENERGY_STATION_ID else LASER_TOWER_DROP_PX
+	return position_in_world + Vector2(half_x - floorf(half_x), half_y - floorf(half_y)) * MapGrid.CELL_SIZE + Vector2(0.0, drop_px)
 
 func _footprint_cells(anchor: Vector2i, building_id: int) -> Array[Vector2i]:
 	var footprint: Vector2i = _building_footprint(building_id)
@@ -2101,6 +2228,8 @@ func _can_build_at(local_position: Vector2, cell: Vector2i) -> bool:
 		return false
 	var selected_profile: Dictionary = BUILDING_REGISTRY.profile(selected_building_id)
 	if bool(selected_profile.get("unique", false)) and _has_energy_station():
+		return false
+	if not _building_requirement_met(selected_building_id):
 		return false
 	var configured_base_clearance: float = float(selected_profile.get("base_clearance_radius", 110.0))
 	var base_collision_radius: float = _collision_radius(base)
@@ -2151,7 +2280,7 @@ func _update_action_buttons() -> void:
 	upgrade_button.visible = has_tower or has_base
 	repair_button.visible = (has_tower and selected_tower.health < selected_tower.max_health) or (has_base and base.health < base.max_health)
 	sell_button.visible = has_tower
-	upgrade_button.disabled = tower_constructing or (has_base and (base_upgrade_level >= 4 or credits < 1000)) or (has_tower and (selected_tower.upgrade_level >= selected_tower.max_upgrade_level or credits < selected_tower.upgrade_cost)) or (not has_tower and not has_base)
+	upgrade_button.disabled = tower_constructing or (has_base and (base_upgrade_level >= 3 or credits < 1000 or not base_upgrade_state.is_empty())) or (has_tower and (selected_tower.upgrade_level >= selected_tower.max_upgrade_level or credits < selected_tower.upgrade_cost)) or (not has_tower and not has_base)
 	repair_button.disabled = tower_constructing or (not has_tower and not has_base) or (has_tower and (selected_tower.health >= selected_tower.max_health or (credits <= 0 and not tower_repairing))) or (has_base and (base.health >= base.max_health or (credits <= 0 and not base_repairing)))
 	sell_button.disabled = not has_tower or tower_constructing
 	if has_base:
@@ -2195,18 +2324,73 @@ func _on_upgrade_button_pressed() -> void:
 	_close_building_action_panel()
 
 func _upgrade_base() -> void:
-	if base_upgrade_level >= 4 or credits < 1000:
+	if base_upgrade_level >= 3 or credits < 1000 or not base_upgrade_state.is_empty():
 		_update_hud("База уже улучшена или недостаточно ресурсов")
 		return
-	base_upgrade_level += 1
 	credits -= 1000
+	_start_base_upgrade()
+
+## Модернизация базы: площадка стройки (как у энергостанции), модуль приподнимается над ней, в финале
+## основание меняется на новый уровень. Эффекты уровня (разблокировки, номер) применяются по завершении.
+func _start_base_upgrade() -> void:
+	var profile: Dictionary = BUILDING_REGISTRY.profile(base.building_id)
+	var duration: float = maxf(float(profile.get("upgrade_time", 5.0)), 1.0)
+	var visual_on: bool = is_instance_valid(base.base_visual) and base.base_visual.available
+	var site: ConstructionSiteV2 = null
+	if visual_on:
+		base.visual_begin_upgrade()
+		if ConstructionSiteV2.is_available():
+			site = ConstructionSiteV2.new()
+			base.add_child(site)
+			# ширина площадки подогнана так, чтобы её масштаб совпал с масштабом арта базы (1010 px ромба = 1130 px спрайта)
+			site.setup(BUILDING_REGISTRY.footprint(base.building_id).x, duration, true, base_upgrade_level + 1, base.base_visual.game_width_px * 1010.0 / BaseVisual.SPR_W)
+	base_upgrade_state = {"site": site, "elapsed": 0.0, "duration": duration, "level_set": false}
+	_update_hud("Модернизация началась")
+
+func _process_base_upgrade(delta: float) -> void:
+	if base_upgrade_state.is_empty():
+		return
+	if game_over or base.health <= 0.0 or base.visual_is_dying():
+		_cancel_base_upgrade()
+		return
+	var st: Dictionary = base_upgrade_state
+	st["elapsed"] = float(st["elapsed"]) + delta
+	var duration: float = float(st["duration"])
+	var p: float = clampf(float(st["elapsed"]) / duration, 0.0, 1.0)
+	var grow: float = 1.0
+	var site: ConstructionSiteV2 = st["site"] as ConstructionSiteV2 if is_instance_valid(st["site"]) else null
+	if site != null:
+		grow = site.set_progress(p)
+	base.visual_upgrade_progress(p, duration, grow)
+	var switch_now: bool = (site != null and site.in_finale() and grow <= 0.3) or (site == null and p >= 0.5)
+	if switch_now and not bool(st["level_set"]):
+		st["level_set"] = true
+		base.set_visual_level(mini(base_upgrade_level + 1, 3))
+	if p >= 1.0:
+		_finish_base_upgrade()
+
+func _cancel_base_upgrade() -> void:
+	var site: ConstructionSiteV2 = base_upgrade_state.get("site") as ConstructionSiteV2 if is_instance_valid(base_upgrade_state.get("site")) else null
+	if site != null:
+		site.finish()
+	base_upgrade_state = {}
+	base.visual_end_upgrade()
+
+func _finish_base_upgrade() -> void:
+	var site: ConstructionSiteV2 = base_upgrade_state.get("site") as ConstructionSiteV2 if is_instance_valid(base_upgrade_state.get("site")) else null
+	if site != null:
+		site.finish()
+	base_upgrade_state = {}
+	base.visual_end_upgrade()
+	base_upgrade_level = mini(base_upgrade_level + 1, 3)
+	base.set_visual_level(base_upgrade_level)
 	for building_id: int in [157, 167, 169, 159]:
 		if base_upgrade_level >= 2 and not unlocked_building_ids.has(building_id):
 			unlocked_building_ids.append(building_id)
 	_update_building_picker_unlocks()
 	_refresh_progression_ui()
 	_update_hud("Центральная база улучшена до уровня %d" % base_upgrade_level)
-
+	
 func _on_repair_button_pressed() -> void:
 	_toggle_repair()
 	_close_building_action_panel()
@@ -2354,8 +2538,11 @@ func _select_or_build(screen_position: Vector2) -> void:
 	for building_id: int in BUILD_PALETTE_SUPPORTED_IDS:
 		var profile: Dictionary = GameBalance.BUILDINGS.get(building_id, {})
 		var building_name: String = _display_building_name(building_id, str(profile.get("name", "Постройка")))
+		var requirement_met: bool = _building_requirement_met(building_id)
+		if not requirement_met:
+			building_name += " (нужна: %s)" % BUILDING_REGISTRY.display_name(int(BUILDING_REGISTRY.profile(building_id).get("requires_building", 0)))
 		palette_picker.add_item(building_name, building_id)
-		palette_picker.set_item_disabled(palette_picker.item_count - 1, credits < _build_cost(building_id))
+		palette_picker.set_item_disabled(palette_picker.item_count - 1, credits < _build_cost(building_id) or not requirement_met)
 	palette_picker.select(0)
 	selected_building_id = palette_picker.get_item_id(0)
 	_update_palette_details()
@@ -2403,6 +2590,9 @@ func _try_build_tower(screen_position: Vector2) -> void:
 		return
 	if credits < _build_cost(selected_building_id):
 		_update_hud("Недостаточно ресурсов [TEMPORARY_BALANCE]")
+		return
+	if not _building_requirement_met(selected_building_id):
+		_update_hud(_requirement_hint(selected_building_id))
 		return
 	var local_position: Vector2 = entities.to_local(screen_position)
 	var world_cell: Vector2i = _cell_from_position(local_position)
@@ -2625,7 +2815,7 @@ func _begin_end_sequence(victory: bool) -> void:
 		if is_instance_valid(control):
 			control.visible = false
 	_update_hud("ПОБЕДА — все атаки отражены" if victory else "ПОРАЖЕНИЕ — центральная база уничтожена")
-	get_tree().create_timer(END_SCREEN_DELAY).timeout.connect(_show_end_screen.bind(victory))
+	get_tree().create_timer(END_SCREEN_DELAY if victory else BASE_LOSS_DELAY).timeout.connect(_show_end_screen.bind(victory))
 
 func _show_end_screen(victory: bool) -> void:
 	end_screen_pending = false

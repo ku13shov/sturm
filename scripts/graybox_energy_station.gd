@@ -5,18 +5,28 @@ extends GrayboxTower
 ## Доля HP -> кадр корпуса (<=0.6 подбитое, <=0.25 разрушенное), смерть -> 20 осколков в родителе башни.
 
 const VISUAL_NAME := "PowerVisual"
+## Группа узлов энергостанций: лазерные башни ищут в ней питание (см. is_powering()).
+const POWER_GROUP := "energy_station"
 ## Ширина основания в игре. Квадрат зазора 4x4 клетки = 128 px, 144 из конфига для footprint 2 выходило за него по бокам.
 const BUILDING_WIDTH_PX := 120.0
 ## Высота ключа ремонта относительно высоты здания над основанием.
 const REPAIR_FX_HEIGHT_K := 0.8
 
 var power_visual: PowerStationVisual
+## Первая стройка ещё идёт: станция пока не питает лазерные башни. Модернизация питание не отключает.
+var first_build_pending := false
 
 
 func _ready() -> void:
 	super._ready()
+	add_to_group(POWER_GROUP)
 	_setup_power_visual()
 	_add_energy_decal()
+
+
+## Станция питает лазерные башни: построена, жива и не разрушена.
+func is_powering() -> bool:
+	return not first_build_pending and health > 0.0 and building_state != GrayboxBuildingState.DESTROYED and not is_queued_for_deletion()
 
 
 ## Тёмное пятно земли (assets/map/dark_earth_patch.webp). Стройка сама вызывает ground_decal.appear().

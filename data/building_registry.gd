@@ -9,6 +9,8 @@ const UNRESOLVED: String = "UNRESOLVED"
 const USER_OBSERVED: String = "USER_OBSERVED"
 
 const INITIAL_IDS: Array[int] = [163, 151]
+## Что показывает меню постройки по клику на карту. Здания с "requires_building" недоступны, пока нужное не построено.
+const PALETTE_IDS: Array[int] = [163, 151, 157]
 const PLAYABLE_IDS: Array[int] = [151, 153, 163, 157, 167, 169, 159]
 
 const BUILDINGS: Dictionary = {
@@ -33,12 +35,13 @@ const BUILDINGS: Dictionary = {
 		"name": "central_base", "display_name": "Центральная база", "help_name": "Центральная база",
 		"max_health": 750, "defense": 25, "cost": 750,
 		"static_effect_damage": 750, "combat_status": ORIGINAL_CONFIRMED,
+		"upgrade_time": 5.0,
 		"status": ORIGINAL_CONFIRMED, "footprint": Vector2i(1, 1), "scene_path": "res://scenes/graybox/graybox_central_base_template.tscn"
 	},
 	157: {
 		"name": "laser_tower", "display_name": "Лазерная башня", "help_name": "Лазерная башня",
 		"max_health": 15000, "cost": 250, "prototype_cost": 600,
-		"footprint": Vector2i(2, 2), "base_clearance_radius": 110.0,
+		"footprint": Vector2i(2, 2), "base_clearance_radius": 110.0, "requires_building": 151,
 		"combat_status": "SPECIAL_ZERO_HP_EFFECT", "status": ORIGINAL_CONFIRMED,
 		"scene_path": "res://scenes/graybox/graybox_laser_tower.tscn"
 	},

@@ -5,6 +5,10 @@ signal health_changed(current_health: float, maximum_health: float)
 signal state_changed(state: String)
 signal destroyed
 
+const VISUAL_NAME := "BaseVisual"
+## Ширина старого арта базы в игре (1020 px * 0.25) — по ней пересчитываем размер вытоптанного пятна под новый вид.
+const OLD_ART_WIDTH_PX := 255.0
+
 @export var building_id: int = 155
 @export var max_health: float = 750.0
 @export var defense: float = 25.0
@@ -17,15 +21,21 @@ var health: float = 0.0
 var building_state: String = GrayboxBuildingState.BUILT
 var shield_points: float = 0.0
 var invulnerability_until: float = 0.0
+## Новый вид (основание + модуль). Если арта нет, остаётся старый RetroSprite из сцены.
+var base_visual: BaseVisual
 
 ## Ширина и сдвиг вытоптанного пятна под базой, px.
 @export var ground_decal_width_px: float = 375.0
 @export var ground_decal_offset := Vector2(6.0, 48.0)
 
 func _ready() -> void:
+	_setup_base_visual()
+	var decal_scale: float = 1.0
+	if _visual_active():
+		decal_scale = base_visual.game_width_px / OLD_ART_WIDTH_PX
 	var decal: GroundDecal = GroundDecal.new()
-	decal.width_px = ground_decal_width_px
-	decal.position = ground_decal_offset
+	decal.width_px = ground_decal_width_px * decal_scale
+	decal.position = ground_decal_offset * decal_scale
 	add_child(decal)
 	move_child(decal, 0)
 	add_to_group("graybox_base")
@@ -33,6 +43,28 @@ func _ready() -> void:
 	health = max_health
 	_set_state(GrayboxBuildingState.ACTIVE)
 	health_changed.emit(health, max_health)
+
+func _visual_active() -> bool:
+	return is_instance_valid(base_visual) and base_visual.available
+
+func _setup_base_visual() -> void:
+	if not BaseVisual.assets_available():
+		return
+	var v := BaseVisual.new()
+	v.name = VISUAL_NAME
+	v.z_index = 1 # как у RetroSprite
+	add_child(v)
+	if not v.available:
+		remove_child(v)
+		v.queue_free()
+		return
+	base_visual = v
+	health_changed.connect(v.set_health)
+	for node_name: String in ["RetroSprite", "LightsOverlay", "ContactShadow"]:
+		var old := get_node_or_null(node_name) as CanvasItem
+		if old != null:
+			old.visible = false
+	repair_fx_offset = base_visual.repair_offset()
 
 func take_damage(amount: float) -> void:
 	if amount <= 0.0 or health <= 0.0:
@@ -49,9 +81,15 @@ func take_damage(amount: float) -> void:
 	health = maxf(health - mitigated_damage, 0.0)
 	health_changed.emit(health, max_health)
 	if health <= 0.0:
+		if _visual_active():
+			base_visual.set_health(0.0, max_health)
+			base_visual.destroy()
 		_set_state(GrayboxBuildingState.DESTROYED)
 		destroyed.emit()
 	else:
+		if _visual_active():
+			base_visual.set_health(health, max_health)
+			base_visual.on_hit()
 		_set_state(GrayboxBuildingState.DAMAGED)
 
 func set_shield(amount: float) -> void:
@@ -71,6 +109,8 @@ func repair_by(amount: float) -> void:
 	if health >= max_health:
 		_set_state(GrayboxBuildingState.ACTIVE)
 	health_changed.emit(health, max_health)
+	if _visual_active():
+		base_visual.set_health(health, max_health)
 
 func repair_full() -> void:
 	if health <= 0.0:
@@ -82,3 +122,45 @@ func _set_state(next_state: String) -> void:
 		return
 	building_state = next_state
 	state_changed.emit(building_state)
+
+
+# ---------------------------------------------------------------- вид: уровень, посадка, модернизация
+
+## Уровень базы -> арт основания (1..3, четвёртый уровень остаётся с артом третьего).
+func set_visual_level(base_level: int) -> void:
+	if _visual_active():
+		base_visual.set_level(base_level)
+
+## Новая игра: модуль скрыт до посадки.
+func visual_hold_module() -> void:
+	if _visual_active():
+		base_visual.hold_module()
+
+func visual_play_landing() -> void:
+	if _visual_active():
+		base_visual.play_landing()
+
+## Загрузка сохранения: модуль уже стоит на базе.
+func visual_set_landed() -> void:
+	if _visual_active():
+		base_visual.set_landed()
+
+func visual_begin_upgrade() -> void:
+	if _visual_active():
+		base_visual.begin_upgrade()
+
+func visual_upgrade_progress(p: float, duration: float, grow: float) -> void:
+	if _visual_active():
+		base_visual.set_upgrade_progress(p, duration, grow)
+
+func visual_end_upgrade() -> void:
+	if _visual_active():
+		base_visual.end_upgrade()
+
+## Дебаг: красные индикаторы в режиме «атакуют».
+func visual_set_attacked(value: bool) -> void:
+	if _visual_active():
+		base_visual.debug_attacked = value
+
+func visual_is_dying() -> bool:
+	return _visual_active() and base_visual.is_dying()

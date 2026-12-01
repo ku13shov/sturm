@@ -1,0 +1,3206 @@
+{
+ "version": 1,
+ "units": "игровые px; начало координат = центр площадки тумбы (pivot); +x вправо, +y вниз; offset_topleft = левый верхний угол спрайта; scale = display_size / texture_size для Sprite2D (centered=false)",
+ "game_scale_K": 0.2644,
+ "pedestal_game_width_px": 240,
+ "pedestal": {
+  "100": {
+   "sprite": {
+    "file": "laser_pedestal.webp",
+    "offset_topleft": [
+     -119.87,
+     -31.71
+    ],
+    "display_size": [
+     240.0,
+     193.08
+    ],
+    "texture_size": [
+     466,
+     374
+    ],
+    "scale": [
+     0.51502,
+     0.5162599999999999
+    ]
+   },
+   "glow": {
+    "file": "laser_pedestal_glow.webp",
+    "offset_topleft": [
+     -119.87,
+     -31.71
+    ],
+    "display_size": [
+     240.0,
+     193.08
+    ],
+    "texture_size": [
+     466,
+     374
+    ],
+    "scale": [
+     0.51502,
+     0.5162599999999999
+    ]
+   }
+  },
+  "60": {
+   "sprite": {
+    "file": "laser_pedestal_d60.webp",
+    "offset_topleft": [
+     -129.41,
+     -31.71
+    ],
+    "display_size": [
+     257.27,
+     193.34
+    ],
+    "texture_size": [
+     499,
+     375
+    ],
+    "scale": [
+     0.5155700000000001,
+     0.5155700000000001
+    ]
+   },
+   "glow": {
+    "file": "laser_pedestal_d60_glow.webp",
+    "offset_topleft": [
+     -129.41,
+     -31.71
+    ],
+    "display_size": [
+     257.27,
+     193.34
+    ],
+    "texture_size": [
+     499,
+     375
+    ],
+    "scale": [
+     0.5155700000000001,
+     0.5155700000000001
+    ]
+   }
+  },
+  "25": {
+   "sprite": {
+    "file": "laser_pedestal_d25.webp",
+    "offset_topleft": [
+     -128.38,
+     -31.71
+    ],
+    "display_size": [
+     256.76,
+     195.15
+    ],
+    "texture_size": [
+     498,
+     378
+    ],
+    "scale": [
+     0.5155700000000001,
+     0.5162599999999999
+    ]
+   },
+   "glow": {
+    "file": "laser_pedestal_d25_glow.webp",
+    "offset_topleft": [
+     -128.38,
+     -31.71
+    ],
+    "display_size": [
+     256.76,
+     195.15
+    ],
+    "texture_size": [
+     498,
+     378
+    ],
+    "scale": [
+     0.5155700000000001,
+     0.5162599999999999
+    ]
+   }
+  }
+ },
+ "towers": {
+  "1": {
+   "lens_point": [
+    0.79,
+    -79.07
+   ],
+   "base_anchor": [
+    0.79,
+    20.09
+   ],
+   "frames": {
+    "idle": {
+     "file": "laser_1_idle.webp",
+     "offset_topleft": [
+      -45.09,
+      -91.61
+     ],
+     "display_size": [
+      91.77,
+      111.71
+     ],
+     "texture_size": [
+      214,
+      260
+     ],
+     "scale": [
+      0.42884,
+      0.42965
+     ]
+    },
+    "charge": {
+     "file": "laser_1_charge.webp",
+     "offset_topleft": [
+      -45.09,
+      -91.61
+     ],
+     "display_size": [
+      91.77,
+      111.71
+     ],
+     "texture_size": [
+      214,
+      260
+     ],
+     "scale": [
+      0.42884,
+      0.42965
+     ]
+    },
+    "fire": {
+     "file": "laser_1_fire.webp",
+     "offset_topleft": [
+      -45.09,
+      -91.79
+     ],
+     "display_size": [
+      91.77,
+      111.71
+     ],
+     "texture_size": [
+      214,
+      260
+     ],
+     "scale": [
+      0.42884,
+      0.42965
+     ]
+    },
+    "d60_idle": {
+     "file": "laser_1_idle_d60.webp",
+     "offset_topleft": [
+      -45.09,
+      -91.61
+     ],
+     "display_size": [
+      91.77,
+      111.71
+     ],
+     "texture_size": [
+      214,
+      260
+     ],
+     "scale": [
+      0.42884,
+      0.42965
+     ]
+    },
+    "d60_charge": {
+     "file": "laser_1_idle_d60_charge.webp",
+     "offset_topleft": [
+      -45.09,
+      -91.61
+     ],
+     "display_size": [
+      91.77,
+      111.71
+     ],
+     "texture_size": [
+      214,
+      260
+     ],
+     "scale": [
+      0.42884,
+      0.42965
+     ]
+    },
+    "d60_fire": {
+     "file": "laser_1_idle_d60_fire.webp",
+     "offset_topleft": [
+      -45.09,
+      -91.61
+     ],
+     "display_size": [
+      91.77,
+      111.71
+     ],
+     "texture_size": [
+      214,
+      260
+     ],
+     "scale": [
+      0.42884,
+      0.42965
+     ]
+    },
+    "d25_idle": {
+     "file": "laser_1_idle_d25.webp",
+     "offset_topleft": [
+      -45.09,
+      -91.61
+     ],
+     "display_size": [
+      91.77,
+      111.71
+     ],
+     "texture_size": [
+      214,
+      260
+     ],
+     "scale": [
+      0.42884,
+      0.42965
+     ]
+    },
+    "d25_charge": {
+     "file": "laser_1_idle_d25_charge.webp",
+     "offset_topleft": [
+      -45.09,
+      -91.61
+     ],
+     "display_size": [
+      91.77,
+      111.71
+     ],
+     "texture_size": [
+      214,
+      260
+     ],
+     "scale": [
+      0.42884,
+      0.42965
+     ]
+    },
+    "d25_fire": {
+     "file": "laser_1_idle_d25_fire.webp",
+     "offset_topleft": [
+      -45.09,
+      -91.61
+     ],
+     "display_size": [
+      91.77,
+      111.71
+     ],
+     "texture_size": [
+      214,
+      260
+     ],
+     "scale": [
+      0.42884,
+      0.42965
+     ]
+    }
+   }
+  },
+  "2": {
+   "lens_point": [
+    0.79,
+    -89.9
+   ],
+   "base_anchor": [
+    0.79,
+    20.09
+   ],
+   "frames": {
+    "idle": {
+     "file": "laser_2_idle.webp",
+     "offset_topleft": [
+      -45.09,
+      -103.64
+     ],
+     "display_size": [
+      91.77,
+      123.74
+     ],
+     "texture_size": [
+      214,
+      288
+     ],
+     "scale": [
+      0.42884,
+      0.42965
+     ]
+    },
+    "charge": {
+     "file": "laser_2_charge.webp",
+     "offset_topleft": [
+      -45.26,
+      -103.82
+     ],
+     "display_size": [
+      92.12,
+      124.08
+     ],
+     "texture_size": [
+      214,
+      289
+     ],
+     "scale": [
+      0.43045,
+      0.42935
+     ]
+    },
+    "fire": {
+     "file": "laser_2_fire.webp",
+     "offset_topleft": [
+      -45.09,
+      -103.99
+     ],
+     "display_size": [
+      91.94,
+      124.6
+     ],
+     "texture_size": [
+      214,
+      290
+     ],
+     "scale": [
+      0.42965,
+      0.42965
+     ]
+    },
+    "d60_idle": {
+     "file": "laser_2_idle_d60.webp",
+     "offset_topleft": [
+      -45.09,
+      -103.82
+     ],
+     "display_size": [
+      91.77,
+      123.91
+     ],
+     "texture_size": [
+      214,
+      288
+     ],
+     "scale": [
+      0.42884,
+      0.43024
+     ]
+    },
+    "d60_charge": {
+     "file": "laser_2_idle_d60_charge.webp",
+     "offset_topleft": [
+      -45.09,
+      -103.82
+     ],
+     "display_size": [
+      91.77,
+      123.91
+     ],
+     "texture_size": [
+      214,
+      288
+     ],
+     "scale": [
+      0.42884,
+      0.43024
+     ]
+    },
+    "d60_fire": {
+     "file": "laser_2_idle_d60_fire.webp",
+     "offset_topleft": [
+      -45.09,
+      -103.82
+     ],
+     "display_size": [
+      91.77,
+      123.91
+     ],
+     "texture_size": [
+      214,
+      288
+     ],
+     "scale": [
+      0.42884,
+      0.43024
+     ]
+    },
+    "d25_idle": {
+     "file": "laser_2_idle_d25.webp",
+     "offset_topleft": [
+      -45.26,
+      -103.47
+     ],
+     "display_size": [
+      92.12,
+      123.74
+     ],
+     "texture_size": [
+      214,
+      288
+     ],
+     "scale": [
+      0.43045,
+      0.42965
+     ]
+    },
+    "d25_charge": {
+     "file": "laser_2_idle_d25_charge.webp",
+     "offset_topleft": [
+      -45.26,
+      -103.47
+     ],
+     "display_size": [
+      92.12,
+      123.74
+     ],
+     "texture_size": [
+      214,
+      288
+     ],
+     "scale": [
+      0.43045,
+      0.42965
+     ]
+    },
+    "d25_fire": {
+     "file": "laser_2_idle_d25_fire.webp",
+     "offset_topleft": [
+      -45.26,
+      -103.47
+     ],
+     "display_size": [
+      92.12,
+      123.74
+     ],
+     "texture_size": [
+      214,
+      288
+     ],
+     "scale": [
+      0.43045,
+      0.42965
+     ]
+    }
+   }
+  },
+  "3": {
+   "lens_point": [
+    1.82,
+    -104.85
+   ],
+   "base_anchor": [
+    0.79,
+    20.09
+   ],
+   "frames": {
+    "idle": {
+     "file": "laser_3_idle.webp",
+     "offset_topleft": [
+      -45.18,
+      -119.63
+     ],
+     "display_size": [
+      91.94,
+      139.72
+     ],
+     "texture_size": [
+      214,
+      325
+     ],
+     "scale": [
+      0.42965,
+      0.42991
+     ]
+    },
+    "charge": {
+     "file": "laser_3_charge.webp",
+     "offset_topleft": [
+      -45.18,
+      -119.63
+     ],
+     "display_size": [
+      92.12,
+      139.72
+     ],
+     "texture_size": [
+      214,
+      325
+     ],
+     "scale": [
+      0.43045,
+      0.42991
+     ]
+    },
+    "fire": {
+     "file": "laser_3_fire.webp",
+     "offset_topleft": [
+      -45.35,
+      -119.63
+     ],
+     "display_size": [
+      92.12,
+      139.72
+     ],
+     "texture_size": [
+      214,
+      325
+     ],
+     "scale": [
+      0.43045,
+      0.42991
+     ]
+    },
+    "d60_idle": {
+     "file": "laser_3_idle_d60.webp",
+     "offset_topleft": [
+      -45.35,
+      -119.63
+     ],
+     "display_size": [
+      92.12,
+      139.72
+     ],
+     "texture_size": [
+      214,
+      325
+     ],
+     "scale": [
+      0.43045,
+      0.42991
+     ]
+    },
+    "d60_charge": {
+     "file": "laser_3_idle_d60_charge.webp",
+     "offset_topleft": [
+      -45.35,
+      -119.63
+     ],
+     "display_size": [
+      92.12,
+      139.72
+     ],
+     "texture_size": [
+      214,
+      325
+     ],
+     "scale": [
+      0.43045,
+      0.42991
+     ]
+    },
+    "d60_fire": {
+     "file": "laser_3_idle_d60_fire.webp",
+     "offset_topleft": [
+      -45.35,
+      -119.63
+     ],
+     "display_size": [
+      92.12,
+      139.72
+     ],
+     "texture_size": [
+      214,
+      325
+     ],
+     "scale": [
+      0.43045,
+      0.42991
+     ]
+    },
+    "d25_idle": {
+     "file": "laser_3_idle_d25.webp",
+     "offset_topleft": [
+      -45.35,
+      -119.63
+     ],
+     "display_size": [
+      92.12,
+      139.72
+     ],
+     "texture_size": [
+      214,
+      325
+     ],
+     "scale": [
+      0.43045,
+      0.42991
+     ]
+    },
+    "d25_charge": {
+     "file": "laser_3_idle_d25_charge.webp",
+     "offset_topleft": [
+      -45.35,
+      -119.63
+     ],
+     "display_size": [
+      92.12,
+      139.72
+     ],
+     "texture_size": [
+      214,
+      325
+     ],
+     "scale": [
+      0.43045,
+      0.42991
+     ]
+    },
+    "d25_fire": {
+     "file": "laser_3_idle_d25_fire.webp",
+     "offset_topleft": [
+      -45.35,
+      -119.63
+     ],
+     "display_size": [
+      92.12,
+      139.72
+     ],
+     "texture_size": [
+      214,
+      325
+     ],
+     "scale": [
+      0.43045,
+      0.42991
+     ]
+    }
+   }
+  }
+ },
+ "pedestal_points": {
+  "100": {
+   "hatch": [
+    1.29,
+    81.2
+   ],
+   "vl": [
+    -56.71,
+    68.06
+   ],
+   "vr": [
+    59.55,
+    69.86
+   ],
+   "st": [
+    1.03,
+    47.18
+   ]
+  },
+  "60": {
+   "hatch": [
+    1.29,
+    81.2
+   ],
+   "vl": [
+    -56.71,
+    68.06
+   ],
+   "vr": [
+    59.55,
+    69.86
+   ],
+   "st": [
+    1.03,
+    46.66
+   ]
+  },
+  "25": {
+   "hatch": [
+    20.11,
+    74.24
+   ],
+   "vl": [
+    -57.23,
+    66.51
+   ],
+   "vr": [
+    71.15,
+    49.75
+   ],
+   "st": [
+    8.76,
+    48.98
+   ]
+  }
+ },
+ "damage_emitters": {
+  "note": "вид: s=дым, f=огонь, z=искры; ключ p60/p25 — тумба, t{уровень}_{hp} — башня; координаты в игровых px от pivot",
+  "points": {
+   "p60": [
+    [
+     "s",
+     61.35,
+     69.09
+    ],
+    [
+     "s",
+     29.13,
+     75.02
+    ],
+    [
+     "z",
+     59.55,
+     78.11
+    ]
+   ],
+   "p25": [
+    [
+     "s",
+     -57.23,
+     66.51
+    ],
+    [
+     "s",
+     69.09,
+     43.31
+    ],
+    [
+     "s",
+     -0.52,
+     84.55
+    ],
+    [
+     "f",
+     6.96,
+     101.31
+    ],
+    [
+     "f",
+     69.09,
+     45.89
+    ],
+    [
+     "z",
+     -16.24,
+     91.77
+    ],
+    [
+     "z",
+     -57.23,
+     66.51
+    ]
+   ],
+   "t1_60": [
+    [
+     "s",
+     15.23,
+     -62.4
+    ],
+    [
+     "s",
+     15.92,
+     -4.31
+    ],
+    [
+     "z",
+     2.86,
+     -79.07
+    ]
+   ],
+   "t1_25": [
+    [
+     "s",
+     19.53,
+     -13.07
+    ],
+    [
+     "s",
+     17.46,
+     -71.33
+    ],
+    [
+     "f",
+     20.56,
+     -17.2
+    ],
+    [
+     "z",
+     -0.58,
+     -79.07
+    ],
+    [
+     "z",
+     15.23,
+     -4.65
+    ]
+   ],
+   "t2_60": [
+    [
+     "s",
+     19.18,
+     -84.74
+    ],
+    [
+     "s",
+     32.93,
+     -14.28
+    ],
+    [
+     "z",
+     0.79,
+     -89.04
+    ]
+   ],
+   "t2_25": [
+    [
+     "s",
+     20.04,
+     -83.88
+    ],
+    [
+     "s",
+     25.2,
+     -46.07
+    ],
+    [
+     "f",
+     25.2,
+     -44.35
+    ],
+    [
+     "f",
+     -22.58,
+     -6.72
+    ],
+    [
+     "z",
+     1.48,
+     -88.18
+    ]
+   ],
+   "t3_60": [
+    [
+     "s",
+     23.48,
+     -105.53
+    ],
+    [
+     "s",
+     16.6,
+     -3.28
+    ],
+    [
+     "z",
+     4.57,
+     -102.1
+    ]
+   ],
+   "t3_25": [
+    [
+     "s",
+     21.76,
+     -103.82
+    ],
+    [
+     "s",
+     19.53,
+     -41.43
+    ],
+    [
+     "s",
+     4.57,
+     -23.04
+    ],
+    [
+     "f",
+     30.01,
+     -44.52
+    ],
+    [
+     "f",
+     -19.49,
+     -11.01
+    ],
+    [
+     "z",
+     1.14,
+     -102.1
+    ]
+   ]
+  }
+ },
+ "shot": {
+  "charge_s": 0.5,
+  "fire_s": 0.22,
+  "cool_s": 0.45,
+  "idle_pulse_alpha": 0.3,
+  "idle_pulse_period_s": 2.86,
+  "easing": "smoothstep",
+  "alpha_rules": "до заряда: charge_alpha=smoothstep(t/charge_s); пик: charge=1, fire=min(1,u*4), beam=min(1,u*10)*(u>.65?1-(u-.65)/.35:1), u=(t-charge_s)/fire_s; остывание: charge=1-smoothstep(k), fire=(1-k)^1.6, k=(t-charge_s-fire_s)/cool_s; кадры fire рисуются поверх charge поверх idle"
+ },
+ "beam": {
+  "from": "lens_point (при 100%) / lens_point (повреждённые: те же)",
+  "to": "центр цели",
+  "additive": true,
+  "flicker": "0.88+0.12*sin(90*t)",
+  "alpha": 0.95,
+  "layers": [
+   {
+    "width": 8.99,
+    "color": "43,211,238",
+    "alpha": 0.22
+   },
+   {
+    "width": 4.94,
+    "color": "43,211,238",
+    "alpha": 0.4
+   },
+   {
+    "width": 4.23,
+    "color": "160,245,255",
+    "alpha": 0.9
+   },
+   {
+    "width": 1.69,
+    "color": "255,255,255",
+    "alpha": 1
+   }
+  ],
+  "width_scale": "(0.6+0.4*beam_alpha)",
+  "round_caps": true
+ },
+ "lens_light": {
+  "bloom": {
+   "radius": 51.56,
+   "alpha": 0.55,
+   "color": "43,211,238",
+   "strength": "charge*.35+fire*.65"
+  },
+  "flash": {
+   "radius": 41.25,
+   "alpha": 0.9,
+   "color": "200,250,255",
+   "strength": "beam_alpha"
+  },
+  "gradient": "1 -> .35 (40%) -> 0"
+ },
+ "damaged_lens_and_beam": {
+  "mult": {
+   "100": 1,
+   "60": 0.7,
+   "25": 0.4
+  },
+  "flicker": "0.65+0.35*|sin(23t)*sin(7.3t)|",
+  "note": "мерцание множителя применяется к bloom, flash, beam и к альфе кадров charge/fire повреждённых башен"
+ },
+ "impact": {
+  "glow_radius": 37.02,
+  "alpha": 0.9,
+  "color": "120,235,255",
+  "strength": "beam_alpha",
+  "sparks": {
+   "count": 18,
+   "speed_px_s": [
+    21.15,
+    89.9
+   ],
+   "gravity_px_s2": 100.47,
+   "life_s": [
+    0.25,
+    0.65
+   ],
+   "size": 1.06,
+   "color": "170,245,255",
+   "spawn": "один раз в начале пика"
+  }
+ },
+ "pedestal_glow": {
+  "alpha": 0.9,
+  "strength": "min(1, .9*(charge*.7+fire*.5))",
+  "blend": "add",
+  "also": {
+   "radial_at_point": "st",
+   "radius": 30.93,
+   "alpha": ".5*strength",
+   "color": "43,211,238"
+  },
+  "note": "спрайт glow рисуется дважды поверх тумбы"
+ },
+ "hatch": {
+  "point": "hatch",
+  "radius": 9.8,
+  "color": "90,230,255",
+  "alpha": "min(1, .8*(.2+.8*max(0,sin(1.4t))^6)+fire*.64)",
+  "mult": {
+   "100": 1,
+   "60": 0.3,
+   "25": 0
+  }
+ },
+ "steam": {
+  "points": [
+   "vl",
+   "vr"
+  ],
+  "idle_per_s": 3.4,
+  "after_shot_per_s_extra": 5,
+  "mult": {
+   "100": 1,
+   "60": 0.8,
+   "25": 0
+  },
+  "alpha": 0.51,
+  "radius": [
+   5.83,
+   36.61
+  ],
+  "radius_ease": "u^0.7",
+  "height": 46.4,
+  "rise_ease": "1-(1-u)^1.7",
+  "life_s": [
+   1.36,
+   1.84
+  ],
+  "side_drift": 3.61,
+  "sway": "sin(phase+4u)*8u px",
+  "fade": "вход 12% жизни, выход ((1-u)/.88)^1.4",
+  "color": "236,243,248",
+  "gradient": "1 -> .55 (50%) -> 0",
+  "blend": "normal"
+ },
+ "dust": {
+  "count": 8,
+  "color": "170,125,90",
+  "alpha": 0.38,
+  "radius": [
+   3.61,
+   12.37
+  ],
+  "life_s": [
+   0.9,
+   1.3
+  ],
+  "rise": "10-26 px/s в студии",
+  "spawn": "при начале пика вдоль основания тумбы"
+ },
+ "smoke": {
+  "per_s_per_point": 4.3,
+  "mult": {
+   "60": 1,
+   "25": 2.2
+  },
+  "alpha": 0.49,
+  "height": 70.89,
+  "radius": [
+   3.61,
+   33.25
+  ],
+  "color": "62,62,68",
+  "life_s": [
+   1.36,
+   2.24
+  ],
+  "side_drift": 6.19,
+  "blend": "normal"
+ },
+ "fire": {
+  "only_hp": 25,
+  "per_s_per_point": 23,
+  "size_start": 11.34,
+  "size_end": 2.47,
+  "height": 37.12,
+  "alpha": 0.85,
+  "colors": [
+   "255,125,35",
+   "255,225,140"
+  ],
+  "life_s": [
+   0.45,
+   0.75
+  ],
+  "blend": "add",
+  "base_glow": {
+   "radius": 61.87,
+   "color": "255,130,40",
+   "alpha": ".3*(.75+.25*sin(17t+i))"
+  }
+ },
+ "damage_sparks": {
+  "per_s_per_point": 0.8,
+  "mult": {
+   "60": 1,
+   "25": 1.6
+  },
+  "burst": 6,
+  "color": "255,215,130",
+  "speed_px_s": [
+   23.8,
+   81.96
+  ],
+  "gravity_px_s2": 100.47,
+  "life_s": [
+   0.3,
+   0.75
+  ],
+  "size": 1.06,
+  "blend": "add"
+ },
+ "layers_draw_order": [
+  "pedestal sprite",
+  "pedestal glow (add)",
+  "tower idle/damaged idle",
+  "tower charge",
+  "tower fire",
+  "dust/steam/smoke puffs (normal)",
+  "lens bloom + flash (add)",
+  "beam (add)",
+  "impact glow + sparks (add)",
+  "fire puffs (add)"
+ ],
+ "death": {
+  "duration_s": 4.5,
+  "note": "t — время с начала гибели. Положение осколка: centroid + (cos(angle)*speed*p, sin(angle)*speed*p - (башня? speed*.25*p : 0)), p=(1-exp(-1.6t))/1.6; поворот = spin_amp*(1-exp(-1.5t)); масштаб = 1+(башня?.55:.35)*sin(pi*clamp(t/fly_s)); альфа = 1-clamp((t-fly_s)/fade_s). Вращение и масштаб вокруг центра осколка (центр прямоугольника спрайта). Заменяет обычные кадры тумбы и башни (кадры 25%).",
+  "fly_s": 1.8,
+  "fade_s": 1.2,
+  "shard_glow": {
+   "color": "255,140,50",
+   "radius": 12.89,
+   "alpha": ".45*(1-t/1.2)*alpha",
+   "while_t_lt": 1.2,
+   "blend": "add"
+  },
+  "explosion_center": [
+   0.79,
+   -3.7
+  ],
+  "ground_scorch_center": [
+   0.0,
+   135.08
+  ],
+  "pedestal_shards": [
+   {
+    "file": "death_ped_shard_00.webp",
+    "offset_topleft": [
+     -76.82,
+     -25.26
+    ],
+    "display_size": [
+     56.46,
+     45.37
+    ],
+    "texture_size": [
+     110,
+     88
+    ],
+    "scale": [
+     0.5132,
+     0.5156
+    ],
+    "centroid": [
+     -43.24,
+     -4.47
+    ],
+    "angle_rad": -2.9644,
+    "speed_px_s": 63.66,
+    "spin_amp_rad": 1.8006
+   },
+   {
+    "file": "death_ped_shard_01.webp",
+    "offset_topleft": [
+     -30.42,
+     -31.45
+    ],
+    "display_size": [
+     66.77,
+     41.25
+    ],
+    "texture_size": [
+     130,
+     80
+    ],
+    "scale": [
+     0.5136,
+     0.5156
+    ],
+    "centroid": [
+     -2.0,
+     -16.32
+    ],
+    "angle_rad": -2.0051,
+    "speed_px_s": 129.0,
+    "spin_amp_rad": -1.8054
+   },
+   {
+    "file": "death_ped_shard_02.webp",
+    "offset_topleft": [
+     -12.12,
+     -25.01
+    ],
+    "display_size": [
+     83.78,
+     61.87
+    ],
+    "texture_size": [
+     162,
+     120
+    ],
+    "scale": [
+     0.5172,
+     0.5156
+    ],
+    "centroid": [
+     32.3,
+     6.86
+    ],
+    "angle_rad": 0.4459,
+    "speed_px_s": 58.5,
+    "spin_amp_rad": 2.9304
+   },
+   {
+    "file": "death_ped_shard_03.webp",
+    "offset_topleft": [
+     -108.01,
+     33.77
+    ],
+    "display_size": [
+     38.67,
+     41.5
+    ],
+    "texture_size": [
+     75,
+     80
+    ],
+    "scale": [
+     0.5156,
+     0.5188
+    ],
+    "centroid": [
+     -85.7,
+     59.1
+    ],
+    "angle_rad": 2.4959,
+    "speed_px_s": 56.88,
+    "spin_amp_rad": -1.0816
+   },
+   {
+    "file": "death_ped_shard_04.webp",
+    "offset_topleft": [
+     -83.01,
+     -1.03
+    ],
+    "display_size": [
+     70.63,
+     53.88
+    ],
+    "texture_size": [
+     137,
+     104
+    ],
+    "scale": [
+     0.5156,
+     0.5181
+    ],
+    "centroid": [
+     -47.89,
+     27.29
+    ],
+    "angle_rad": 2.3935,
+    "speed_px_s": 95.7,
+    "spin_amp_rad": 2.3852
+   },
+   {
+    "file": "death_ped_shard_05.webp",
+    "offset_topleft": [
+     -34.29,
+     9.8
+    ],
+    "display_size": [
+     65.22,
+     73.73
+    ],
+    "texture_size": [
+     126,
+     143
+    ],
+    "scale": [
+     0.5176,
+     0.5156
+    ],
+    "centroid": [
+     -0.71,
+     49.0
+    ],
+    "angle_rad": 1.3721,
+    "speed_px_s": 114.0,
+    "spin_amp_rad": 2.6322
+   },
+   {
+    "file": "death_ped_shard_06.webp",
+    "offset_topleft": [
+     26.55,
+     15.21
+    ],
+    "display_size": [
+     65.48,
+     70.12
+    ],
+    "texture_size": [
+     127,
+     136
+    ],
+    "scale": [
+     0.5156,
+     0.5156
+    ],
+    "centroid": [
+     58.97,
+     52.45
+    ],
+    "angle_rad": 0.8885,
+    "speed_px_s": 62.37,
+    "spin_amp_rad": 0.6301
+   },
+   {
+    "file": "death_ped_shard_07.webp",
+    "offset_topleft": [
+     90.23,
+     47.69
+    ],
+    "display_size": [
+     37.89,
+     55.42
+    ],
+    "texture_size": [
+     74,
+     108
+    ],
+    "scale": [
+     0.5121,
+     0.5132
+    ],
+    "centroid": [
+     106.11,
+     76.38
+    ],
+    "angle_rad": 0.5906,
+    "speed_px_s": 116.77,
+    "spin_amp_rad": -2.7793
+   },
+   {
+    "file": "death_ped_shard_08.webp",
+    "offset_topleft": [
+     -128.12,
+     73.73
+    ],
+    "display_size": [
+     58.0,
+     48.72
+    ],
+    "texture_size": [
+     112,
+     94
+    ],
+    "scale": [
+     0.5179,
+     0.5183
+    ],
+    "centroid": [
+     -97.24,
+     95.84
+    ],
+    "angle_rad": 2.2521,
+    "speed_px_s": 77.37,
+    "spin_amp_rad": -1.7501
+   },
+   {
+    "file": "death_ped_shard_09.webp",
+    "offset_topleft": [
+     -76.31,
+     47.43
+    ],
+    "display_size": [
+     64.45,
+     62.13
+    ],
+    "texture_size": [
+     125,
+     120
+    ],
+    "scale": [
+     0.5156,
+     0.5177
+    ],
+    "centroid": [
+     -46.51,
+     80.15
+    ],
+    "angle_rad": 1.8557,
+    "speed_px_s": 107.95,
+    "spin_amp_rad": -1.3162
+   },
+   {
+    "file": "death_ped_shard_10.webp",
+    "offset_topleft": [
+     -25.52,
+     74.24
+    ],
+    "display_size": [
+     69.09,
+     71.15
+    ],
+    "texture_size": [
+     134,
+     138
+    ],
+    "scale": [
+     0.5156,
+     0.5156
+    ],
+    "centroid": [
+     11.64,
+     107.3
+    ],
+    "angle_rad": 1.5807,
+    "speed_px_s": 89.59,
+    "spin_amp_rad": -1.3577
+   },
+   {
+    "file": "death_ped_shard_11.webp",
+    "offset_topleft": [
+     37.64,
+     76.31
+    ],
+    "display_size": [
+     38.67,
+     55.94
+    ],
+    "texture_size": [
+     75,
+     108
+    ],
+    "scale": [
+     0.5156,
+     0.518
+    ],
+    "centroid": [
+     59.34,
+     103.04
+    ],
+    "angle_rad": 1.0181,
+    "speed_px_s": 80.46,
+    "spin_amp_rad": 2.411
+   },
+   {
+    "file": "death_ped_shard_12.webp",
+    "offset_topleft": [
+     75.79,
+     68.83
+    ],
+    "display_size": [
+     47.95,
+     63.16
+    ],
+    "texture_size": [
+     93,
+     122
+    ],
+    "scale": [
+     0.5156,
+     0.5177
+    ],
+    "centroid": [
+     93.53,
+     100.77
+    ],
+    "angle_rad": 1.0621,
+    "speed_px_s": 80.98,
+    "spin_amp_rad": 0.1523
+   },
+   {
+    "file": "death_ped_shard_13.webp",
+    "offset_topleft": [
+     -110.33,
+     106.98
+    ],
+    "display_size": [
+     46.66,
+     33.77
+    ],
+    "texture_size": [
+     90,
+     66
+    ],
+    "scale": [
+     0.5184,
+     0.5117
+    ],
+    "centroid": [
+     -80.51,
+     123.52
+    ],
+    "angle_rad": 2.3336,
+    "speed_px_s": 105.15,
+    "spin_amp_rad": -2.3525
+   },
+   {
+    "file": "death_ped_shard_14.webp",
+    "offset_topleft": [
+     -65.74,
+     108.27
+    ],
+    "display_size": [
+     45.37,
+     47.18
+    ],
+    "texture_size": [
+     88,
+     92
+    ],
+    "scale": [
+     0.5156,
+     0.5128
+    ],
+    "centroid": [
+     -44.63,
+     128.1
+    ],
+    "angle_rad": 1.9662,
+    "speed_px_s": 93.43,
+    "spin_amp_rad": 1.5149
+   },
+   {
+    "file": "death_ped_shard_15.webp",
+    "offset_topleft": [
+     -36.61,
+     117.04
+    ],
+    "display_size": [
+     51.82,
+     46.14
+    ],
+    "texture_size": [
+     100,
+     90
+    ],
+    "scale": [
+     0.5182,
+     0.5127
+    ],
+    "centroid": [
+     -11.34,
+     143.22
+    ],
+    "angle_rad": 1.6183,
+    "speed_px_s": 100.19,
+    "spin_amp_rad": -2.481
+   },
+   {
+    "file": "death_ped_shard_16.webp",
+    "offset_topleft": [
+     13.92,
+     121.93
+    ],
+    "display_size": [
+     61.87,
+     38.67
+    ],
+    "texture_size": [
+     120,
+     75
+    ],
+    "scale": [
+     0.5156,
+     0.5156
+    ],
+    "centroid": [
+     44.31,
+     140.73
+    ],
+    "angle_rad": 1.4913,
+    "speed_px_s": 128.99,
+    "spin_amp_rad": -2.8042
+   },
+   {
+    "file": "death_ped_shard_17.webp",
+    "offset_topleft": [
+     75.27,
+     111.36
+    ],
+    "display_size": [
+     47.95,
+     30.16
+    ],
+    "texture_size": [
+     93,
+     58
+    ],
+    "scale": [
+     0.5156,
+     0.52
+    ],
+    "centroid": [
+     93.64,
+     127.74
+    ],
+    "angle_rad": 1.0862,
+    "speed_px_s": 105.91,
+    "spin_amp_rad": 0.1911
+   }
+  ],
+  "tower_shards": {
+   "1": [
+    {
+     "file": "death_t1_shard_00.webp",
+     "offset_topleft": [
+      -19.66,
+      -91.44
+     ],
+     "display_size": [
+      28.01,
+      31.28
+     ],
+     "texture_size": [
+      65,
+      73
+     ],
+     "scale": [
+      0.431,
+      0.4285
+     ],
+     "centroid": [
+      -4.97,
+      -76.3
+     ],
+     "angle_rad": -1.7968,
+     "speed_px_s": 133.54,
+     "spin_amp_rad": -1.2501
+    },
+    {
+     "file": "death_t1_shard_01.webp",
+     "offset_topleft": [
+      4.75,
+      -86.97
+     ],
+     "display_size": [
+      15.81,
+      16.5
+     ],
+     "texture_size": [
+      37,
+      38
+     ],
+     "scale": [
+      0.4273,
+      0.4342
+     ],
+     "centroid": [
+      12.0,
+      -78.04
+     ],
+     "angle_rad": -1.3939,
+     "speed_px_s": 92.4,
+     "spin_amp_rad": 0.6317
+    },
+    {
+     "file": "death_t1_shard_02.webp",
+     "offset_topleft": [
+      -30.66,
+      -80.27
+     ],
+     "display_size": [
+      14.44,
+      25.44
+     ],
+     "texture_size": [
+      34,
+      59
+     ],
+     "scale": [
+      0.4246,
+      0.4311
+     ],
+     "centroid": [
+      -21.64,
+      -69.62
+     ],
+     "angle_rad": -1.8072,
+     "speed_px_s": 105.93,
+     "spin_amp_rad": 0.2452
+    },
+    {
+     "file": "death_t1_shard_03.webp",
+     "offset_topleft": [
+      -32.38,
+      -72.54
+     ],
+     "display_size": [
+      28.36,
+      30.25
+     ],
+     "texture_size": [
+      66,
+      70
+     ],
+     "scale": [
+      0.4296,
+      0.4321
+     ],
+     "centroid": [
+      -19.16,
+      -56.88
+     ],
+     "angle_rad": -2.0657,
+     "speed_px_s": 151.84,
+     "spin_amp_rad": 1.5892
+    },
+    {
+     "file": "death_t1_shard_04.webp",
+     "offset_topleft": [
+      2.68,
+      -73.91
+     ],
+     "display_size": [
+      30.93,
+      25.26
+     ],
+     "texture_size": [
+      72,
+      59
+     ],
+     "scale": [
+      0.4296,
+      0.4282
+     ],
+     "centroid": [
+      17.68,
+      -59.33
+     ],
+     "angle_rad": -1.448,
+     "speed_px_s": 114.35,
+     "spin_amp_rad": -1.218
+    },
+    {
+     "file": "death_t1_shard_05.webp",
+     "offset_topleft": [
+      -39.42,
+      -47.27
+     ],
+     "display_size": [
+      19.76,
+      25.95
+     ],
+     "texture_size": [
+      46,
+      60
+     ],
+     "scale": [
+      0.4296,
+      0.4325
+     ],
+     "centroid": [
+      -27.8,
+      -37.0
+     ],
+     "angle_rad": -2.2532,
+     "speed_px_s": 132.9,
+     "spin_amp_rad": -0.6708
+    },
+    {
+     "file": "death_t1_shard_06.webp",
+     "offset_topleft": [
+      -22.75,
+      -60.85
+     ],
+     "display_size": [
+      34.2,
+      34.89
+     ],
+     "texture_size": [
+      80,
+      81
+     ],
+     "scale": [
+      0.4275,
+      0.4307
+     ],
+     "centroid": [
+      -4.95,
+      -42.89
+     ],
+     "angle_rad": -1.6391,
+     "speed_px_s": 91.56,
+     "spin_amp_rad": -0.8727
+    },
+    {
+     "file": "death_t1_shard_07.webp",
+     "offset_topleft": [
+      2.17,
+      -48.82
+     ],
+     "display_size": [
+      31.79,
+      33.68
+     ],
+     "texture_size": [
+      74,
+      78
+     ],
+     "scale": [
+      0.4296,
+      0.4318
+     ],
+     "centroid": [
+      19.09,
+      -33.25
+     ],
+     "angle_rad": -1.2484,
+     "speed_px_s": 99.59,
+     "spin_amp_rad": 1.2788
+    },
+    {
+     "file": "death_t1_shard_08.webp",
+     "offset_topleft": [
+      29.32,
+      -32.32
+     ],
+     "display_size": [
+      17.01,
+      21.83
+     ],
+     "texture_size": [
+      40,
+      51
+     ],
+     "scale": [
+      0.4253,
+      0.428
+     ],
+     "centroid": [
+      37.02,
+      -20.31
+     ],
+     "angle_rad": -0.1881,
+     "speed_px_s": 88.33,
+     "spin_amp_rad": -2.0785
+    },
+    {
+     "file": "death_t1_shard_09.webp",
+     "offset_topleft": [
+      -44.41,
+      -35.24
+     ],
+     "display_size": [
+      34.03,
+      33.51
+     ],
+     "texture_size": [
+      79,
+      78
+     ],
+     "scale": [
+      0.4307,
+      0.4296
+     ],
+     "centroid": [
+      -26.04,
+      -18.72
+     ],
+     "angle_rad": -2.8643,
+     "speed_px_s": 104.63,
+     "spin_amp_rad": -0.7111
+    },
+    {
+     "file": "death_t1_shard_10.webp",
+     "offset_topleft": [
+      -22.41,
+      -27.34
+     ],
+     "display_size": [
+      31.62,
+      31.28
+     ],
+     "texture_size": [
+      74,
+      73
+     ],
+     "scale": [
+      0.4273,
+      0.4285
+     ],
+     "centroid": [
+      -6.83,
+      -12.52
+     ],
+     "angle_rad": -2.1675,
+     "speed_px_s": 153.22,
+     "spin_amp_rad": 2.3925
+    },
+    {
+     "file": "death_t1_shard_11.webp",
+     "offset_topleft": [
+      -6.94,
+      -20.46
+     ],
+     "display_size": [
+      24.4,
+      28.53
+     ],
+     "texture_size": [
+      57,
+      66
+     ],
+     "scale": [
+      0.4281,
+      0.4322
+     ],
+     "centroid": [
+      6.94,
+      -5.31
+     ],
+     "angle_rad": -0.4163,
+     "speed_px_s": 114.95,
+     "spin_amp_rad": -1.5598
+    },
+    {
+     "file": "death_t1_shard_12.webp",
+     "offset_topleft": [
+      16.43,
+      -19.26
+     ],
+     "display_size": [
+      30.08,
+      25.44
+     ],
+     "texture_size": [
+      70,
+      59
+     ],
+     "scale": [
+      0.4296,
+      0.4311
+     ],
+     "centroid": [
+      30.77,
+      -6.08
+     ],
+     "angle_rad": 0.0952,
+     "speed_px_s": 102.9,
+     "spin_amp_rad": -2.7032
+    },
+    {
+     "file": "death_t1_shard_13.webp",
+     "offset_topleft": [
+      -44.92,
+      -14.45
+     ],
+     "display_size": [
+      22.69,
+      28.53
+     ],
+     "texture_size": [
+      53,
+      66
+     ],
+     "scale": [
+      0.428,
+      0.4322
+     ],
+     "centroid": [
+      -34.91,
+      0.07
+     ],
+     "angle_rad": 2.8713,
+     "speed_px_s": 99.34,
+     "spin_amp_rad": 1.7797
+    },
+    {
+     "file": "death_t1_shard_14.webp",
+     "offset_topleft": [
+      -28.94,
+      -1.04
+     ],
+     "display_size": [
+      30.93,
+      20.97
+     ],
+     "texture_size": [
+      72,
+      49
+     ],
+     "scale": [
+      0.4296,
+      0.4279
+     ],
+     "centroid": [
+      -13.31,
+      10.63
+     ],
+     "angle_rad": 2.2594,
+     "speed_px_s": 140.74,
+     "spin_amp_rad": -2.1319
+    },
+    {
+     "file": "death_t1_shard_15.webp",
+     "offset_topleft": [
+      -0.24,
+      -0.87
+     ],
+     "display_size": [
+      23.37,
+      20.79
+     ],
+     "texture_size": [
+      54,
+      48
+     ],
+     "scale": [
+      0.4328,
+      0.4332
+     ],
+     "centroid": [
+      12.09,
+      10.66
+     ],
+     "angle_rad": 0.935,
+     "speed_px_s": 71.93,
+     "spin_amp_rad": -0.3424
+    },
+    {
+     "file": "death_t1_shard_16.webp",
+     "offset_topleft": [
+      23.13,
+      2.39
+     ],
+     "display_size": [
+      22.17,
+      14.44
+     ],
+     "texture_size": [
+      52,
+      34
+     ],
+     "scale": [
+      0.4263,
+      0.4246
+     ],
+     "centroid": [
+      31.79,
+      8.85
+     ],
+     "angle_rad": 0.595,
+     "speed_px_s": 150.5,
+     "spin_amp_rad": -2.3006
+    }
+   ],
+   "2": [
+    {
+     "file": "death_t2_shard_00.webp",
+     "offset_topleft": [
+      -23.95,
+      -103.3
+     ],
+     "display_size": [
+      20.62,
+      20.79
+     ],
+     "texture_size": [
+      48,
+      48
+     ],
+     "scale": [
+      0.4296,
+      0.4332
+     ],
+     "centroid": [
+      -12.77,
+      -92.86
+     ],
+     "angle_rad": -1.8686,
+     "speed_px_s": 133.54,
+     "spin_amp_rad": -1.2501
+    },
+    {
+     "file": "death_t2_shard_01.webp",
+     "offset_topleft": [
+      -3.5,
+      -99.0
+     ],
+     "display_size": [
+      24.23,
+      23.54
+     ],
+     "texture_size": [
+      56,
+      55
+     ],
+     "scale": [
+      0.4327,
+      0.4281
+     ],
+     "centroid": [
+      7.26,
+      -86.63
+     ],
+     "angle_rad": -1.4656,
+     "speed_px_s": 92.4,
+     "spin_amp_rad": 0.6317
+    },
+    {
+     "file": "death_t2_shard_02.webp",
+     "offset_topleft": [
+      -39.08,
+      -74.08
+     ],
+     "display_size": [
+      25.61,
+      24.4
+     ],
+     "texture_size": [
+      60,
+      57
+     ],
+     "scale": [
+      0.4268,
+      0.4281
+     ],
+     "centroid": [
+      -25.84,
+      -59.47
+     ],
+     "angle_rad": -1.9246,
+     "speed_px_s": 105.93,
+     "spin_amp_rad": 0.2452
+    },
+    {
+     "file": "death_t2_shard_03.webp",
+     "offset_topleft": [
+      -24.81,
+      -88.0
+     ],
+     "display_size": [
+      29.04,
+      29.22
+     ],
+     "texture_size": [
+      68,
+      68
+     ],
+     "scale": [
+      0.4271,
+      0.4296
+     ],
+     "centroid": [
+      -10.52,
+      -74.57
+     ],
+     "angle_rad": -1.865,
+     "speed_px_s": 151.84,
+     "spin_amp_rad": 1.5892
+    },
+    {
+     "file": "death_t2_shard_04.webp",
+     "offset_topleft": [
+      -2.3,
+      -76.15
+     ],
+     "display_size": [
+      33.51,
+      32.48
+     ],
+     "texture_size": [
+      78,
+      76
+     ],
+     "scale": [
+      0.4296,
+      0.4274
+     ],
+     "centroid": [
+      15.34,
+      -61.6
+     ],
+     "angle_rad": -1.4964,
+     "speed_px_s": 114.35,
+     "spin_amp_rad": -1.218
+    },
+    {
+     "file": "death_t2_shard_05.webp",
+     "offset_topleft": [
+      20.21,
+      -77.18
+     ],
+     "display_size": [
+      14.26,
+      19.76
+     ],
+     "texture_size": [
+      33,
+      46
+     ],
+     "scale": [
+      0.4322,
+      0.4296
+     ],
+     "centroid": [
+      27.5,
+      -67.92
+     ],
+     "angle_rad": -1.1496,
+     "speed_px_s": 132.9,
+     "spin_amp_rad": -0.6708
+    },
+    {
+     "file": "death_t2_shard_06.webp",
+     "offset_topleft": [
+      -39.94,
+      -53.8
+     ],
+     "display_size": [
+      27.15,
+      25.95
+     ],
+     "texture_size": [
+      63,
+      60
+     ],
+     "scale": [
+      0.431,
+      0.4325
+     ],
+     "centroid": [
+      -24.96,
+      -40.84
+     ],
+     "angle_rad": -2.0998,
+     "speed_px_s": 91.56,
+     "spin_amp_rad": -0.8727
+    },
+    {
+     "file": "death_t2_shard_07.webp",
+     "offset_topleft": [
+      -16.39,
+      -56.04
+     ],
+     "display_size": [
+      26.98,
+      22.86
+     ],
+     "texture_size": [
+      63,
+      53
+     ],
+     "scale": [
+      0.4283,
+      0.4313
+     ],
+     "centroid": [
+      -5.09,
+      -42.14
+     ],
+     "angle_rad": -1.9548,
+     "speed_px_s": 99.59,
+     "spin_amp_rad": 1.2788
+    },
+    {
+     "file": "death_t2_shard_08.webp",
+     "offset_topleft": [
+      -14.67,
+      -65.49
+     ],
+     "display_size": [
+      31.79,
+      26.47
+     ],
+     "texture_size": [
+      74,
+      62
+     ],
+     "scale": [
+      0.4296,
+      0.4269
+     ],
+     "centroid": [
+      1.03,
+      -52.49
+     ],
+     "angle_rad": -1.3242,
+     "speed_px_s": 88.33,
+     "spin_amp_rad": -2.0785
+    },
+    {
+     "file": "death_t2_shard_09.webp",
+     "offset_topleft": [
+      19.35,
+      -50.88
+     ],
+     "display_size": [
+      18.56,
+      31.45
+     ],
+     "texture_size": [
+      43,
+      73
+     ],
+     "scale": [
+      0.4316,
+      0.4308
+     ],
+     "centroid": [
+      28.89,
+      -36.67
+     ],
+     "angle_rad": -1.098,
+     "speed_px_s": 104.63,
+     "spin_amp_rad": -0.7111
+    },
+    {
+     "file": "death_t2_shard_10.webp",
+     "offset_topleft": [
+      -42.52,
+      -28.2
+     ],
+     "display_size": [
+      32.48,
+      27.15
+     ],
+     "texture_size": [
+      76,
+      63
+     ],
+     "scale": [
+      0.4274,
+      0.431
+     ],
+     "centroid": [
+      -25.17,
+      -15.82
+     ],
+     "angle_rad": -2.5886,
+     "speed_px_s": 153.22,
+     "spin_amp_rad": 2.3925
+    },
+    {
+     "file": "death_t2_shard_11.webp",
+     "offset_topleft": [
+      -16.39,
+      -33.87
+     ],
+     "display_size": [
+      26.81,
+      30.59
+     ],
+     "texture_size": [
+      62,
+      71
+     ],
+     "scale": [
+      0.4324,
+      0.4309
+     ],
+     "centroid": [
+      -2.52,
+      -19.39
+     ],
+     "angle_rad": -1.9398,
+     "speed_px_s": 114.95,
+     "spin_amp_rad": -1.5598
+    },
+    {
+     "file": "death_t2_shard_12.webp",
+     "offset_topleft": [
+      6.29,
+      -43.84
+     ],
+     "display_size": [
+      22.69,
+      36.95
+     ],
+     "texture_size": [
+      53,
+      86
+     ],
+     "scale": [
+      0.428,
+      0.4296
+     ],
+     "centroid": [
+      16.52,
+      -25.49
+     ],
+     "angle_rad": -0.7714,
+     "speed_px_s": 102.9,
+     "spin_amp_rad": -2.7032
+    },
+    {
+     "file": "death_t2_shard_13.webp",
+     "offset_topleft": [
+      28.98,
+      -28.89
+     ],
+     "display_size": [
+      17.53,
+      17.36
+     ],
+     "texture_size": [
+      41,
+      40
+     ],
+     "scale": [
+      0.4275,
+      0.4339
+     ],
+     "centroid": [
+      37.49,
+      -19.2
+     ],
+     "angle_rad": -0.5646,
+     "speed_px_s": 99.34,
+     "spin_amp_rad": 1.7797
+    },
+    {
+     "file": "death_t2_shard_14.webp",
+     "offset_topleft": [
+      -45.09,
+      -18.75
+     ],
+     "display_size": [
+      18.56,
+      31.11
+     ],
+     "texture_size": [
+      43,
+      72
+     ],
+     "scale": [
+      0.4316,
+      0.432
+     ],
+     "centroid": [
+      -37.27,
+      -2.36
+     ],
+     "angle_rad": 3.018,
+     "speed_px_s": 140.74,
+     "spin_amp_rad": -2.1319
+    },
+    {
+     "file": "death_t2_shard_15.webp",
+     "offset_topleft": [
+      -32.72,
+      -6.72
+     ],
+     "display_size": [
+      32.65,
+      26.64
+     ],
+     "texture_size": [
+      76,
+      62
+     ],
+     "scale": [
+      0.4296,
+      0.4296
+     ],
+     "centroid": [
+      -15.2,
+      6.66
+     ],
+     "angle_rad": 2.5975,
+     "speed_px_s": 71.93,
+     "spin_amp_rad": -0.3424
+    },
+    {
+     "file": "death_t2_shard_16.webp",
+     "offset_topleft": [
+      -5.74,
+      -5.51
+     ],
+     "display_size": [
+      31.97,
+      25.61
+     ],
+     "texture_size": [
+      74,
+      60
+     ],
+     "scale": [
+      0.432,
+      0.4268
+     ],
+     "centroid": [
+      8.23,
+      9.4
+     ],
+     "angle_rad": 1.2646,
+     "speed_px_s": 150.5,
+     "spin_amp_rad": -2.3006
+    },
+    {
+     "file": "death_t2_shard_17.webp",
+     "offset_topleft": [
+      9.56,
+      -17.54
+     ],
+     "display_size": [
+      37.12,
+      33.51
+     ],
+     "texture_size": [
+      86,
+      78
+     ],
+     "scale": [
+      0.4316,
+      0.4296
+     ],
+     "centroid": [
+      29.88,
+      -2.0
+     ],
+     "angle_rad": -0.1041,
+     "speed_px_s": 98.65,
+     "spin_amp_rad": 0.3179
+    }
+   ],
+   "3": [
+    {
+     "file": "death_t3_shard_00.webp",
+     "offset_topleft": [
+      -25.93,
+      -109.66
+     ],
+     "display_size": [
+      5.67,
+      11.34
+     ],
+     "texture_size": [
+      13,
+      26
+     ],
+     "scale": [
+      0.4363,
+      0.4363
+     ],
+     "centroid": [
+      -23.26,
+      -103.71
+     ],
+     "angle_rad": -1.9537,
+     "speed_px_s": 133.54,
+     "spin_amp_rad": -1.2501
+    },
+    {
+     "file": "death_t3_shard_01.webp",
+     "offset_topleft": [
+      -22.67,
+      -119.45
+     ],
+     "display_size": [
+      30.59,
+      25.44
+     ],
+     "texture_size": [
+      71,
+      59
+     ],
+     "scale": [
+      0.4309,
+      0.4311
+     ],
+     "centroid": [
+      -8.11,
+      -107.09
+     ],
+     "angle_rad": -1.6294,
+     "speed_px_s": 92.4,
+     "spin_amp_rad": 0.6317
+    },
+    {
+     "file": "death_t3_shard_02.webp",
+     "offset_topleft": [
+      -9.95,
+      -113.44
+     ],
+     "display_size": [
+      28.01,
+      28.87
+     ],
+     "texture_size": [
+      65,
+      67
+     ],
+     "scale": [
+      0.431,
+      0.4309
+     ],
+     "centroid": [
+      7.3,
+      -98.76
+     ],
+     "angle_rad": -1.4108,
+     "speed_px_s": 105.93,
+     "spin_amp_rad": 0.2452
+    },
+    {
+     "file": "death_t3_shard_03.webp",
+     "offset_topleft": [
+      17.55,
+      -109.83
+     ],
+     "display_size": [
+      10.14,
+      25.78
+     ],
+     "texture_size": [
+      24,
+      60
+     ],
+     "scale": [
+      0.4225,
+      0.4296
+     ],
+     "centroid": [
+      21.6,
+      -96.32
+     ],
+     "angle_rad": -1.4858,
+     "speed_px_s": 151.84,
+     "spin_amp_rad": 1.5892
+    },
+    {
+     "file": "death_t3_shard_04.webp",
+     "offset_topleft": [
+      -34.7,
+      -98.83
+     ],
+     "display_size": [
+      17.01,
+      31.97
+     ],
+     "texture_size": [
+      40,
+      74
+     ],
+     "scale": [
+      0.4253,
+      0.432
+     ],
+     "centroid": [
+      -23.81,
+      -79.77
+     ],
+     "angle_rad": -2.0554,
+     "speed_px_s": 114.35,
+     "spin_amp_rad": -1.218
+    },
+    {
+     "file": "death_t3_shard_05.webp",
+     "offset_topleft": [
+      -18.2,
+      -96.08
+     ],
+     "display_size": [
+      29.04,
+      30.42
+     ],
+     "texture_size": [
+      68,
+      71
+     ],
+     "scale": [
+      0.4271,
+      0.4284
+     ],
+     "centroid": [
+      -5.9,
+      -80.56
+     ],
+     "angle_rad": -1.6307,
+     "speed_px_s": 132.9,
+     "spin_amp_rad": -0.6708
+    },
+    {
+     "file": "death_t3_shard_06.webp",
+     "offset_topleft": [
+      2.43,
+      -87.83
+     ],
+     "display_size": [
+      21.48,
+      30.76
+     ],
+     "texture_size": [
+      50,
+      72
+     ],
+     "scale": [
+      0.4296,
+      0.4273
+     ],
+     "centroid": [
+      14.52,
+      -72.82
+     ],
+     "angle_rad": -1.2975,
+     "speed_px_s": 91.56,
+     "spin_amp_rad": -0.8727
+    },
+    {
+     "file": "death_t3_shard_07.webp",
+     "offset_topleft": [
+      20.13,
+      -84.22
+     ],
+     "display_size": [
+      16.15,
+      31.28
+     ],
+     "texture_size": [
+      38,
+      73
+     ],
+     "scale": [
+      0.4251,
+      0.4285
+     ],
+     "centroid": [
+      27.36,
+      -67.35
+     ],
+     "angle_rad": -1.4075,
+     "speed_px_s": 99.59,
+     "spin_amp_rad": 1.2788
+    },
+    {
+     "file": "death_t3_shard_08.webp",
+     "offset_topleft": [
+      -41.74,
+      -67.55
+     ],
+     "display_size": [
+      21.83,
+      34.89
+     ],
+     "texture_size": [
+      51,
+      81
+     ],
+     "scale": [
+      0.428,
+      0.4307
+     ],
+     "centroid": [
+      -28.77,
+      -51.66
+     ],
+     "angle_rad": -1.8814,
+     "speed_px_s": 88.33,
+     "spin_amp_rad": -2.0785
+    },
+    {
+     "file": "death_t3_shard_09.webp",
+     "offset_topleft": [
+      -20.78,
+      -69.62
+     ],
+     "display_size": [
+      22.34,
+      38.15
+     ],
+     "texture_size": [
+      52,
+      89
+     ],
+     "scale": [
+      0.4296,
+      0.4287
+     ],
+     "centroid": [
+      -10.92,
+      -51.51
+     ],
+     "angle_rad": -2.044,
+     "speed_px_s": 104.63,
+     "spin_amp_rad": -0.7111
+    },
+    {
+     "file": "death_t3_shard_10.webp",
+     "offset_topleft": [
+      -4.79,
+      -65.83
+     ],
+     "display_size": [
+      29.39,
+      37.12
+     ],
+     "texture_size": [
+      68,
+      86
+     ],
+     "scale": [
+      0.4322,
+      0.4316
+     ],
+     "centroid": [
+      7.78,
+      -48.1
+     ],
+     "angle_rad": -1.2986,
+     "speed_px_s": 153.22,
+     "spin_amp_rad": 2.3925
+    },
+    {
+     "file": "death_t3_shard_11.webp",
+     "offset_topleft": [
+      24.25,
+      -63.6
+     ],
+     "display_size": [
+      16.5,
+      20.45
+     ],
+     "texture_size": [
+      38,
+      48
+     ],
+     "scale": [
+      0.4342,
+      0.4261
+     ],
+     "centroid": [
+      33.84,
+      -52.3
+     ],
+     "angle_rad": -1.1344,
+     "speed_px_s": 114.95,
+     "spin_amp_rad": -1.5598
+    },
+    {
+     "file": "death_t3_shard_12.webp",
+     "offset_topleft": [
+      -45.18,
+      -43.32
+     ],
+     "display_size": [
+      22.17,
+      32.31
+     ],
+     "texture_size": [
+      52,
+      75
+     ],
+     "scale": [
+      0.4263,
+      0.4308
+     ],
+     "centroid": [
+      -34.19,
+      -25.0
+     ],
+     "angle_rad": -2.4205,
+     "speed_px_s": 102.9,
+     "spin_amp_rad": -2.7032
+    },
+    {
+     "file": "death_t3_shard_13.webp",
+     "offset_topleft": [
+      -35.04,
+      -34.21
+     ],
+     "display_size": [
+      39.53,
+      32.48
+     ],
+     "texture_size": [
+      92,
+      76
+     ],
+     "scale": [
+      0.4296,
+      0.4274
+     ],
+     "centroid": [
+      -15.52,
+      -19.48
+     ],
+     "angle_rad": -2.538,
+     "speed_px_s": 99.34,
+     "spin_amp_rad": 1.7797
+    },
+    {
+     "file": "death_t3_shard_14.webp",
+     "offset_topleft": [
+      0.36,
+      -50.2
+     ],
+     "display_size": [
+      34.89,
+      42.62
+     ],
+     "texture_size": [
+      81,
+      99
+     ],
+     "scale": [
+      0.4307,
+      0.4305
+     ],
+     "centroid": [
+      20.27,
+      -26.91
+     ],
+     "angle_rad": -0.9611,
+     "speed_px_s": 140.74,
+     "spin_amp_rad": -2.1319
+    },
+    {
+     "file": "death_t3_shard_15.webp",
+     "offset_topleft": [
+      31.99,
+      -43.49
+     ],
+     "display_size": [
+      14.61,
+      35.57
+     ],
+     "texture_size": [
+      34,
+      83
+     ],
+     "scale": [
+      0.4296,
+      0.4286
+     ],
+     "centroid": [
+      38.39,
+      -22.18
+     ],
+     "angle_rad": -0.4259,
+     "speed_px_s": 71.93,
+     "spin_amp_rad": -0.3424
+    },
+    {
+     "file": "death_t3_shard_16.webp",
+     "offset_topleft": [
+      -45.18,
+      -14.96
+     ],
+     "display_size": [
+      34.2,
+      34.03
+     ],
+     "texture_size": [
+      80,
+      79
+     ],
+     "scale": [
+      0.4275,
+      0.4307
+     ],
+     "centroid": [
+      -29.49,
+      2.0
+     ],
+     "angle_rad": 3.1656,
+     "speed_px_s": 150.5,
+     "spin_amp_rad": -2.3006
+    },
+    {
+     "file": "death_t3_shard_17.webp",
+     "offset_topleft": [
+      -17.85,
+      -20.12
+     ],
+     "display_size": [
+      35.23,
+      40.04
+     ],
+     "texture_size": [
+      82,
+      93
+     ],
+     "scale": [
+      0.4296,
+      0.4306
+     ],
+     "centroid": [
+      -1.27,
+      0.04
+     ],
+     "angle_rad": 1.9125,
+     "speed_px_s": 98.65,
+     "spin_amp_rad": 0.3179
+    },
+    {
+     "file": "death_t3_shard_18.webp",
+     "offset_topleft": [
+      -1.87,
+      -7.57
+     ],
+     "display_size": [
+      28.53,
+      27.5
+     ],
+     "texture_size": [
+      66,
+      64
+     ],
+     "scale": [
+      0.4322,
+      0.4296
+     ],
+     "centroid": [
+      14.4,
+      9.15
+     ],
+     "angle_rad": 0.5402,
+     "speed_px_s": 77.18,
+     "spin_amp_rad": 1.0788
+    },
+    {
+     "file": "death_t3_shard_19.webp",
+     "offset_topleft": [
+      19.96,
+      -11.18
+     ],
+     "display_size": [
+      26.64,
+      26.81
+     ],
+     "texture_size": [
+      62,
+      62
+     ],
+     "scale": [
+      0.4296,
+      0.4324
+     ],
+     "centroid": [
+      33.28,
+      0.3
+     ],
+     "angle_rad": 0.2126,
+     "speed_px_s": 96.83,
+     "spin_amp_rad": -1.4258
+    }
+   ]
+  },
+  "effects": {
+   "shake_px": 1.59,
+   "shake_formula": "shake*exp(-4.5t); смещение сцены (sin(70t), cos(53t))*shake; только для осколков и эффектов",
+   "flash": {
+    "radius": 134.05,
+    "strength": 1.0,
+    "color": "255,245,220",
+    "while_t_lt": 0.15,
+    "alpha": "strength*(1-t/.15)"
+   },
+   "fire_glow": {
+    "while_t_lt": 1.4,
+    "radius": "g(90+280*(1-(1-min(1,t/.5))^3)) → в игровых px: (90+280*ease)*K",
+    "radius_game_start": 23.8,
+    "radius_game_extra": 74.03,
+    "layers": [
+     {
+      "k": 1,
+      "alpha": ".95*strength*(1-t/1.4)",
+      "color": "255,170,60"
+     },
+     {
+      "k": 0.55,
+      "alpha": ".8*strength*(1-t/1.4)",
+      "color": "255,230,150"
+     }
+    ],
+    "blend": "add"
+   },
+   "scorch": {
+    "color": "10,8,6",
+    "alpha": 0.85,
+    "radius": 159.19,
+    "squash_y": 0.5,
+    "fade_in": "ease((t-.1)/.6)",
+    "fade_out": "за 1.5с до конца",
+    "blend": "normal"
+   },
+   "sparks": {
+    "count": 40,
+    "speed_px_s": [
+     39.66,
+     177.15
+    ],
+    "angle": "вверх ±1.8 рад",
+    "life_s": [
+     0.5,
+     1.4
+    ],
+    "color": "255,215,130",
+    "gravity_px_s2": 100.47,
+    "blend": "add",
+    "spawn": "один раз в t=0 из explosion_center"
+   },
+   "smoke": {
+    "count": 22,
+    "spawn_window_s": 1.5,
+    "height": 38.67,
+    "height_extra": 43.82,
+    "radius": [
+     10.31,
+     33.51
+    ],
+    "radius_extra": 15.47,
+    "alpha": 0.8,
+    "color": "52,50,48",
+    "life_s": [
+     3,
+     3.8
+    ],
+    "side_drift": 15.47,
+    "spread": [
+     43.82,
+     23.8
+    ],
+    "blend": "normal"
+   },
+   "fire": {
+    "strength": 1.0,
+    "per_s_max": 45,
+    "envelope": "ease((t-.4)/.5)*(1-clamp((t-2.6)/1.4))",
+    "spread": [
+     67.02,
+     33.51
+    ],
+    "height": [
+     20.62,
+     48.98
+    ],
+    "radius": [
+     6.7,
+     2.06
+    ],
+    "radius_extra": 4.12,
+    "life_s": [
+     0.5,
+     0.85
+    ],
+    "alpha": 0.85,
+    "colors": [
+     "255,125,35",
+     "255,225,140"
+    ],
+    "blend": "add"
+   }
+  },
+  "studio_params": {
+   "dur": 4.5,
+   "fly": 1.8,
+   "speed": 420,
+   "spin": 4.5,
+   "flash": 1.0,
+   "shake": 6,
+   "scorch": 0.85,
+   "sparks": 40,
+   "smoke": 22,
+   "fire": 1.0
+  }
+ }
+}

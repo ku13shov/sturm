@@ -1,6 +1,6 @@
 [gd_scene load_steps=4 format=3]
 
-[ext_resource type="Script" path="res://scripts/graybox_tower.gd" id="1_tower"]
+[ext_resource type="Script" path="res://scripts/graybox_laser_tower.gd" id="1_tower"]
 [ext_resource type="Texture2D" path="res://original/103.png" id="2_base"]
 [ext_resource type="Texture2D" path="res://original/104.png" id="3_upper"]
 
