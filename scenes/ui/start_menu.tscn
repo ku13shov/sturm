@@ -3,6 +3,7 @@
 [ext_resource type="Script" uid="uid://b4ae7ea4uya1v" path="res://scripts/start_menu.gd" id="1_menu"]
 [ext_resource type="Texture2D" uid="uid://l7ldaj202r8i" path="res://assets/ui/start_menu/sky.webp" id="2_sky"]
 [ext_resource type="Texture2D" uid="uid://dixulauypfafa" path="res://assets/ui/start_menu/logo.webp" id="4_logo"]
+[ext_resource type="Theme" path="res://assets/ui/ui_kit_theme.tres" id="5_theme"]
 
 [sub_resource type="Gradient" id="G_soft"]
 colors = PackedColorArray(1, 1, 1, 1, 1, 1, 1, 0)
@@ -31,120 +32,6 @@ fill = 1
 fill_from = Vector2(0.5, 0.46)
 fill_to = Vector2(1, 0.46)
 
-[sub_resource type="StyleBoxFlat" id="PrimaryNormal"]
-content_margin_left = 12.0
-content_margin_top = 8.0
-content_margin_right = 12.0
-content_margin_bottom = 8.0
-bg_color = Color(0.72, 0.3, 0.08, 0.96)
-border_width_left = 2
-border_width_top = 2
-border_width_right = 2
-border_width_bottom = 2
-border_color = Color(1, 0.65, 0.25, 1)
-corner_radius_top_left = 3
-corner_radius_top_right = 3
-corner_radius_bottom_right = 3
-corner_radius_bottom_left = 3
-
-[sub_resource type="StyleBoxFlat" id="PrimaryPressed"]
-content_margin_left = 12.0
-content_margin_top = 8.0
-content_margin_right = 12.0
-content_margin_bottom = 8.0
-bg_color = Color(0.55, 0.22, 0.06, 1)
-border_width_left = 2
-border_width_top = 2
-border_width_right = 2
-border_width_bottom = 2
-border_color = Color(1, 0.7, 0.3, 1)
-corner_radius_top_left = 3
-corner_radius_top_right = 3
-corner_radius_bottom_right = 3
-corner_radius_bottom_left = 3
-
-[sub_resource type="StyleBoxFlat" id="PrimaryHover"]
-content_margin_left = 12.0
-content_margin_top = 8.0
-content_margin_right = 12.0
-content_margin_bottom = 8.0
-bg_color = Color(0.88, 0.4, 0.1, 1)
-border_width_left = 2
-border_width_top = 2
-border_width_right = 2
-border_width_bottom = 2
-border_color = Color(1, 0.8, 0.45, 1)
-corner_radius_top_left = 3
-corner_radius_top_right = 3
-corner_radius_bottom_right = 3
-corner_radius_bottom_left = 3
-
-[sub_resource type="StyleBoxEmpty" id="BtnFocus"]
-
-[sub_resource type="StyleBoxFlat" id="BtnNormal"]
-content_margin_left = 12.0
-content_margin_top = 8.0
-content_margin_right = 12.0
-content_margin_bottom = 8.0
-bg_color = Color(0.05, 0.03, 0.025, 0.78)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.62, 0.34, 0.15, 0.9)
-corner_radius_top_left = 3
-corner_radius_top_right = 3
-corner_radius_bottom_right = 3
-corner_radius_bottom_left = 3
-
-[sub_resource type="StyleBoxFlat" id="BtnPressed"]
-content_margin_left = 12.0
-content_margin_top = 8.0
-content_margin_right = 12.0
-content_margin_bottom = 8.0
-bg_color = Color(0.28, 0.12, 0.04, 0.96)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(1, 0.7, 0.3, 1)
-corner_radius_top_left = 3
-corner_radius_top_right = 3
-corner_radius_bottom_right = 3
-corner_radius_bottom_left = 3
-
-[sub_resource type="StyleBoxFlat" id="BtnHover"]
-content_margin_left = 12.0
-content_margin_top = 8.0
-content_margin_right = 12.0
-content_margin_bottom = 8.0
-bg_color = Color(0.16, 0.08, 0.04, 0.9)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(1, 0.6, 0.25, 1)
-corner_radius_top_left = 3
-corner_radius_top_right = 3
-corner_radius_bottom_right = 3
-corner_radius_bottom_left = 3
-
-[sub_resource type="StyleBoxFlat" id="BtnDisabled"]
-content_margin_left = 12.0
-content_margin_top = 8.0
-content_margin_right = 12.0
-content_margin_bottom = 8.0
-bg_color = Color(0.04, 0.03, 0.03, 0.6)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.3, 0.22, 0.18, 0.6)
-corner_radius_top_left = 3
-corner_radius_top_right = 3
-corner_radius_bottom_right = 3
-corner_radius_bottom_left = 3
-
 [node name="StartMenu" type="Control" unique_id=1235000576]
 layout_mode = 3
 anchors_preset = 15
@@ -172,9 +59,9 @@ mouse_filter = 2
 
 [node name="Sky" type="TextureRect" parent="World" unique_id=2086719486]
 layout_mode = 0
-offset_top = -110.0
+offset_top = -148.0
 offset_right = 432.0
-offset_bottom = 658.0
+offset_bottom = 620.0
 mouse_filter = 2
 texture = ExtResource("2_sky")
 expand_mode = 1
@@ -182,7 +69,7 @@ expand_mode = 1
 [node name="SkyBottom" type="ColorRect" parent="World" unique_id=942762596]
 layout_mode = 0
 offset_left = -1200.0
-offset_top = 657.0
+offset_top = 619.0
 offset_right = 1632.0
 offset_bottom = 1840.0
 mouse_filter = 2
@@ -191,7 +78,7 @@ color = Color(0.11, 0.025, 0.009, 1)
 [node name="Diorama" type="Node2D" parent="World" unique_id=782464603]
 
 [node name="Dust" type="CPUParticles2D" parent="World" unique_id=1247740513]
-position = Vector2(216, 500)
+position = Vector2(216, 462)
 amount = 40
 texture = SubResource("T_soft")
 lifetime = 10.0
@@ -224,22 +111,23 @@ anchors_preset = 0
 offset_right = 432.0
 offset_bottom = 768.0
 mouse_filter = 2
+theme = ExtResource("5_theme")
 
 [node name="Logo" type="TextureRect" parent="Ui" unique_id=781285884]
 layout_mode = 0
 offset_left = 26.0
-offset_top = 33.0
+offset_top = -5.0
 offset_right = 406.0
-offset_bottom = 247.0
+offset_bottom = 209.0
 mouse_filter = 2
 texture = ExtResource("4_logo")
 expand_mode = 1
 
 [node name="RemakeLabel" type="Label" parent="Ui" unique_id=731563614]
 layout_mode = 0
-offset_top = 198.0
+offset_top = 160.0
 offset_right = 432.0
-offset_bottom = 218.0
+offset_bottom = 180.0
 theme_override_colors/font_color = Color(0.95, 0.55, 0.22, 1)
 theme_override_colors/font_outline_color = Color(0.08, 0.02, 0, 0.9)
 theme_override_constants/outline_size = 4
@@ -249,9 +137,9 @@ horizontal_alignment = 1
 
 [node name="Tagline" type="Label" parent="Ui" unique_id=1036658479]
 layout_mode = 0
-offset_top = 220.0
+offset_top = 182.0
 offset_right = 432.0
-offset_bottom = 244.0
+offset_bottom = 206.0
 theme_override_colors/font_color = Color(1, 0.88, 0.68, 1)
 theme_override_colors/font_outline_color = Color(0.08, 0.02, 0, 0.9)
 theme_override_constants/outline_size = 5
@@ -261,77 +149,48 @@ horizontal_alignment = 1
 
 [node name="NewGameButton" type="Button" parent="Ui" unique_id=711234670]
 layout_mode = 0
-offset_left = 46.0
-offset_top = 572.0
-offset_right = 386.0
-offset_bottom = 620.0
-theme_override_colors/font_color = Color(1, 0.95, 0.85, 1)
-theme_override_colors/font_pressed_color = Color(1, 0.9, 0.7, 1)
-theme_override_colors/font_hover_color = Color(1, 1, 0.95, 1)
-theme_override_font_sizes/font_size = 20
-theme_override_styles/normal = SubResource("PrimaryNormal")
-theme_override_styles/pressed = SubResource("PrimaryPressed")
-theme_override_styles/hover = SubResource("PrimaryHover")
-theme_override_styles/focus = SubResource("BtnFocus")
+offset_left = 24.0
+offset_top = 523.0
+offset_right = 408.0
+offset_bottom = 583.0
+theme_type_variation = &"PrimaryButton"
 text = "НОВАЯ ИГРА"
 
 [node name="ContinueButton" type="Button" parent="Ui" unique_id=1434130668]
 layout_mode = 0
-offset_left = 46.0
-offset_top = 628.0
-offset_right = 386.0
-offset_bottom = 686.0
-theme_override_colors/font_color = Color(1, 0.9, 0.75, 1)
-theme_override_styles/normal = SubResource("BtnNormal")
-theme_override_styles/pressed = SubResource("BtnPressed")
-theme_override_styles/hover = SubResource("BtnHover")
-theme_override_styles/disabled = SubResource("BtnDisabled")
-theme_override_styles/focus = SubResource("BtnFocus")
-
-[node name="Labels" type="VBoxContainer" parent="Ui/ContinueButton" unique_id=2119900158]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-mouse_filter = 2
-theme_override_constants/separation = 0
-alignment = 1
-
-[node name="Main" type="Label" parent="Ui/ContinueButton/Labels" unique_id=870646754]
-layout_mode = 2
-theme_override_colors/font_color = Color(1, 0.9, 0.75, 1)
-theme_override_font_sizes/font_size = 18
+offset_left = 24.0
+offset_top = 592.0
+offset_right = 408.0
+offset_bottom = 652.0
+theme_type_variation = &"SecondaryButton"
 text = "ПРОДОЛЖИТЬ"
-horizontal_alignment = 1
 
-[node name="Sub" type="Label" parent="Ui/ContinueButton/Labels" unique_id=1905034017]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.82, 0.62, 0.45, 1)
-theme_override_font_sizes/font_size = 12
-horizontal_alignment = 1
-
-[node name="HelpButton" type="Button" parent="Ui" unique_id=75107239]
+[node name="Row" type="HBoxContainer" parent="Ui" unique_id=1698203114]
 layout_mode = 0
-offset_left = 46.0
-offset_top = 694.0
-offset_right = 386.0
-offset_bottom = 736.0
-theme_override_colors/font_color = Color(1, 0.9, 0.75, 1)
-theme_override_font_sizes/font_size = 16
-theme_override_styles/normal = SubResource("BtnNormal")
-theme_override_styles/pressed = SubResource("BtnPressed")
-theme_override_styles/hover = SubResource("BtnHover")
-theme_override_styles/focus = SubResource("BtnFocus")
+offset_left = 24.0
+offset_top = 661.0
+offset_right = 408.0
+offset_bottom = 721.0
+theme_override_constants/separation = 15
+
+[node name="HelpButton" type="Button" parent="Ui/Row" unique_id=75107239]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"SecondaryButton"
 text = "СПРАВКА"
+
+[node name="SettingsButton" type="Button" parent="Ui/Row" unique_id=1860240077]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"SecondaryButton"
+text = "НАСТРОЙКИ"
 
 [node name="VersionLabel" type="Label" parent="Ui" unique_id=1588907380]
 layout_mode = 0
-offset_left = 16.0
-offset_top = 744.0
-offset_right = 416.0
-offset_bottom = 764.0
-theme_override_colors/font_color = Color(0.85, 0.6, 0.42, 0.7)
-theme_override_font_sizes/font_size = 11
+offset_left = 24.0
+offset_top = 737.0
+offset_right = 408.0
+offset_bottom = 755.0
+theme_override_colors/font_color = Color(0.612, 0.541, 0.463, 1)
+theme_override_font_sizes/font_size = 14
 horizontal_alignment = 2

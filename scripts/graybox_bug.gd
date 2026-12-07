@@ -49,6 +49,7 @@ var _stale_repath_at_ms: int = -1
 @export var damage_scale: float = 0.1
 @export var graybox_damage: float = 3.0
 var attack_cooldown: float = 0.0
+var last_hit_ms: int = -1000000
 var attack_animation_remaining: float = 0.0
 var paralyzed_until: float = 0.0
 var path_points: Array[Vector2] = []
@@ -235,6 +236,12 @@ func paralyze(duration: float) -> void:
 	paralyzed_until = maxf(paralyzed_until, Time.get_ticks_msec() / 1000.0 + duration)
 	velocity = Vector2.ZERO
 
+## Куда идти и откуда атаковать: у базы это точка перед её лицевой стороной, у остальных целей их центр.
+func _aim_global() -> Vector2:
+	if target is GrayboxBase:
+		return (target as GrayboxBase).attack_aim_global(get_instance_id())
+	return target.global_position
+
 func _target_is_alive() -> bool:
 	if not is_instance_valid(target):
 		return false
@@ -263,10 +270,11 @@ func _physics_process(delta: float) -> void:
 	_refresh_path_for_target()
 	_refresh_path_if_stale()
 	var map_zoom_scale: float = map_scale()
-	var distance_to_target: float = global_position.distance_to(target.global_position) / map_zoom_scale
+	var aim_position: Vector2 = _aim_global()
+	var distance_to_target: float = global_position.distance_to(aim_position) / map_zoom_scale
 	attack_cooldown = maxf(attack_cooldown - delta, 0.0)
 	if distance_to_target > 34.0:
-		var destination: Vector2 = target.global_position
+		var destination: Vector2 = aim_position
 		# Путь по сетке (в обход скал) строится для любой цели: и для базы, и для здания.
 		# Когда путь закончился или пустой (прямая видимость свободна), идём к цели напрямую.
 		if path_index < path_points.size():
@@ -306,6 +314,7 @@ func _physics_process(delta: float) -> void:
 			sheet_bug_8dir.call("play_attack", target.global_position - global_position)
 		if attack_cooldown <= 0.0:
 			target.call("take_damage", source_damage)
+			last_hit_ms = Time.get_ticks_msec()
 			attack_cooldown = attack_interval
 			attack_animation_remaining = attack_animation_duration
 

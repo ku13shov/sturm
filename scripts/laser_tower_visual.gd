@@ -12,6 +12,8 @@ enum State { ALIVE, DYING }
 
 const ART_DIR := "res://assets/sprites/buildings/laser/"
 const LEVELS := 3
+## Относительный z луча, вспышки и искр у цели: башня стоит на z 1, жуки на 9, эффекты выше (1 + 20 = 21).
+const FX_Z := 20
 const SOFT_SIZE := 128.0
 ## Центр основания тумбы на земле относительно центра площадки (игровые px при ширине тумбы 240).
 const FOOT_REL := Vector2(0.0, 121.0)
@@ -202,10 +204,13 @@ func _ready() -> void:
 	_fx.name = "Fx"
 	_fx.material = _add_mat
 	_fx.draw.connect(_draw_fx)
+	# Жуки лежат на z 9: луч, вспышка и искры у цели должны быть выше них.
+	_fx.z_index = FX_Z
 	_art.add_child(_fx)
 	_fire = _make_puffs(true)
 	_spark_dmg = _make_puffs(true)
 	_spark_hit = _make_puffs(true)
+	_spark_hit.z_index = FX_Z
 	_shard_layer = Node2D.new()
 	_shard_layer.name = "Shards"
 	_art.add_child(_shard_layer)

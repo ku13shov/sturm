@@ -1,6 +1,6 @@
 [gd_scene format=3]
 
-[ext_resource type="Theme" path="res://assets/ui/mars_theme.tres" id="1_theme"]
+[ext_resource type="Theme" path="res://assets/ui/ui_kit_theme.tres" id="1_theme"]
 
 [node name="PauseMenu" type="Control"]
 visible = false
@@ -37,45 +37,59 @@ mouse_filter = 2
 [node name="Card" type="PanelContainer" parent="Center"]
 custom_minimum_size = Vector2(340, 0)
 layout_mode = 2
+theme_type_variation = &"PanelFrame"
 
-[node name="Box" type="VBoxContainer" parent="Center/Card"]
+[node name="Margin" type="MarginContainer" parent="Center/Card"]
 layout_mode = 2
-theme_override_constants/separation = 10
+theme_override_constants/margin_left = 36
+theme_override_constants/margin_top = 46
+theme_override_constants/margin_right = 36
+theme_override_constants/margin_bottom = 42
 
-[node name="Title" type="Label" parent="Center/Card/Box"]
+[node name="Box" type="VBoxContainer" parent="Center/Card/Margin"]
 layout_mode = 2
-theme_type_variation = &"TitleLabel"
+theme_override_constants/separation = 12
+
+[node name="Title" type="Label" parent="Center/Card/Margin/Box"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.93, 0.62, 0.3, 1)
+theme_override_font_sizes/font_size = 32
 text = "ПАУЗА"
 horizontal_alignment = 1
 
-[node name="SaveButton" type="Button" parent="Center/Card/Box"]
-custom_minimum_size = Vector2(0, 46)
-layout_mode = 2
-text = "СОХРАНИТЬ ИГРУ"
-
-[node name="ContinueButton" type="Button" parent="Center/Card/Box"]
-custom_minimum_size = Vector2(0, 48)
+[node name="ContinueButton" type="Button" parent="Center/Card/Margin/Box"]
+custom_minimum_size = Vector2(0, 60)
 layout_mode = 2
 theme_type_variation = &"PrimaryButton"
 text = "ПРОДОЛЖИТЬ"
 
-[node name="MenuButton" type="Button" parent="Center/Card/Box"]
-custom_minimum_size = Vector2(0, 46)
+[node name="SettingsButton" type="Button" parent="Center/Card/Margin/Box"]
+custom_minimum_size = Vector2(0, 54)
 layout_mode = 2
+theme_type_variation = &"SecondaryButton"
+text = "НАСТРОЙКИ"
+
+[node name="MenuButton" type="Button" parent="Center/Card/Margin/Box"]
+custom_minimum_size = Vector2(0, 54)
+layout_mode = 2
+theme_type_variation = &"DangerButton"
 text = "В ГЛАВНОЕ МЕНЮ"
 
-[node name="Stats" type="Label" parent="Center/Card/Box"]
+[node name="StatsPlate" type="PanelContainer" parent="Center/Card/Margin/Box"]
+layout_mode = 2
+theme_type_variation = &"InfoPlate"
+
+[node name="Stats" type="Label" parent="Center/Card/Margin/Box/StatsPlate"]
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.88, 0.68, 1)
-theme_override_font_sizes/font_size = 14
+theme_override_font_sizes/font_size = 16
 text = "Время игры: 0:00\nОчки: 0   Уровень игрока: 1\nЧин: Сержант"
 horizontal_alignment = 1
 
-[node name="Status" type="Label" parent="Center/Card/Box"]
-custom_minimum_size = Vector2(0, 36)
+[node name="Status" type="Label" parent="Center/Card/Margin/Box"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.82, 0.62, 0.45, 1)
-theme_override_font_sizes/font_size = 12
+theme_override_font_sizes/font_size = 14
 text = "Игра приостановлена"
 horizontal_alignment = 1
 autowrap_mode = 2

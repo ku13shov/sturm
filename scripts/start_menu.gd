@@ -10,27 +10,34 @@ const DESIGN_SIZE: Vector2 = Vector2(432.0, 768.0)
 const BUG_DIR: String = "res://assets/sprites/units/new_base_bug/"
 ## Дорожки жуков по земле неба: y линии земли, масштаб, скорость px/с, задержка выхода, яркость (дальние темнее).
 const BUG_LANES: Array[Dictionary] = [
-	{"y": 466.0, "scale": 0.19, "speed": 13.0, "x": 130.0, "tint": 0.5},
-	{"y": 492.0, "scale": 0.23, "speed": 17.0, "x": 340.0, "tint": 0.56},
-	{"y": 520.0, "scale": 0.27, "speed": 21.0, "x": 220.0, "tint": 0.62},
-	{"y": 551.0, "scale": 0.32, "speed": 26.0, "x": 450.0, "tint": 0.7},
+	{"y": 428.0, "scale": 0.19, "speed": 13.0, "x": 130.0, "tint": 0.5},
+	{"y": 454.0, "scale": 0.23, "speed": 17.0, "x": 340.0, "tint": 0.56},
+	{"y": 478.0, "scale": 0.27, "speed": 21.0, "x": 220.0, "tint": 0.62},
+	{"y": 505.0, "scale": 0.32, "speed": 26.0, "x": 450.0, "tint": 0.7},
 ]
 ## Оттенок жуков: земля неба тёмная и красная, поэтому спрайты затемняются и теплеют.
 const BUG_TINT: Color = Color(1.0, 0.72, 0.62)
+## Нижний блок меню (прижат к низу экрана): имена узлов в Ui.
+const BOTTOM_BLOCK: Array[String] = ["NewGameButton", "ContinueButton", "Row", "VersionLabel"]
+
+var _bottom_base_y: Dictionary = {}
+var _settings_popup: SettingsPopup
 
 @onready var world: Control = $World
 @onready var ui: Control = $Ui
 @onready var diorama: Node2D = $World/Diorama
 @onready var continue_button: Button = $Ui/ContinueButton
-@onready var continue_labels: Control = $Ui/ContinueButton/Labels
-@onready var continue_sub: Label = $Ui/ContinueButton/Labels/Sub
 @onready var version_label: Label = $Ui/VersionLabel
 
 
 func _ready() -> void:
 	$Ui/NewGameButton.pressed.connect(_start_new_game)
 	continue_button.pressed.connect(_continue_game)
-	$Ui/HelpButton.pressed.connect(_open_help)
+	$Ui/Row/HelpButton.pressed.connect(_open_help)
+	$Ui/Row/SettingsButton.pressed.connect(_open_settings)
+	_settings_popup = SettingsPopup.new()
+	_settings_popup.name = "SettingsPopup"
+	add_child(_settings_popup)
 	version_label.text = _version_text()
 	resized.connect(_layout)
 	_layout()
@@ -49,6 +56,15 @@ func _layout() -> void:
 	for stage: Control in [world, ui]:
 		stage.scale = Vector2(fit, fit)
 		stage.position = origin
+	# Кнопки и «версия» прижаты к низу реального экрана: на высоких экранах под макетом остаётся пустое место.
+	var extra_below: float = size.y - (origin.y + DESIGN_SIZE.y * fit)
+	var safe_bottom: float = UiSafeArea.insets(get_viewport()).w
+	var shift: float = maxf(0.0, extra_below - safe_bottom) / fit
+	for node_name: String in BOTTOM_BLOCK:
+		var node: Control = ui.get_node(node_name) as Control
+		if not _bottom_base_y.has(node_name):
+			_bottom_base_y[node_name] = node.position.y
+		node.position.y = float(_bottom_base_y[node_name]) + shift
 
 func _build_bugs() -> void:
 	var walk: Texture2D = load(BUG_DIR + "bug_sheet_5dir.webp") as Texture2D
@@ -73,48 +89,11 @@ func _version_text() -> String:
 		return "версия разработки"
 	return "v%s" % version
 
-func _bugs_text(count: int) -> String:
-	var last_two: int = count % 100
-	var last_one: int = count % 10
-	var word: String = "жуков"
-	if last_two < 11 or last_two > 14:
-		if last_one == 1:
-			word = "жук"
-		elif last_one >= 2 and last_one <= 4:
-			word = "жука"
-	return "%d %s" % [count, word]
-
-func _format_duration(seconds: float) -> String:
-	var total: int = int(maxf(seconds, 0.0))
-	var hours: int = floori(total / 3600.0)
-	var minutes: int = floori((total % 3600) / 60.0)
-	var secs: int = total % 60
-	if hours > 0:
-		return "%d:%02d:%02d" % [hours, minutes, secs]
-	return "%d:%02d" % [minutes, secs]
-
 func _refresh_continue_button() -> void:
 	var save_data: Dictionary = _read_save(SAVE_PATH)
 	if save_data.is_empty():
 		save_data = _read_save(SAVE_BACKUP_PATH)
 	continue_button.disabled = save_data.is_empty()
-	if save_data.is_empty():
-		continue_sub.text = "нет сохранения"
-		continue_labels.modulate = Color(1.0, 1.0, 1.0, 0.4)
-		return
-	continue_labels.modulate = Color.WHITE
-	var parts: PackedStringArray = PackedStringArray()
-	var wave_value: Variant = save_data.get("wave_state", {})
-	if wave_value is Dictionary:
-		var wave_state: Dictionary = wave_value as Dictionary
-		parts.append("атака %d" % int(wave_state.get("wave_number", 0)))
-	var enemies_value: Variant = save_data.get("enemies", [])
-	if enemies_value is Array:
-		parts.append(_bugs_text((enemies_value as Array).size()))
-	var time_value: Variant = save_data.get("play_time", 0.0)
-	if (time_value is int or time_value is float) and float(time_value) >= 1.0:
-		parts.append(_format_duration(float(time_value)))
-	continue_sub.text = " • ".join(parts)
 
 func _read_save(path: String) -> Dictionary:
 	if not FileAccess.file_exists(path):
@@ -149,6 +128,9 @@ func _continue_game() -> void:
 
 func _open_help() -> void:
 	get_tree().change_scene_to_file(HELP_SCENE)
+
+func _open_settings() -> void:
+	_settings_popup.open()
 
 ## Жук для заставки: идёт справа к базе, бункер дает по нему залп, жук играет анимацию смерти и появляется снова.
 ## Листы и маски свечения те же, что в игре (320 px ячейка, строка W = идёт влево).

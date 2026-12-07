@@ -20,9 +20,6 @@ const JOBS: Array = [
 ]
 
 const BASE_TEXTURES: Array = [
-	["base_l1", "res://assets/sprites/buildings/central_base_l1.webp"],
-	["base_l2", "res://assets/sprites/buildings/central_base_l2.webp"],
-	["base_l3", "res://assets/sprites/buildings/central_base_l3.webp"],
 	["energy_station_l1", "res://assets/sprites/buildings/power/power_1_base.webp"],
 	["energy_station_l2", "res://assets/sprites/buildings/power/power_2_base.webp"],
 	["energy_station_l3", "res://assets/sprites/buildings/power/power_3_base.webp"],
@@ -34,6 +31,8 @@ func _ready() -> void:
 		await _bake_scene(str(job[0]), str(job[1]), int(job[2]))
 	for entry: Array in BASE_TEXTURES:
 		_bake_texture(str(entry[0]), str(entry[1]))
+	for level: int in [1, 2, 3]:
+		_bake_central_base(level)
 	print("ICON_BAKE_DONE")
 	get_tree().quit()
 
@@ -64,6 +63,37 @@ func _bake_scene(file_name: String, scene_path: String, level: int) -> void:
 	var image: Image = viewport.get_texture().get_image()
 	_save_fitted(image, file_name)
 	viewport.queue_free()
+
+## Центральная база: новое основание + стыковочный модуль на своём месте (как в BaseVisual), уровни 1-3.
+func _bake_central_base(level: int) -> void:
+	var dir: String = "res://assets/sprites/buildings/base/"
+	var cfg_file: FileAccess = FileAccess.open(dir + "base_fx_config.json", FileAccess.READ)
+	if cfg_file == null:
+		push_warning("Нет base_fx_config.json")
+		return
+	var cfg: Dictionary = JSON.parse_string(cfg_file.get_as_text())
+	cfg_file.close()
+	var offsets: Dictionary = cfg.get("module_offset_from_base_topleft", {})
+	var base_tex: Texture2D = load(dir + "game/base_l%d.webp" % level) as Texture2D
+	var module_tex: Texture2D = load(dir + "game/module_docked.webp") as Texture2D
+	if base_tex == null or module_tex == null or not offsets.has(str(level)):
+		push_warning("Нет ресурсов базы для уровня %d" % level)
+		return
+	var base_img: Image = base_tex.get_image()
+	base_img.convert(Image.FORMAT_RGBA8)
+	var module_img: Image = module_tex.get_image()
+	module_img.convert(Image.FORMAT_RGBA8)
+	# Игровые копии уменьшены; исходные размеры основания 1254, модуля 1110, срез низа модуля y=606.
+	var base_scale: float = float(base_img.get_width()) / 1254.0
+	var module_scale: float = float(module_img.get_width()) / 1110.0
+	var cut_rows: int = mini(module_img.get_height(), int(round(606.0 * module_scale)))
+	var offset: Array = offsets[str(level)]
+	var pad: int = 400
+	var canvas: Image = Image.create(base_img.get_width() + 2 * pad, base_img.get_height() + 2 * pad, false, Image.FORMAT_RGBA8)
+	canvas.blend_rect(base_img, Rect2i(0, 0, base_img.get_width(), base_img.get_height()), Vector2i(pad, pad))
+	var module_pos: Vector2i = Vector2i(pad + int(round(float(offset[0]) * base_scale)), pad + int(round(float(offset[1]) * base_scale)))
+	canvas.blend_rect(module_img, Rect2i(0, 0, module_img.get_width(), cut_rows), module_pos)
+	_save_fitted(canvas, "base_l%d" % level)
 
 func _bake_texture(file_name: String, texture_path: String) -> void:
 	var texture: Texture2D = load(texture_path) as Texture2D

@@ -22,7 +22,7 @@ const FIRE_TOWER_ID: int = 153
 const ENERGY_STATION_ID: int = 151
 ## Центр ромба основания энергостанции в кадре выше центра занятой зоны (у платформы солдат совпадает), поэтому узел опущен.
 const ENERGY_STATION_DROP_PX: float = 18.0
-## Лазерная башня: узел стоит в центре основания тумбы (LaserTowerVisual.FOOT_REL), поэтому в центр занятых клеток без сдвига.
+## Лазерная башня 1x1, как солдаты: узел стоит в центре клетки. Сдвиг вида и пятна земли вниз задан в GrayboxLaserTower (VISUAL_DROP_PX, DECAL_DROP_PX).
 const LASER_TOWER_ID: int = 157
 const LASER_TOWER_DROP_PX: float = 0.0
 const CENTRAL_BASE_ID: int = 155
@@ -32,6 +32,8 @@ const GRID_ORIGIN: Vector2 = Vector2(32.0, 32.0)
 const MAP_GRID_TYPE = preload("res://map/map_grid.gd")
 const NAVIGATION_SYSTEM_TYPE = preload("res://map/navigation_system.gd")
 const SAVE_PATH: String = "user://sturmtrupp_survival_save.json"
+## Сохранение и загрузка отключены (решение пользователя 2026-12-04). Вернуть = true: код цел.
+const SAVE_ENABLED: bool = false
 const SAVE_TEMP_PATH: String = "user://sturmtrupp_survival_save.tmp"
 const SAVE_BACKUP_PATH: String = "user://sturmtrupp_survival_save.bak"
 const SMALL_CONSTRUCTION_TIME: float = 2.0
@@ -95,6 +97,14 @@ const RANK_THRESHOLDS: Array[int] = [0, 10, 18, 43]
 @onready var fog_mask: ColorRect = $Playfield/FogOfWarMask
 @onready var minimap_control: Control = $Playfield/MiniMap
 var fps_label: Label
+## UI-1 (U2): скин и раскладка HUD; тревога миникарты горит, пока идёт атака жуков (с wave_started до wave_cleared).
+var hud_skin: HudSkin
+## UI-1 (U4): карточка выбранного здания или базы, создаётся кодом, данные обновляются в _update_action_buttons().
+var building_card: BuildingCard
+var settings_popup: SettingsPopup
+## UI-1 (U4b): окно «Дополнительные действия» карточками, создаётся кодом.
+var actions_popup: ActionsPopup
+var attack_alarm_active: bool = false
 var debug_button: Button
 var debug_menu: Panel
 var debug_money_button: Button
@@ -148,15 +158,11 @@ var fog_mask_signature: PackedFloat32Array = PackedFloat32Array()
 var fog_mask_signature_valid: bool = false
 
 @onready var pause_menu: Control = $PauseMenu
-@onready var pause_menu_status: Label = $PauseMenu/Center/Card/Box/Status
-@onready var pause_stats: Label = $PauseMenu/Center/Card/Box/Stats
+@onready var pause_menu_status: Label = $PauseMenu/Center/Card/Margin/Box/Status
+@onready var pause_stats: Label = $PauseMenu/Center/Card/Margin/Box/StatsPlate/Stats
 @onready var commander_intro: Control = $CommanderIntro
 @onready var intro_confirm_button: Button = $CommanderIntro/Dialog/ConfirmButton
-@onready var build_palette_popup: Control = $BuildPalettePopup
-@onready var palette_picker: OptionButton = $BuildPalettePopup/Card/BuildingPicker
-@onready var palette_confirm_button: Button = $BuildPalettePopup/Card/ConfirmButton
-@onready var palette_cancel_button: Button = $BuildPalettePopup/Card/CancelButton
-@onready var palette_details: Label = $BuildPalettePopup/Card/Details
+@onready var build_palette_popup: BuildPalettePopup = $BuildPalettePopup
 @onready var credits_text: Label = $Playfield/CreditsBadge/CreditsText
 
 var grid: MapGrid
@@ -187,6 +193,9 @@ var building_action_panel_active: bool = false
 var pending_build_cell: Vector2i = Vector2i(-1, -1)
 var pending_build_screen_position: Vector2 = Vector2.ZERO
 var pointer_is_down: bool = false
+## Тап вне окна закрыл его: остаток этого же касания (эмулированная мышь, drag, отпускание) не должен ничего выбирать на карте.
+var pointer_swallow: bool = false
+var pointer_swallow_until_ms: int = 0
 var pointer_dragged: bool = false
 var pointer_start_position: Vector2 = Vector2.ZERO
 var pointer_last_position: Vector2 = Vector2.ZERO
@@ -239,6 +248,8 @@ const BUG_TARGET_HOLD_FACTOR: float = 1.6
 const BUG_TARGET_HOLD_MARGIN: float = 48.0
 
 func _update_continue_button() -> void:
+	if not SAVE_ENABLED:
+		return
 	var best_data: Dictionary = _read_valid_save(SAVE_PATH)
 	if best_data.is_empty():
 		best_data = _read_valid_save(SAVE_BACKUP_PATH)
@@ -317,6 +328,8 @@ func _capture_save_data() -> Dictionary:
 	return save_data
 
 func _save_game() -> void:
+	if not SAVE_ENABLED:
+		return
 	# Забег закончен — прежнее сохранение остаётся как есть и не перезаписывается.
 	if game_over:
 		return
@@ -347,6 +360,8 @@ func _save_game() -> void:
 	_update_continue_button()
 
 func _load_game() -> void:
+	if not SAVE_ENABLED:
+		return
 	_update_continue_button()
 	if load_button.disabled:
 		_update_hud("Нет сохранения для продолжения")
@@ -537,7 +552,7 @@ func _clear_saved_buildings() -> void:
 	tower_footprints.clear()
 	grid = MAP_GRID_TYPE.new()
 	navigation = NAVIGATION_SYSTEM_TYPE.new(grid)
-	grid.set_occupied(_cell_from_position(base.position), true)
+	_occupy_base_cells()
 	grid.set_occupied(_cell_from_position(Vector2(300.0, 270.0)), true)
 
 func _restore_building(building_data: Dictionary) -> void:
@@ -867,7 +882,7 @@ func _update_perf_stats(delta: float) -> void:
 	if not is_instance_valid(perf_stats_label):
 		perf_stats_label = Label.new()
 		perf_stats_label.name = "PerfStatsLabel"
-		perf_stats_label.position = Vector2(0.0, minimap_control.size.y + 30.0)
+		perf_stats_label.position = Vector2(0.0, minimap_control.size.y + 44.0)
 		perf_stats_label.z_index = 40
 		perf_stats_label.add_theme_color_override("font_color", Color(0.85, 1.0, 0.85, 1.0))
 		perf_stats_label.add_theme_font_size_override("font_size", 11)
@@ -1027,6 +1042,10 @@ func _ready() -> void:
 	_add_ground_detail_layer()
 	_ensure_hud_compatibility()
 	_setup_debug_controls()
+	hud_skin = HudSkin.new()
+	hud_skin.name = "HudSkin"
+	add_child(hud_skin)
+	hud_skin.setup(playfield, $Playfield/MiniMap as ColorRect, $Playfield/CreditsBadge as Control, credits_text, pause_button, actions_button, debug_button)
 	randomize()
 	survival_started_at = Time.get_ticks_msec()
 	active_spawn_position = _random_edge_spawn()
@@ -1048,21 +1067,35 @@ func _ready() -> void:
 	$HUD/UpgradeButton.text = "УЛУЧШИТЬ"
 	$HUD/RepairButton.text = "РЕМОНТ"
 	$HUD/SellButton.text = "ПРОДАТЬ"
-	$PauseMenu/Center/Card/Box/SaveButton.pressed.connect(_on_pause_save_pressed)
-	$PauseMenu/Center/Card/Box/ContinueButton.pressed.connect(_on_pause_continue_pressed)
-	$PauseMenu/Center/Card/Box/MenuButton.pressed.connect(_on_pause_menu_pressed)
+	$PauseMenu/Center/Card/Margin/Box/ContinueButton.pressed.connect(_on_pause_continue_pressed)
+	$PauseMenu/Center/Card/Margin/Box/MenuButton.pressed.connect(_on_pause_menu_pressed)
+	$PauseMenu/Center/Card/Margin/Box/SettingsButton.pressed.connect(_on_pause_settings_pressed)
+	settings_popup = SettingsPopup.new()
+	settings_popup.name = "SettingsPopup"
+	pause_menu.add_child(settings_popup)
 	intro_confirm_button.pressed.connect(_on_intro_confirmed)
-	palette_picker.clear()
-	for building_id: int in BUILD_PALETTE_SUPPORTED_IDS:
-		palette_picker.add_item(BUILDING_REGISTRY.display_name(building_id), building_id)
-	palette_picker.item_selected.connect(_on_palette_picker_selected)
-	palette_confirm_button.pressed.connect(_on_palette_confirmed)
-	palette_cancel_button.pressed.connect(_close_build_palette)
+	build_palette_popup.building_chosen.connect(_on_palette_building_chosen)
+	build_palette_popup.confirmed.connect(_on_palette_confirmed)
+	build_palette_popup.cancelled.connect(_close_build_palette)
+	building_card = BuildingCard.new()
+	building_card.name = "BuildingCard"
+	building_card.z_index = 900
+	add_child(building_card)
+	building_card.upgrade_pressed.connect(_on_upgrade_button_pressed)
+	building_card.repair_pressed.connect(_on_repair_button_pressed)
+	building_card.sell_pressed.connect(_on_sell_button_pressed)
+	building_card.close_requested.connect(_close_building_action_panel)
+	actions_popup = ActionsPopup.new()
+	actions_popup.name = "ActionsPopup"
+	actions_popup.z_index = 900
+	add_child(actions_popup)
+	actions_popup.apply_pressed.connect(_on_actions_popup_apply)
+	actions_popup.close_requested.connect(actions_popup.close)
 	grid = MAP_GRID_TYPE.new()
 	navigation = NAVIGATION_SYSTEM_TYPE.new(grid)
 	_add_contact_shadow(base, Vector2(1.35, 0.72), 0.30)
 	_register_rock_formations()
-	grid.set_occupied(_cell_from_position(base.position), true)
+	_occupy_base_cells()
 	var test_base_cell: Vector2i = _cell_from_position(Vector2(300.0, 270.0))
 	if test_base_cell != _cell_from_position(base.position):
 		grid.set_occupied(test_base_cell, true)
@@ -1079,8 +1112,14 @@ func _ready() -> void:
 	sell_button.pressed.connect(_on_sell_button_pressed)
 	build_button.pressed.connect(_on_build_button_pressed)
 	cancel_build_button.pressed.connect(_on_cancel_build_button_pressed)
-	save_button.pressed.connect(_save_game)
-	load_button.pressed.connect(_load_game)
+	if SAVE_ENABLED:
+		save_button.pressed.connect(_save_game)
+		load_button.pressed.connect(_load_game)
+	else:
+		if save_button != null:
+			save_button.visible = false
+		if load_button != null:
+			load_button.visible = false
 	building_151_button.pressed.connect(_on_building_151_pressed)
 	building_153_button.pressed.connect(_on_building_153_pressed)
 	building_155_button.pressed.connect(_on_building_155_pressed)
@@ -1138,29 +1177,15 @@ func _on_intro_confirmed() -> void:
 	wave_manager.start()
 	_update_hud("Атака Марса началась")
 
-func _update_palette_details() -> void:
-	var profile: Dictionary = BUILDING_REGISTRY.profile(selected_building_id)
-	var details: Array[String] = []
-	if profile.has("max_health"):
-		details.append("ОЖ: %.0f" % float(profile["max_health"]))
-	if profile.has("defense"):
-		details.append("О: %.0f" % float(profile["defense"]))
-	if profile.has("attack"):
-		details.append("А: %.0f" % float(profile["attack"]))
-	if profile.has("radius"):
-		details.append("Р: %.0f" % float(profile["radius"]))
-	details.append("Расходы: %d $" % _build_cost(selected_building_id))
-	palette_details.text = "   ".join(details)
-
-func _on_palette_picker_selected(index: int) -> void:
-	var building_id: int = palette_picker.get_item_id(index)
+func _on_palette_building_chosen(building_id: int) -> void:
 	if BUILD_PALETTE_SUPPORTED_IDS.has(building_id):
 		selected_building_id = building_id
-		_update_palette_details()
 
-func _on_palette_confirmed() -> void:
+func _on_palette_confirmed(building_id: int) -> void:
 	if pending_build_cell.x < 0 or pending_build_cell.y < 0:
 		return
+	if BUILD_PALETTE_SUPPORTED_IDS.has(building_id):
+		selected_building_id = building_id
 	var local_world: Vector2 = entities.to_local(pending_build_screen_position)
 	local_world = _slice_world_from_cell(pending_build_cell)
 	build_palette_popup.visible = false
@@ -1394,16 +1419,51 @@ func _pointer_end(pointer_position: Vector2) -> void:
 func _input(event: InputEvent) -> void:
 	if game_paused or intro_pending or game_over or build_picker_open:
 		return
+	if pointer_swallow:
+		var swallow_release: bool = false
+		var swallow_pointer_event: bool = false
+		if event is InputEventScreenTouch:
+			swallow_pointer_event = true
+			swallow_release = not (event as InputEventScreenTouch).pressed
+		elif event is InputEventMouseButton:
+			swallow_pointer_event = true
+			swallow_release = not (event as InputEventMouseButton).pressed
+		elif event is InputEventScreenDrag or event is InputEventMouseMotion:
+			swallow_pointer_event = true
+		if swallow_pointer_event:
+			if swallow_release or Time.get_ticks_msec() > pointer_swallow_until_ms:
+				pointer_swallow = false
+			pointer_is_down = false
+			return
+	if is_instance_valid(actions_popup) and actions_popup.is_open:
+		var press_position: Vector2 = Vector2(-1.0, -1.0)
+		var is_press: bool = false
+		if event is InputEventMouseButton:
+			var popup_mouse: InputEventMouseButton = event as InputEventMouseButton
+			is_press = popup_mouse.pressed and popup_mouse.button_index == MOUSE_BUTTON_LEFT
+			press_position = popup_mouse.position
+		elif event is InputEventScreenTouch:
+			var popup_touch: InputEventScreenTouch = event as InputEventScreenTouch
+			is_press = popup_touch.pressed
+			press_position = popup_touch.position
+		if is_press and not actions_popup.contains_point(press_position) and not actions_button.get_global_rect().has_point(press_position):
+			actions_popup.close()
+			_swallow_rest_of_touch()
+		if event is InputEventMouseButton or event is InputEventScreenTouch or event is InputEventMouseMotion or event is InputEventScreenDrag:
+			if not actions_button.get_global_rect().has_point(press_position) or not is_press:
+				return
 	if building_action_panel_active:
 		if event is InputEventMouseButton:
 			var mouse_event: InputEventMouseButton = event as InputEventMouseButton
 			if mouse_event.pressed and mouse_event.button_index == MOUSE_BUTTON_LEFT and not _context_panel_contains_point(mouse_event.position):
 				_close_building_action_panel()
+				_swallow_rest_of_touch()
 			return
 		if event is InputEventScreenTouch:
 			var touch_event: InputEventScreenTouch = event as InputEventScreenTouch
 			if touch_event.pressed and not _context_panel_contains_point(touch_event.position):
 				_close_building_action_panel()
+				_swallow_rest_of_touch()
 			return
 		if event is InputEventMouseMotion or event is InputEventScreenDrag:
 			return
@@ -1463,13 +1523,22 @@ func _input(event: InputEvent) -> void:
 			if pointer_is_down:
 				_pointer_move(motion_event.position)
 
+func _swallow_rest_of_touch() -> void:
+	pointer_swallow = true
+	pointer_swallow_until_ms = Time.get_ticks_msec() + 1200
+	pointer_is_down = false
+
 func _context_panel_contains_point(pointer_position: Vector2) -> bool:
+	if is_instance_valid(building_card) and building_card.contains_point(pointer_position):
+		return true
 	var context_panel: Control = get_node_or_null("Playfield/ContextPanel") as Control
 	return is_instance_valid(context_panel) and context_panel.visible and context_panel.get_global_rect().has_point(pointer_position)
 
 func _close_building_action_panel() -> void:
 	building_action_panel_active = false
 	$Playfield/ContextPanel.visible = false
+	if is_instance_valid(building_card):
+		building_card.close()
 	base_selected = false
 	selected_tower = null
 	hover_debug_radii.hide_radii()
@@ -1557,7 +1626,11 @@ func _start_construction(tower: GrayboxTower, is_upgrade: bool = false) -> void:
 	if ConstructionSiteV2.is_available():
 		site = ConstructionSiteV2.new()
 		tower.add_child(site)
-		var site_width_px: float = GrayboxEnergyStation.BUILDING_WIDTH_PX if tower is GrayboxEnergyStation else 0.0
+		if tower is GrayboxLaserTower:
+			site.position = Vector2(0.0, GrayboxLaserTower.SITE_DROP_PX)
+		var site_width_px: float = 0.0
+		if tower is GrayboxEnergyStation:
+			site_width_px = GrayboxEnergyStation.BUILDING_WIDTH_PX
 		site.setup(BUILDING_REGISTRY.footprint(tower.building_id).x, duration, is_upgrade, tower.upgrade_level + 2, site_width_px)
 		for child: Node in tower.get_children():
 			if child is CanvasItem and original_visibility.has(child.name) and child != tower.range_indicator:
@@ -1656,6 +1729,8 @@ func _process_construction(delta: float) -> void:
 			if is_upgrade and not bool(state.get("upgraded", false)):
 				tower.upgrade(true)
 			tower.combat_enabled = true
+			if tower is GrayboxEnergyStation:
+				(tower as GrayboxEnergyStation).first_build_pending = false
 			completed.append(tower)
 	for stale_key: Variant in stale_keys:
 		construction_states.erase(stale_key)
@@ -1761,11 +1836,81 @@ func _update_fog_mask_uniforms() -> void:
 		_rebuild_fog_mask()
 		fog_mask_rebuild_cooldown = FOG_MASK_UPDATE_INTERVAL
 
+## Границы базы на сетке: прямоугольник вокруг арта (основание + модуль), без кольца зазора.
+## Рядом можно строить через одну клетку: её даёт кольцо зазора самого нового здания.
+## Размеры арта, px от узла вида (посчитаны по непрозрачным пикселям основания L1..L3 и модуля): полуширина 70, вверх до верха модуля 142, вниз до лицевого края 51.
+## Узел вида = base.position + GrayboxBase.VISUAL_OFFSET. Точка атаки жуков лежит на ATTACK_AIM_INSIDE px внутри арта от лицевого края.
+const ATTACK_AIM_INSIDE: float = 20.0
+const BASE_ART_HALF_WIDTH: float = 70.0
+const BASE_ART_TOP: float = 142.0
+const BASE_ART_BOTTOM: float = 51.0
+## Слой вида базы: выше пятен земли (1) и тумбы солдат (3), ниже башен (5).
+const BASE_VISUAL_Z: int = 4
+## Жук позади базы (севернее центра) прячется под ней: z ниже базы.
+const BUG_Z_NORMAL: int = 9
+const BUG_Z_BEHIND_BASE: int = 3
+const BASE_DEPTH_HALF_WIDTH: float = 80.0
+const BASE_DEPTH_HEIGHT: float = 170.0
+
+## Прямоугольник базы в клетках: клетки, которых касается арт.
+func _base_block_rect() -> Rect2i:
+	var origin_x: float = -float(MapGrid.WIDTH) * MapGrid.CELL_SIZE * 0.5
+	var origin_y: float = -float(MapGrid.HEIGHT) * MapGrid.CELL_SIZE * 0.5
+	var art_center: Vector2 = base.position + GrayboxBase.VISUAL_OFFSET
+	var fx: float = (art_center.x - origin_x) / MapGrid.CELL_SIZE
+	var fy: float = (art_center.y - origin_y) / MapGrid.CELL_SIZE
+	var left: int = floori(fx - BASE_ART_HALF_WIDTH / MapGrid.CELL_SIZE)
+	var right: int = ceili(fx + BASE_ART_HALF_WIDTH / MapGrid.CELL_SIZE) - 1
+	var top: int = floori(fy - BASE_ART_TOP / MapGrid.CELL_SIZE)
+	var bottom: int = ceili(fy + BASE_ART_BOTTOM / MapGrid.CELL_SIZE) - 1
+	return Rect2i(left, top, right - left + 1, bottom - top + 1)
+
+func _base_block_cells() -> Array[Vector2i]:
+	var rect: Rect2i = _base_block_rect()
+	var cells: Array[Vector2i] = []
+	for y: int in range(rect.position.y, rect.end.y):
+		for x: int in range(rect.position.x, rect.end.x):
+			cells.append(Vector2i(x, y))
+	return cells
+
+## Клетка перед лицевой стороной базы, куда жуки идут атаковать (ближайшая проходимая под прямоугольником).
+func _base_front_goal_cell() -> Vector2i:
+	var rect: Rect2i = _base_block_rect()
+	var center_x: int = rect.position.x + rect.size.x / 2
+	for dy: int in 4:
+		for dx: int in [0, -1, 1, -2, 2, -3, 3]:
+			var candidate: Vector2i = Vector2i(center_x + dx, rect.end.y + dy)
+			if grid.is_valid_cell(candidate) and grid.is_walkable(candidate):
+				return candidate
+	return Vector2i(center_x, rect.end.y)
+
+func _occupy_base_cells() -> void:
+	for base_cell: Vector2i in _base_block_cells():
+		if grid.is_valid_cell(base_cell):
+			grid.set_occupied(base_cell, true)
+	# Точка атаки жуков: внутри арта у лицевого края. Жук останавливается за 34 px до неё, то есть почти вплотную к основанию.
+	base.set_attack_front(Vector2(GrayboxBase.VISUAL_OFFSET.x, GrayboxBase.VISUAL_OFFSET.y + BASE_ART_BOTTOM - ATTACK_AIM_INSIDE))
+
+func _update_bug_depth_vs_base() -> void:
+	if not is_instance_valid(base):
+		return
+	var bp: Vector2 = base.global_position
+	var sc: float = base.get_global_transform().get_scale().y
+	for enemy_node: Node in get_tree().get_nodes_in_group("graybox_enemies"):
+		var enemy: GrayboxBug = enemy_node as GrayboxBug
+		if not is_instance_valid(enemy):
+			continue
+		var d: Vector2 = enemy.global_position - bp
+		var behind: bool = d.y < 0.0 and d.y > -BASE_DEPTH_HEIGHT * sc and absf(d.x) < BASE_DEPTH_HALF_WIDTH * sc
+		var want: int = BUG_Z_BEHIND_BASE if behind else BUG_Z_NORMAL
+		if enemy.z_index != want:
+			enemy.z_index = want
+
 func _process(_delta: float) -> void:
 	if not is_instance_valid(fps_label):
 		fps_label = Label.new()
 		fps_label.name = "FPSLabel"
-		fps_label.position = Vector2(0.0, minimap_control.size.y + 4.0)
+		fps_label.position = Vector2(0.0, minimap_control.size.y + 24.0)
 		fps_label.size = Vector2(minimap_control.size.x, 22.0)
 		fps_label.add_theme_color_override("font_color", Color(0.75, 0.85, 0.92, 0.9))
 		fps_label.add_theme_font_size_override("font_size", 12)
@@ -1777,6 +1922,7 @@ func _process(_delta: float) -> void:
 		play_time += _delta
 	_process_construction(_delta)
 	_process_base_upgrade(_delta)
+	_update_bug_depth_vs_base()
 	_process_repairs(_delta)
 	if is_instance_valid(fog_mask) and playfield.size.x > 0.0 and playfield.size.y > 0.0:
 		_update_fog_mask_uniforms()
@@ -1784,7 +1930,8 @@ func _process(_delta: float) -> void:
 		next_wave_button.text = "Начать атаку %d  •  %.0f" % [wave_manager.wave_number + 1, ceilf(wave_manager.next_wave_timer)]
 	elif next_wave_button.visible:
 		next_wave_button.text = "Начать атаку %d" % (wave_manager.wave_number + 1)
-	attack_marker.visible = fmod(float(Time.get_ticks_msec()), 700.0) < 350.0
+	attack_marker.visible = attack_alarm_active and fmod(float(Time.get_ticks_msec()), 700.0) < 350.0
+	_update_hud_alarm()
 	if not fog_reveal_infinite and action_active_until > 0.0 and Time.get_ticks_msec() / 1000.0 >= action_active_until:
 		for fog_name: String in ["FogTop", "FogBottom", "FogLeft", "FogRight"]:
 			var fog: ColorRect = get_node("Playfield/" + fog_name) as ColorRect
@@ -1861,6 +2008,8 @@ func _refresh_progression_ui() -> void:
 	var research_state: String = "исследовано" if researched.has(selected_research) else ("построй энергостанцию для исследований" if not research_available else "исследование доступно")
 	if not $Playfield/ContextPanel.visible:
 		context_hint.text = "Ранг %d • Опыт %s • Действие: %d • %s" % [rank, _experience_text(), int(action_charges.get(selected_id, 0)), research_state]
+	if is_instance_valid(actions_popup) and actions_popup.is_open:
+		actions_popup.refresh(_action_entries(), _actions_status())
 
 func _grant_experience(amount: int) -> void:
 	enemy_kills += maxi(amount, 0)
@@ -2016,24 +2165,37 @@ func _on_research_pressed() -> void:
 func _on_actions_button_pressed() -> void:
 	if intro_pending or game_paused or game_over:
 		return
-	var context: Control = $Playfield/ContextPanel
 	building_action_panel_active = false
-	context.visible = not context.visible
-	if context.visible:
-		context.position = Vector2(8.0, get_viewport().get_visible_rect().size.y - 150.0)
-		context.size = Vector2(get_viewport().get_visible_rect().size.x - 16.0, 104.0)
-		context_title.text = "Дополнительные действия"
-		context_hint.text = "Выберите действие и нажмите «Применить»"
-		action_picker.visible = true
-		use_action_button.visible = true
-		research_picker.visible = false
-		research_button.visible = false
+	$Playfield/ContextPanel.visible = false
+	if actions_popup.is_open:
+		actions_popup.close()
 	else:
-		action_picker.visible = false
-		use_action_button.visible = false
-		research_picker.visible = false
-		research_button.visible = false
+		actions_popup.open(_action_entries(), _actions_status())
 	_refresh_progression_ui()
+
+## Карточки действий: закрытые получают locked_reason (сколько убитых жуков нужно до звания).
+func _action_entries() -> Array[Dictionary]:
+	var entries: Array[Dictionary] = []
+	for index: int in range(action_picker.item_count):
+		var action_id: int = action_picker.get_item_id(index)
+		var reason: String = ""
+		if not unlocked_action_ids.has(action_id):
+			reason = "убить жуков: %d" % RANK_THRESHOLDS[action_id] if action_id < RANK_THRESHOLDS.size() else "пока недоступно"
+		entries.append({
+			"id": action_id,
+			"name": action_picker.get_item_text(index).split(" [")[0],
+			"locked_reason": reason,
+			"charges": int(action_charges.get(action_id, 0)),
+		})
+	return entries
+
+func _actions_status() -> String:
+	return "Звание %d • убито жуков %s" % [rank, _experience_text()]
+
+func _on_actions_popup_apply(action_id: int) -> void:
+	selected_action = str(action_id)
+	_on_use_action_pressed()
+	actions_popup.refresh(_action_entries(), _actions_status())
 
 func _show_progression_notice(message: String) -> void:
 	notice_queue.append(message)
@@ -2071,11 +2233,13 @@ func _set_game_paused(value: bool) -> void:
 	pause_menu.visible = value
 	pause_menu.z_index = 1000
 	_fit_overlay_to_screen(pause_menu)
+	if not value and is_instance_valid(settings_popup):
+		settings_popup.visible = false
 	if value:
 		_save_game()
 		pause_stats.text = "Время игры: %s\nОчки: %d   Уровень игрока: %d\nЧин: %s" % [_format_duration(play_time), score, rank + 1, _rank_name()]
-		pause_menu_status.text = "Игра остановлена. Прогресс автоматически сохранён."
-		_update_hud("Пауза — прогресс сохранён")
+		pause_menu_status.text = "Игра приостановлена"
+		_update_hud("Пауза")
 	else:
 		_update_hud("Игра продолжается")
 
@@ -2085,6 +2249,9 @@ func _on_pause_save_pressed() -> void:
 
 func _on_pause_continue_pressed() -> void:
 	_set_game_paused(false)
+
+func _on_pause_settings_pressed() -> void:
+	settings_popup.open()
 
 func _on_pause_menu_pressed() -> void:
 	_save_game()
@@ -2231,18 +2398,7 @@ func _can_build_at(local_position: Vector2, cell: Vector2i) -> bool:
 		return false
 	if not _building_requirement_met(selected_building_id):
 		return false
-	var configured_base_clearance: float = float(selected_profile.get("base_clearance_radius", 110.0))
-	var base_collision_radius: float = _collision_radius(base)
-	var footprint: Vector2i = _building_footprint(selected_building_id)
-	var footprint_half_extents: Vector2 = Vector2(footprint) * MapGrid.CELL_SIZE * 0.5
-	var building_visual_radius: float = footprint_half_extents.length()
-	if selected_building_id == SOLDIERS_ID:
-		# The soldier platform is wider than its logical 1x1 footprint.
-		building_visual_radius = maxf(building_visual_radius, 48.0)
-	var collision_based_clearance: float = base_collision_radius + building_visual_radius + 4.0
-	var base_clearance_radius: float = maxf(configured_base_clearance, collision_based_clearance)
-	if local_position.distance_to(base.position) < base_clearance_radius:
-		return false
+	# Рядом с базой решает сетка: клетки арта базы заняты, зазор даёт кольцо самого здания.
 	# The building itself must fit inside the map.
 	for footprint_cell: Vector2i in _footprint_cells(cell, selected_building_id):
 		if not grid.is_valid_cell(footprint_cell) or not grid.is_buildable(footprint_cell):
@@ -2291,30 +2447,104 @@ func _update_action_buttons() -> void:
 		upgrade_button.text = "Модернизировать"
 	repair_button.text = "Остановить ремонт" if (tower_repairing or base_repairing) else "Ремонтировать (%d)" % selected_repair_cost
 	sell_button.text = "Снести (+%d)" % selected_sell_refund
+	if (game_paused or game_over or intro_pending) and is_instance_valid(actions_popup) and actions_popup.is_open:
+		actions_popup.close()
 	if building_action_panel_active:
+		_refresh_building_card(has_tower, has_base, selected_sell_refund, selected_repair_cost, tower_repairing or base_repairing, tower_constructing)
+		$Playfield/ContextPanel.visible = false
 		context_title.text = "Центральная база" if has_base else "Управление зданием"
 		context_hint.text = "Выберите действие для объекта"
 		action_picker.visible = false
 		use_action_button.visible = false
 		research_picker.visible = false
 		research_button.visible = false
-		upgrade_building_button.visible = has_tower or has_base
-		repair_building_button.visible = has_tower or has_base
-		sell_building_button.visible = has_tower
-		upgrade_building_button.disabled = upgrade_button.disabled
-		repair_building_button.disabled = repair_button.disabled
-		sell_building_button.disabled = sell_button.disabled
-		if has_base:
-			upgrade_building_button.text = "Модернизировать базу (1000)"
-		elif has_tower:
-			upgrade_building_button.text = "Модернизировать (%d)" % selected_tower.upgrade_cost
-		repair_building_button.text = "Остановить ремонт" if (tower_repairing or base_repairing) else "Ремонтировать (%d)" % selected_repair_cost
-		sell_building_button.text = "Снести (+%d)" % selected_sell_refund
+		upgrade_building_button.visible = false
+		repair_building_button.visible = false
+		sell_building_button.visible = false
 	else:
+		building_card.close()
 		upgrade_building_button.visible = false
 		repair_building_button.visible = false
 		sell_building_button.visible = false
 	build_button.disabled = not SUPPORTED_BUILDING_IDS.has(selected_building_id) or credits < _build_cost(selected_building_id)
+
+## Данные карточки здания (U4): имя, иконка, уровень, ОЖ, статы со сравнением следующего уровня, прогресс и кнопки.
+func _refresh_building_card(has_tower: bool, has_base: bool, sell_refund: int, repair_cost: int, repairing: bool, constructing: bool) -> void:
+	if not has_tower and not has_base:
+		_close_building_action_panel()
+		return
+	var data: Dictionary = {"money": credits}
+	var stats: Array[Dictionary] = []
+	var upgrade_enabled: bool = false
+	var upgrade_cost: int = 0
+	var upgrade_text: String = "МОДЕРНИЗИРОВАТЬ"
+	var progress_label: String = ""
+	var progress: float = 0.0
+	if has_base:
+		data["title"] = "ЦЕНТРАЛЬНАЯ БАЗА"
+		data["icon"] = _building_icon(-1, base_upgrade_level - 1)
+		data["level"] = base_upgrade_level - 1
+		data["max_level"] = 2
+		data["health"] = base.health
+		data["max_health"] = base.max_health
+		stats.append({"key": "health", "value": base.max_health})
+		stats.append({"key": "armor", "value": base.defense})
+		upgrade_cost = 1000
+		if base_upgrade_level >= 3:
+			upgrade_text = "МАКСИМАЛЬНЫЙ УРОВЕНЬ"
+		else:
+			upgrade_enabled = base_upgrade_state.is_empty()
+		if not base_upgrade_state.is_empty():
+			progress_label = "МОДЕРНИЗАЦИЯ"
+			progress = clampf(float(base_upgrade_state.get("elapsed", 0.0)) / maxf(float(base_upgrade_state.get("duration", 1.0)), 0.01), 0.0, 1.0)
+	else:
+		var tower: GrayboxTower = selected_tower
+		var profile: Dictionary = tower.profile
+		var can_upgrade: bool = tower.upgrade_level < tower.max_upgrade_level and not constructing
+		data["title"] = _display_building_name(tower.building_id, "Оборонительное сооружение").to_upper()
+		data["icon"] = _building_icon(tower.building_id, tower.upgrade_level)
+		data["level"] = tower.upgrade_level
+		data["max_level"] = tower.max_upgrade_level
+		data["health"] = tower.health
+		data["max_health"] = tower.max_health
+		var health_stat: Dictionary = {"key": "health", "value": tower.max_health}
+		if can_upgrade and float(profile.get("upgrade_health_bonus", 0.0)) > 0.0:
+			health_stat["next"] = tower.max_health + float(profile.get("upgrade_health_bonus", 0.0))
+		stats.append(health_stat)
+		if profile.has("defense"):
+			var defense_stat: Dictionary = {"key": "armor", "value": tower.defense_value}
+			if can_upgrade and float(profile.get("upgrade_defense_bonus", 0.0)) > 0.0:
+				defense_stat["next"] = tower.defense_value + float(profile.get("upgrade_defense_bonus", 0.0))
+			stats.append(defense_stat)
+		if profile.has("attack"):
+			var attack_stat: Dictionary = {"key": "attack", "value": tower.damage}
+			if can_upgrade:
+				var attack_bonus: float = float(profile.get("upgrade_attack_bonus", 0.0))
+				attack_stat["next"] = tower.damage + attack_bonus if attack_bonus > 0.0 else tower.damage * 1.5
+			stats.append(attack_stat)
+		if profile.has("radius"):
+			stats.append({"key": "range", "value": tower.radius_value})
+		upgrade_cost = tower.upgrade_cost
+		upgrade_enabled = can_upgrade
+		if tower.upgrade_level >= tower.max_upgrade_level:
+			upgrade_text = "МАКСИМАЛЬНЫЙ УРОВЕНЬ"
+		if constructing:
+			var site_state: Dictionary = construction_states[tower] as Dictionary
+			var left: float = maxf(float(site_state["duration"]) - float(site_state["elapsed"]), 0.0)
+			progress_label = ("МОДЕРНИЗАЦИЯ  %d с" if bool(site_state.get("is_upgrade", false)) else "СТРОИТЕЛЬСТВО  %d с") % ceili(left)
+			progress = clampf(float(site_state["elapsed"]) / maxf(float(site_state["duration"]), 0.01), 0.0, 1.0)
+	data["stats"] = stats
+	data["progress_label"] = progress_label
+	data["progress"] = progress
+	data["upgrade"] = {"visible": true, "enabled": upgrade_enabled, "text": upgrade_text, "cost": upgrade_cost if upgrade_enabled else 0, "money": credits}
+	data["repair"] = {
+		"visible": repairing or (has_tower and selected_tower.health < selected_tower.max_health) or (has_base and base.health < base.max_health),
+		"enabled": not repair_button.disabled,
+		"text": "СТОП РЕМОНТ" if repairing else "РЕМОНТ %d $" % repair_cost,
+	}
+	data["sell"] = {"visible": has_tower, "enabled": not sell_button.disabled, "text": "СНЕСТИ +%d $" % sell_refund}
+	building_card.update_data(data)
+	building_card.open()
 
 func _on_upgrade_button_pressed() -> void:
 	if base_selected:
@@ -2342,6 +2572,7 @@ func _start_base_upgrade() -> void:
 		if ConstructionSiteV2.is_available():
 			site = ConstructionSiteV2.new()
 			base.add_child(site)
+			site.position = GrayboxBase.VISUAL_OFFSET
 			# ширина площадки подогнана так, чтобы её масштаб совпал с масштабом арта базы (1010 px ромба = 1130 px спрайта)
 			site.setup(BUILDING_REGISTRY.footprint(base.building_id).x, duration, true, base_upgrade_level + 1, base.base_visual.game_width_px * 1010.0 / BaseVisual.SPR_W)
 	base_upgrade_state = {"site": site, "elapsed": 0.0, "duration": duration, "level_set": false}
@@ -2438,12 +2669,27 @@ func _sell_selected_tower() -> void:
 	tower_footprints.erase(tower_to_sell)
 	tower_cells.erase(tower_to_sell)
 	selected_tower = null
+	var sold_station: bool = tower_to_sell is GrayboxEnergyStation
 	tower_to_sell.queue_free()
 	credits += refund
 	_update_building_picker_unlocks()
 	_update_building_palette()
 	_update_tower_info()
+	if sold_station and _laser_towers_unpowered_notice():
+		return
 	_update_hud("Selected tower sold: +%d credits" % refund)
+
+## Есть ли живые лазерные башни, оставшиеся без питания. Если да — выводит предупреждение в HUD.
+func _laser_towers_unpowered_notice(message: String = "Энергостанция потеряна: лазерные башни отключены") -> bool:
+	for node: Node in get_tree().get_nodes_in_group(GrayboxEnergyStation.POWER_GROUP):
+		var station := node as GrayboxEnergyStation
+		if station != null and station.is_powering():
+			return false
+	for child: Node in towers.get_children():
+		if child is GrayboxLaserTower and not child.is_queued_for_deletion() and (child as GrayboxLaserTower).health > 0.0:
+			_update_hud(message)
+			return true
+	return false
 
 func _collision_radius(node: Node2D) -> float:
 	var collision_node: CollisionShape2D = node.get_node_or_null("CollisionShape2D") as CollisionShape2D
@@ -2509,7 +2755,7 @@ func _select_or_build(screen_position: Vector2) -> void:
 		base_selected = true
 		selected_tower = null
 		building_action_panel_active = true
-		$Playfield/ContextPanel.visible = true
+		$Playfield/ContextPanel.visible = false
 		_update_tower_info()
 		_update_hud("Выбрана центральная база")
 		return
@@ -2518,7 +2764,7 @@ func _select_or_build(screen_position: Vector2) -> void:
 		base_selected = false
 		selected_tower = tower
 		building_action_panel_active = true
-		$Playfield/ContextPanel.visible = true
+		$Playfield/ContextPanel.visible = false
 		_update_tower_info()
 		_update_hud("Выбрано здание")
 		return
@@ -2534,20 +2780,38 @@ func _select_or_build(screen_position: Vector2) -> void:
 	# когда игрок выбирает место в режиме размещения (_can_build_at).
 	pending_build_cell = candidate_cell
 	pending_build_screen_position = screen_position
-	palette_picker.clear()
-	for building_id: int in BUILD_PALETTE_SUPPORTED_IDS:
-		var profile: Dictionary = GameBalance.BUILDINGS.get(building_id, {})
-		var building_name: String = _display_building_name(building_id, str(profile.get("name", "Постройка")))
-		var requirement_met: bool = _building_requirement_met(building_id)
-		if not requirement_met:
-			building_name += " (нужна: %s)" % BUILDING_REGISTRY.display_name(int(BUILDING_REGISTRY.profile(building_id).get("requires_building", 0)))
-		palette_picker.add_item(building_name, building_id)
-		palette_picker.set_item_disabled(palette_picker.item_count - 1, credits < _build_cost(building_id) or not requirement_met)
-	palette_picker.select(0)
-	selected_building_id = palette_picker.get_item_id(0)
-	_update_palette_details()
-	build_palette_popup.visible = true
+	build_palette_popup.open(_palette_entries(), credits)
 	build_picker_open = true
+
+## Данные карточек палитры: закрытая постройка получает locked_reason (причина показывается на карточке).
+func _palette_entries() -> Array[Dictionary]:
+	var entries: Array[Dictionary] = []
+	for building_id: int in BUILD_PALETTE_SUPPORTED_IDS:
+		var registry_profile: Dictionary = BUILDING_REGISTRY.profile(building_id)
+		var balance_profile: Dictionary = GameBalance.BUILDINGS.get(building_id, {})
+		var reason: String = ""
+		if not _building_requirement_met(building_id):
+			reason = "нужна: %s" % BUILDING_REGISTRY.display_name(int(registry_profile.get("requires_building", 0)))
+		elif bool(registry_profile.get("unique", false)) and _has_energy_station():
+			reason = "уже построена"
+		var stats: Dictionary = {}
+		if registry_profile.has("max_health"):
+			stats["health"] = float(registry_profile["max_health"])
+		if registry_profile.has("defense"):
+			stats["armor"] = float(registry_profile["defense"])
+		if registry_profile.has("attack"):
+			stats["attack"] = float(registry_profile["attack"])
+		if registry_profile.has("radius"):
+			stats["range"] = float(registry_profile["radius"])
+		entries.append({
+			"id": building_id,
+			"name": _display_building_name(building_id, str(balance_profile.get("name", "Постройка"))),
+			"cost": _build_cost(building_id),
+			"icon": _building_icon(building_id, 0),
+			"locked_reason": reason,
+			"stats": stats,
+		})
+	return entries
 
 func _find_tower_at_position(local_position: Vector2) -> GrayboxTower:
 	var best_tower: GrayboxTower
@@ -2773,11 +3037,43 @@ func _on_wave_spawn_requested(_requested_spawn_index: int) -> void:
 func _on_wave_started(started_wave: int, enemy_count: int) -> void:
 	# The initial edge is chosen once per survival session; all waves use it.
 	_update_spawn_marker()
+	_set_attack_alarm(true)
 	next_wave_button.visible = false
 	_update_hud("Атака %d началась • противников: %d" % [started_wave, enemy_count])
 
 func _on_wave_cleared(cleared_wave: int) -> void:
+	_set_attack_alarm(false)
 	_update_hud("Атака %d отбита — подготовь оборону" % cleared_wave)
+
+## Тревога миникарты: мигалка и красное свечение (HudSkin) плюс мигающая метка точки появления жуков.
+func _set_attack_alarm(on: bool) -> void:
+	attack_alarm_active = on
+	if not on:
+		_set_hud_alarm(false)
+		attack_marker.visible = false
+
+## Мигалка и красное свечение миникарты: горят, пока жуки наносят урон зданию или базе (последний удар не старше 2.5 с).
+const HUD_ALARM_HOLD_MS: int = 2500
+var _hud_alarm_on: bool = false
+
+func _set_hud_alarm(on: bool) -> void:
+	if on and not _hud_alarm_on:
+		GameSettings.trigger_alarm()
+	_hud_alarm_on = on
+	if is_instance_valid(hud_skin):
+		hud_skin.set_alarm(on)
+
+func _update_hud_alarm() -> void:
+	var attacking: bool = false
+	if attack_alarm_active:
+		var now_ms: int = Time.get_ticks_msec()
+		for bug_node: Node in enemies.get_children():
+			var bug: GrayboxBug = bug_node as GrayboxBug
+			if is_instance_valid(bug) and now_ms - bug.last_hit_ms < HUD_ALARM_HOLD_MS:
+				attacking = true
+				break
+	if attacking != _hud_alarm_on:
+		_set_hud_alarm(attacking)
 
 func _on_intermission_started(next_wave_number: int) -> void:
 	if next_wave_number <= wave_manager.wave_counts.size():
@@ -2804,6 +3100,7 @@ func _begin_end_sequence(victory: bool) -> void:
 		return
 	game_over = true
 	end_screen_pending = true
+	_set_attack_alarm(false)
 	if game_paused:
 		_set_game_paused(false)
 	if build_mode:
@@ -2894,12 +3191,50 @@ func _path_to_base(start_position: Vector2) -> Array[Vector2]:
 		clampi(raw_start_cell.y, 0, MapGrid.HEIGHT - 1)
 	)
 	var base_cell: Vector2i = _cell_from_position(base.position)
-	var goal_cell: Vector2i = base_cell + Vector2i(-1, 0)
+	var goal_cell: Vector2i = _base_front_goal_cell()
 	var cell_path: Array[Vector2i] = navigation.find_path(start_cell, goal_cell)
 	var world_path: Array[Vector2] = []
 	for cell: Vector2i in cell_path:
 		world_path.append(_slice_world_from_cell(cell))
-	return world_path
+	return _smooth_world_path(start_position, world_path)
+
+## Выпрямляет путь по сетке: оставляет только те точки, между которыми есть прямая видимость по проходимым клеткам.
+## Поиск в ширину по 8 направлениям даёт крюки далеко от прямой, а так жук идёт к углу базы почти по прямой.
+func _smooth_world_path(start_position: Vector2, path: Array[Vector2]) -> Array[Vector2]:
+	if path.size() < 3:
+		return path
+	var smoothed: Array[Vector2] = []
+	var anchor: Vector2 = start_position
+	var i: int = 0
+	while i < path.size():
+		var far: int = i
+		var j: int = mini(path.size() - 1, i + 40)
+		while j > i:
+			if _line_walkable(anchor, path[j]):
+				far = j
+				break
+			j -= 1
+		smoothed.append(path[far])
+		anchor = path[far]
+		i = far + 1
+	return smoothed
+
+## Прямая между точками проходит только по проходимым клеткам (с запасом 12 px вбок на ширину жука).
+func _line_walkable(from_point: Vector2, to_point: Vector2) -> bool:
+	var delta: Vector2 = to_point - from_point
+	var length: float = delta.length()
+	if length < 1.0:
+		return true
+	var direction: Vector2 = delta / length
+	var side: Vector2 = Vector2(-direction.y, direction.x) * 12.0
+	var steps: int = int(ceil(length / 8.0))
+	for s: int in range(steps + 1):
+		var point: Vector2 = from_point + direction * minf(float(s) * 8.0, length)
+		for offset: Vector2 in [Vector2.ZERO, side, -side]:
+			var cell: Vector2i = _cell_from_position(point + offset)
+			if grid.is_valid_cell(cell) and not grid.is_walkable(cell):
+				return false
+	return true
 
 ## Сколько клеток вокруг здания искать проходимую клетку для подхода (клетки зданий с зазором заняты).
 const BUG_TOWER_APPROACH_RADIUS: int = 4
@@ -2976,6 +3311,10 @@ func _on_tower_destroyed(tower: GrayboxTower) -> void:
 	tower_footprints.erase(tower)
 	tower_cells.erase(tower)
 	_refresh_progression_ui()
+	if tower is GrayboxEnergyStation:
+		_update_building_palette()
+		if _laser_towers_unpowered_notice("Энергостанция уничтожена: лазерные башни отключены"):
+			return
 	_update_hud("Tower destroyed — cell released")
 
 func _on_bug_died(registered_with_wave: bool) -> void:
@@ -3035,6 +3374,8 @@ func _building_icon(building_id: int, level: int) -> Texture2D:
 		file_name = "soldiers_l%d" % clampi(level + 1, 1, 3)
 	elif building_id == ENERGY_STATION_ID:
 		file_name = "energy_station_l%d" % clampi(level + 1, 1, 3)
+	elif building_id == LASER_TOWER_ID:
+		file_name = "laser_tower_l%d" % clampi(level + 1, 1, 3)
 	else:
 		file_name = str(BUILDING_ICON_FILES.get(building_id, "fire_tower"))
 	return _load_icon_texture(BUILDING_ICON_DIR + file_name + ".png")
@@ -3057,7 +3398,7 @@ func _load_icon_texture(path: String) -> Texture2D:
 
 func _update_tower_info() -> void:
 	_sync_range_display()
-	selection_strip.visible = base_selected or is_instance_valid(selected_tower)
+	selection_strip.visible = false
 	if base_selected and is_instance_valid(base):
 		selection_icon.texture = _building_icon(-1, base_upgrade_level - 1)
 		selection_hp_bar.max_value = base.max_health

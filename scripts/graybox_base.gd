@@ -8,6 +8,11 @@ signal destroyed
 const VISUAL_NAME := "BaseVisual"
 ## Ширина старого арта базы в игре (1020 px * 0.25) — по ней пересчитываем размер вытоптанного пятна под новый вид.
 const OLD_ART_WIDTH_PX := 255.0
+## Сдвиг вида базы относительно узла: по центру пятна земли по x и немного ниже.
+const VISUAL_OFFSET := Vector2(3.0, 10.0)
+## Разброс точек атаки жуков перед базой (слотов по x и шаг между ними, px).
+const ATTACK_SLOTS := 5
+const ATTACK_SLOT_STEP := 34.0
 
 @export var building_id: int = 155
 @export var max_health: float = 750.0
@@ -52,7 +57,8 @@ func _setup_base_visual() -> void:
 		return
 	var v := BaseVisual.new()
 	v.name = VISUAL_NAME
-	v.z_index = 1 # как у RetroSprite
+	v.z_index = 4 # выше пятен земли (1) и тумбы солдат (3), ниже башен (5)
+	v.position = VISUAL_OFFSET
 	add_child(v)
 	if not v.available:
 		remove_child(v)
@@ -65,6 +71,21 @@ func _setup_base_visual() -> void:
 		if old != null:
 			old.visible = false
 	repair_fx_offset = base_visual.repair_offset()
+
+## Точка перед базой (локальные координаты), куда подходят жуки, чтобы атаковать с лицевой стороны.
+var attack_front_local: Vector2 = Vector2.ZERO
+var attack_front_set: bool = false
+
+func set_attack_front(local_point: Vector2) -> void:
+	attack_front_local = local_point
+	attack_front_set = true
+
+## Глобальная точка атаки для жука: общий фронт перед базой плюс свой слот по x, чтобы жуки не стояли в одной точке.
+func attack_aim_global(bug_id: int) -> Vector2:
+	if not attack_front_set:
+		return global_position
+	var slot: int = absi(bug_id) % ATTACK_SLOTS - ATTACK_SLOTS / 2
+	return to_global(attack_front_local + Vector2(float(slot) * ATTACK_SLOT_STEP, 0.0))
 
 func take_damage(amount: float) -> void:
 	if amount <= 0.0 or health <= 0.0:

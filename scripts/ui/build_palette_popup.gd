@@ -1,0 +1,453 @@
+class_name BuildPalettePopup
+extends Control
+## Выбор постройки карточками (UI-1, шаг U3) вместо выпадающего списка.
+## Интерфейс собирается кодом из темы кита. Игровая логика остаётся в graybox_vertical_slice.gd:
+## попап только показывает данные (open) и сообщает о выборе сигналами.
+##
+## Поведение по утверждённому превью: выбранная карточка оранжевая, закрытая серая с замком и причиной,
+## при нехватке денег карточка притушена, цена красная, подпись «не хватает N», на «ПОСТРОИТЬ» плашка денег
+## и цена трясутся; тап вне панели закрывает окно; окно появляется за 0.2 с, закрывается за 0.14 с.
+
+signal building_chosen(building_id: int)
+signal confirmed(building_id: int)
+signal cancelled
+
+const UI_THEME: Theme = preload("res://assets/ui/ui_kit_theme.tres")
+const TEX_MONEY: Texture2D = preload("res://assets/ui/kit/ui_kit/ic_money.png")
+const TEX_LOCK: Texture2D = preload("res://assets/ui/kit/ui_kit/ic_lock.png")
+const TEX_HEALTH: Texture2D = preload("res://assets/ui/kit/ui_kit/ic_health.png")
+const TEX_ARMOR: Texture2D = preload("res://assets/ui/kit/ui_kit/ic_armor.png")
+const TEX_ATTACK: Texture2D = preload("res://assets/ui/kit/ui_kit/ic_attack.png")
+const TEX_RANGE: Texture2D = preload("res://assets/ui/kit/ui_kit/ic_range.png")
+
+const PANEL_WIDTH: float = 408.0
+const PAD_TOP: float = 56.0
+const PAD_SIDE: float = 28.0
+const PAD_BOTTOM: float = 40.0
+const CARD_SIZE: Vector2 = Vector2(112.0, 178.0)
+const ICON_BOX: float = 80.0
+const ANIM_IN: float = 0.2
+const ANIM_OUT: float = 0.14
+const SLIDE_PX: float = 14.0
+
+const COLOR_SAND: Color = Color(0.9608, 0.851, 0.6902, 1.0)
+const COLOR_DIM: Color = Color(0.6902, 0.5647, 0.4392, 1.0)
+const COLOR_COPPER: Color = Color(0.9098, 0.5725, 0.2275, 1.0)
+const COLOR_RED: Color = Color(1.0, 0.353, 0.235, 1.0)
+const COLOR_SHORT: Color = Color(1.0, 0.541, 0.424, 1.0)
+const STAT_KEYS: Array[String] = ["health", "armor", "attack", "range"]
+
+var selected_id: int = -1
+
+var _money: int = 0
+var _closing: bool = false
+var _entries: Array[Dictionary] = []
+var _cards: Dictionary = {}
+var _group: ButtonGroup = ButtonGroup.new()
+var _dim: ColorRect
+var _frame: Panel
+var _vbox: VBoxContainer
+var _money_plate: PanelContainer
+var _money_label: Label
+var _card_row: HBoxContainer
+var _stat_boxes: Dictionary = {}
+var _stat_labels: Dictionary = {}
+var _cost_row: HBoxContainer
+var _cost_label: Label
+var _confirm_button: Button
+var _cancel_button: Button
+var _frame_base: Vector2 = Vector2.ZERO
+var _tween: Tween
+
+
+## Карточка постройки: кнопка с выбором (toggle) и содержимым из обычных узлов.
+class BuildCard extends Button:
+	var building_id: int = -1
+	var cost: int = 0
+	var locked: bool = false
+	var price_label: Label
+	var shortage_label: Label
+	var icon_box: Control
+
+	func _init() -> void:
+		theme_type_variation = &"CardButton"
+		toggle_mode = true
+		focus_mode = Control.FOCUS_NONE
+		custom_minimum_size = Vector2(112.0, 178.0)
+
+
+func _ready() -> void:
+	theme = UI_THEME
+	_build_ui()
+	visibility_changed.connect(_on_visibility_changed)
+	resized.connect(_center_frame)
+	get_viewport().size_changed.connect(_center_frame)
+
+
+## Показать окно: entries = [{id, name, cost, icon, locked_reason, stats{health, armor, attack, range}}].
+func open(entries: Array[Dictionary], money: int) -> void:
+	_entries = entries
+	_money = money
+	_closing = false
+	_rebuild_cards()
+	_select_default()
+	_refresh_money_state()
+	visible = true
+
+
+func refresh_money(money: int) -> void:
+	_money = money
+	_refresh_money_state()
+
+
+func _build_ui() -> void:
+	_dim = ColorRect.new()
+	_dim.name = "Dim"
+	_dim.color = Color(0.0, 0.0, 0.0, 0.65)
+	_dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_dim.gui_input.connect(_on_dim_input)
+	add_child(_dim)
+
+	_frame = Panel.new()
+	_frame.name = "Frame"
+	_frame.theme_type_variation = &"PanelFrame"
+	_frame.mouse_filter = Control.MOUSE_FILTER_STOP
+	_frame.size = Vector2(PANEL_WIDTH, 500.0)
+	add_child(_frame)
+
+	var title: Label = _make_label("ВЫБОР ПОСТРОЙКИ", 17, COLOR_SAND)
+	title.name = "Title"
+	title.position = Vector2(84.0, 0.0)
+	title.size = Vector2(PANEL_WIDTH - 154.0, 36.0)
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_frame.add_child(title)
+
+	var close_button: UiCloseButton = UiCloseButton.new()
+	close_button.place_in_frame(PANEL_WIDTH)
+	close_button.pressed.connect(close_animated)
+	_frame.add_child(close_button)
+
+	_vbox = VBoxContainer.new()
+	_vbox.name = "Content"
+	_vbox.position = Vector2(PAD_SIDE, PAD_TOP)
+	_vbox.size = Vector2(PANEL_WIDTH - PAD_SIDE * 2.0, 10.0)
+	_vbox.add_theme_constant_override("separation", 8)
+	_frame.add_child(_vbox)
+	_vbox.minimum_size_changed.connect(_fit_frame)
+
+	var money_row: HBoxContainer = HBoxContainer.new()
+	money_row.alignment = BoxContainer.ALIGNMENT_END
+	_vbox.add_child(money_row)
+	_money_plate = PanelContainer.new()
+	_money_plate.theme_type_variation = &"InfoPlate"
+	_money_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	money_row.add_child(_money_plate)
+	var money_box: HBoxContainer = HBoxContainer.new()
+	money_box.add_theme_constant_override("separation", 6)
+	money_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_money_plate.add_child(money_box)
+	money_box.add_child(_make_icon(TEX_MONEY, 24.0))
+	_money_label = _make_label("0", 22, COLOR_COPPER)
+	money_box.add_child(_money_label)
+
+	_card_row = HBoxContainer.new()
+	_card_row.add_theme_constant_override("separation", 8)
+	_card_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_vbox.add_child(_card_row)
+
+	var stats_row: HBoxContainer = HBoxContainer.new()
+	stats_row.add_theme_constant_override("separation", 18)
+	stats_row.custom_minimum_size = Vector2(0.0, 30.0)
+	_vbox.add_child(stats_row)
+	var stat_icons: Dictionary = {"health": TEX_HEALTH, "armor": TEX_ARMOR, "attack": TEX_ATTACK, "range": TEX_RANGE}
+	for key: String in STAT_KEYS:
+		var box: HBoxContainer = HBoxContainer.new()
+		box.add_theme_constant_override("separation", 6)
+		box.add_child(_make_icon(stat_icons[key] as Texture2D, 24.0))
+		var value_label: Label = _make_label("0", 20, COLOR_SAND)
+		box.add_child(value_label)
+		stats_row.add_child(box)
+		_stat_boxes[key] = box
+		_stat_labels[key] = value_label
+
+	_cost_row = HBoxContainer.new()
+	_cost_row.add_theme_constant_override("separation", 8)
+	_vbox.add_child(_cost_row)
+	_cost_row.add_child(_make_icon(TEX_MONEY, 26.0))
+	_cost_label = _make_label("0", 24, COLOR_COPPER)
+	_cost_row.add_child(_cost_label)
+
+	_confirm_button = Button.new()
+	_confirm_button.theme_type_variation = &"PrimaryButton"
+	_confirm_button.text = "ПОСТРОИТЬ"
+	_confirm_button.focus_mode = Control.FOCUS_NONE
+	_confirm_button.custom_minimum_size = Vector2(0.0, 58.0)
+	_confirm_button.pressed.connect(_on_confirm_pressed)
+	_vbox.add_child(_confirm_button)
+
+	_cancel_button = Button.new()
+	_cancel_button.theme_type_variation = &"SecondaryButton"
+	_cancel_button.text = "ОТМЕНА"
+	_cancel_button.focus_mode = Control.FOCUS_NONE
+	_cancel_button.custom_minimum_size = Vector2(0.0, 52.0)
+	_cancel_button.pressed.connect(close_animated)
+	_vbox.add_child(_cancel_button)
+
+	var hint: Label = _make_label("Не подтверждённые цены и параметры отмечены как временные.", 14, COLOR_DIM)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.custom_minimum_size = Vector2(PANEL_WIDTH - PAD_SIDE * 2.0, 40.0)
+	_vbox.add_child(hint)
+
+
+func _make_label(text: String, font_size: int, color: Color) -> Label:
+	var label: Label = Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", color)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return label
+
+
+func _make_icon(texture: Texture2D, side: float) -> TextureRect:
+	var icon: TextureRect = TextureRect.new()
+	icon.texture = texture
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.custom_minimum_size = Vector2(side, side)
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return icon
+
+
+func _rebuild_cards() -> void:
+	for child: Node in _card_row.get_children():
+		_card_row.remove_child(child)
+		child.queue_free()
+	_cards.clear()
+	for entry: Dictionary in _entries:
+		var card: BuildCard = _make_card(entry)
+		_card_row.add_child(card)
+		_cards[card.building_id] = card
+
+
+func _make_card(entry: Dictionary) -> BuildCard:
+	var card: BuildCard = BuildCard.new()
+	card.building_id = int(entry.get("id", -1))
+	card.cost = int(entry.get("cost", 0))
+	var reason: String = str(entry.get("locked_reason", ""))
+	card.locked = not reason.is_empty()
+	card.disabled = card.locked
+	card.button_group = _group
+
+	var box: VBoxContainer = VBoxContainer.new()
+	box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	box.offset_left = 8.0
+	box.offset_top = 14.0
+	box.offset_right = -8.0
+	box.offset_bottom = -8.0
+	box.add_theme_constant_override("separation", 4)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(box)
+
+	var back: StyleBoxFlat = StyleBoxFlat.new()
+	back.bg_color = Color(0.125, 0.102, 0.082, 1.0)
+	back.border_color = Color(0.353, 0.227, 0.125, 1.0)
+	back.set_border_width_all(2)
+	var icon_panel: Panel = Panel.new()
+	icon_panel.add_theme_stylebox_override("panel", back)
+	icon_panel.custom_minimum_size = Vector2(ICON_BOX, ICON_BOX)
+	icon_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	icon_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(icon_panel)
+	var icon: TextureRect = TextureRect.new()
+	icon.texture = entry.get("icon") as Texture2D
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.set_anchors_preset(Control.PRESET_FULL_RECT)
+	icon.offset_left = 4.0
+	icon.offset_top = 4.0
+	icon.offset_right = -4.0
+	icon.offset_bottom = -4.0
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon_panel.add_child(icon)
+	card.icon_box = icon_panel
+
+	var name_label: Label = _make_label(str(entry.get("name", "")), 15, COLOR_SAND)
+	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	box.add_child(name_label)
+
+	if card.locked:
+		icon_panel.modulate.a = 0.35
+		var reason_label: Label = _make_label(reason, 12, COLOR_DIM)
+		reason_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		reason_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		box.add_child(reason_label)
+		var lock: TextureRect = _make_icon(TEX_LOCK, 22.0)
+		lock.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+		lock.offset_left = -30.0
+		lock.offset_top = 8.0
+		lock.offset_right = -8.0
+		lock.offset_bottom = 30.0
+		card.add_child(lock)
+	else:
+		var price_row: HBoxContainer = HBoxContainer.new()
+		price_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		price_row.add_theme_constant_override("separation", 4)
+		price_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(price_row)
+		price_row.add_child(_make_icon(TEX_MONEY, 18.0))
+		card.price_label = _make_label(str(card.cost), 16, COLOR_COPPER)
+		price_row.add_child(card.price_label)
+		card.shortage_label = _make_label(" ", 13, COLOR_SHORT)
+		card.shortage_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(card.shortage_label)
+		card.toggled.connect(_on_card_toggled.bind(card.building_id))
+	return card
+
+
+func _select_default() -> void:
+	# Первая доступная и по деньгам, иначе первая открытая; закрытые не выбираются.
+	var pick: int = -1
+	for entry: Dictionary in _entries:
+		var card: BuildCard = _cards.get(int(entry.get("id", -1))) as BuildCard
+		if card == null or card.locked:
+			continue
+		if pick < 0:
+			pick = card.building_id
+		if card.cost <= _money:
+			pick = card.building_id
+			break
+	if pick >= 0:
+		(_cards[pick] as BuildCard).set_pressed_no_signal(true)
+		_set_selected(pick)
+
+
+func _on_card_toggled(pressed: bool, building_id: int) -> void:
+	if pressed:
+		_set_selected(building_id)
+
+
+func _set_selected(building_id: int) -> void:
+	selected_id = building_id
+	var stats: Dictionary = {}
+	for entry: Dictionary in _entries:
+		if int(entry.get("id", -1)) == building_id:
+			stats = entry.get("stats", {}) as Dictionary
+	for key: String in STAT_KEYS:
+		(_stat_boxes[key] as Control).visible = stats.has(key)
+		if stats.has(key):
+			(_stat_labels[key] as Label).text = "%.0f" % float(stats[key])
+	_refresh_money_state()
+	building_chosen.emit(building_id)
+
+
+## Деньги и их нехватка: плашка денег, цены карточек, подписи «не хватает N», цена выбранной постройки.
+func _refresh_money_state() -> void:
+	if _money_label == null:
+		return
+	_money_label.text = str(_money)
+	for card_value: Variant in _cards.values():
+		var card: BuildCard = card_value as BuildCard
+		if card.locked:
+			continue
+		var shortage: int = card.cost - _money
+		var poor: bool = shortage > 0
+		card.price_label.add_theme_color_override("font_color", COLOR_RED if poor else COLOR_COPPER)
+		card.shortage_label.text = "не хватает %d" % shortage if poor else " "
+		var selected: bool = card.building_id == selected_id
+		if poor:
+			card.modulate = Color(0.9, 0.86, 0.84, 1.0) if selected else Color(0.78, 0.7, 0.66, 1.0)
+		else:
+			card.modulate = Color.WHITE
+	var selected_card: BuildCard = _cards.get(selected_id) as BuildCard
+	if selected_card != null:
+		_cost_label.text = str(selected_card.cost)
+		_cost_label.add_theme_color_override("font_color", COLOR_RED if selected_card.cost > _money else COLOR_COPPER)
+
+
+func _on_confirm_pressed() -> void:
+	var card: BuildCard = _cards.get(selected_id) as BuildCard
+	if card == null:
+		return
+	if card.cost > _money:
+		_shake(_money_plate)
+		_shake(_cost_row)
+		return
+	confirmed.emit(selected_id)
+
+
+## Тряска узла (поворот на пару градусов): работает и внутри контейнеров, которые сами ставят позицию.
+func _shake(node: Control) -> void:
+	node.pivot_offset = node.size * 0.5
+	var shake: Tween = create_tween()
+	for angle: float in [-2.5, 2.5, -2.0, 2.0, -1.0, 0.0]:
+		shake.tween_property(node, "rotation_degrees", angle, 0.06)
+
+
+func _on_dim_input(event: InputEvent) -> void:
+	var tapped: bool = false
+	if event is InputEventMouseButton:
+		var mouse_event: InputEventMouseButton = event as InputEventMouseButton
+		tapped = mouse_event.pressed and mouse_event.button_index == MOUSE_BUTTON_LEFT
+	elif event is InputEventScreenTouch:
+		tapped = (event as InputEventScreenTouch).pressed
+	if tapped:
+		close_animated()
+
+
+## Закрыть с анимацией 0.14 с и сообщить об отмене.
+func close_animated() -> void:
+	if _closing or not visible:
+		return
+	_closing = true
+	_kill_tween()
+	_tween = create_tween().set_parallel(true)
+	_tween.tween_property(_frame, "modulate:a", 0.0, ANIM_OUT)
+	_tween.tween_property(_frame, "position:y", _frame_base.y + SLIDE_PX * 0.6, ANIM_OUT)
+	_tween.tween_property(_dim, "modulate:a", 0.0, ANIM_OUT)
+	_tween.chain().tween_callback(_finish_close)
+
+
+func _finish_close() -> void:
+	_closing = false
+	cancelled.emit()
+
+
+func _kill_tween() -> void:
+	if _tween != null and _tween.is_valid():
+		_tween.kill()
+	_tween = null
+
+
+func _on_visibility_changed() -> void:
+	if not visible or _frame == null:
+		return
+	_closing = false
+	_fit_frame()
+	_kill_tween()
+	_frame.modulate.a = 0.0
+	_frame.position = _frame_base + Vector2(0.0, SLIDE_PX)
+	_dim.modulate.a = 0.0
+	_tween = create_tween().set_parallel(true)
+	_tween.tween_property(_frame, "modulate:a", 1.0, ANIM_IN)
+	_tween.tween_property(_frame, "position:y", _frame_base.y, ANIM_IN).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_tween.tween_property(_dim, "modulate:a", 1.0, ANIM_IN)
+
+
+func _fit_frame() -> void:
+	if _frame == null or _vbox == null:
+		return
+	_frame.size = Vector2(PANEL_WIDTH, PAD_TOP + _vbox.get_combined_minimum_size().y + PAD_BOTTOM)
+	_center_frame()
+
+
+func _center_frame() -> void:
+	if _frame == null:
+		return
+	var screen: Vector2 = get_viewport_rect().size
+	var origin: Vector2 = get_global_transform_with_canvas().origin
+	_dim.position = -origin
+	_dim.size = screen
+	_frame_base = (((screen - _frame.size) * 0.5) - origin).round()
+	if _tween == null or not _tween.is_running():
+		_frame.position = _frame_base

@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" path="res://scripts/help_menu.gd" id="1_help"]
 [ext_resource type="Texture2D" path="res://assets/ui/start_menu/sky.webp" id="2_sky"]
+[ext_resource type="Theme" path="res://assets/ui/ui_kit_theme.tres" id="3_theme"]
 
 [sub_resource type="Gradient" id="G_vignette"]
 offsets = PackedFloat32Array(0.6, 1)
@@ -15,120 +16,6 @@ fill = 1
 fill_from = Vector2(0.5, 0.46)
 fill_to = Vector2(1, 0.46)
 
-[sub_resource type="StyleBoxFlat" id="PageStyle"]
-content_margin_left = 16.0
-content_margin_top = 12.0
-content_margin_right = 12.0
-content_margin_bottom = 12.0
-bg_color = Color(0.04, 0.02, 0.016, 0.86)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.62, 0.34, 0.15, 0.9)
-corner_radius_top_left = 3
-corner_radius_top_right = 3
-corner_radius_bottom_right = 3
-corner_radius_bottom_left = 3
-
-[sub_resource type="StyleBoxFlat" id="BtnNormal"]
-content_margin_left = 12.0
-content_margin_top = 8.0
-content_margin_right = 12.0
-content_margin_bottom = 8.0
-bg_color = Color(0.05, 0.03, 0.025, 0.78)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.62, 0.34, 0.15, 0.9)
-corner_radius_top_left = 3
-corner_radius_top_right = 3
-corner_radius_bottom_right = 3
-corner_radius_bottom_left = 3
-
-[sub_resource type="StyleBoxFlat" id="BtnHover"]
-content_margin_left = 12.0
-content_margin_top = 8.0
-content_margin_right = 12.0
-content_margin_bottom = 8.0
-bg_color = Color(0.16, 0.08, 0.04, 0.9)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(1, 0.6, 0.25, 1)
-corner_radius_top_left = 3
-corner_radius_top_right = 3
-corner_radius_bottom_right = 3
-corner_radius_bottom_left = 3
-
-[sub_resource type="StyleBoxFlat" id="BtnPressed"]
-content_margin_left = 12.0
-content_margin_top = 8.0
-content_margin_right = 12.0
-content_margin_bottom = 8.0
-bg_color = Color(0.28, 0.12, 0.04, 0.96)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(1, 0.7, 0.3, 1)
-corner_radius_top_left = 3
-corner_radius_top_right = 3
-corner_radius_bottom_right = 3
-corner_radius_bottom_left = 3
-
-[sub_resource type="StyleBoxFlat" id="PrimaryNormal"]
-content_margin_left = 12.0
-content_margin_top = 8.0
-content_margin_right = 12.0
-content_margin_bottom = 8.0
-bg_color = Color(0.72, 0.3, 0.08, 0.96)
-border_width_left = 2
-border_width_top = 2
-border_width_right = 2
-border_width_bottom = 2
-border_color = Color(1, 0.65, 0.25, 1)
-corner_radius_top_left = 3
-corner_radius_top_right = 3
-corner_radius_bottom_right = 3
-corner_radius_bottom_left = 3
-
-[sub_resource type="StyleBoxFlat" id="PrimaryHover"]
-content_margin_left = 12.0
-content_margin_top = 8.0
-content_margin_right = 12.0
-content_margin_bottom = 8.0
-bg_color = Color(0.88, 0.4, 0.1, 1)
-border_width_left = 2
-border_width_top = 2
-border_width_right = 2
-border_width_bottom = 2
-border_color = Color(1, 0.8, 0.45, 1)
-corner_radius_top_left = 3
-corner_radius_top_right = 3
-corner_radius_bottom_right = 3
-corner_radius_bottom_left = 3
-
-[sub_resource type="StyleBoxFlat" id="PrimaryPressed"]
-content_margin_left = 12.0
-content_margin_top = 8.0
-content_margin_right = 12.0
-content_margin_bottom = 8.0
-bg_color = Color(0.55, 0.22, 0.06, 1)
-border_width_left = 2
-border_width_top = 2
-border_width_right = 2
-border_width_bottom = 2
-border_color = Color(1, 0.7, 0.3, 1)
-corner_radius_top_left = 3
-corner_radius_top_right = 3
-corner_radius_bottom_right = 3
-corner_radius_bottom_left = 3
-
-[sub_resource type="StyleBoxEmpty" id="BtnFocus"]
-
 [node name="HelpPages" type="Control"]
 layout_mode = 3
 anchors_preset = 15
@@ -136,6 +23,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
+theme = ExtResource("3_theme")
 script = ExtResource("1_help")
 
 [node name="Back" type="ColorRect" parent="."]
@@ -169,7 +57,7 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-color = Color(0.03, 0.008, 0.004, 0.55)
+color = Color(0.03, 0.008, 0.004, 0.62)
 
 [node name="Vignette" type="TextureRect" parent="."]
 layout_mode = 1
@@ -182,94 +70,83 @@ mouse_filter = 2
 texture = SubResource("T_vignette")
 expand_mode = 1
 
-[node name="Margin" type="MarginContainer" parent="."]
+[node name="Frame" type="Panel" parent="."]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
+offset_left = 12.0
+offset_top = 24.0
+offset_right = -12.0
+offset_bottom = -24.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_constants/margin_left = 20
-theme_override_constants/margin_top = 28
-theme_override_constants/margin_right = 20
-theme_override_constants/margin_bottom = 24
+theme_type_variation = &"PanelFrame"
 
-[node name="Layout" type="VBoxContainer" parent="Margin"]
-layout_mode = 2
-theme_override_constants/separation = 12
-
-[node name="Heading" type="Label" parent="Margin/Layout"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.55, 0.22, 1)
-theme_override_colors/font_outline_color = Color(0.08, 0.02, 0, 0.9)
-theme_override_constants/outline_size = 5
-theme_override_font_sizes/font_size = 22
+[node name="Title" type="Label" parent="Frame"]
+layout_mode = 1
+anchors_preset = 10
+anchor_right = 1.0
+offset_left = 84.0
+offset_right = -84.0
+offset_bottom = 36.0
+grow_horizontal = 2
+theme_override_colors/font_color = Color(0.9608, 0.851, 0.6902, 1)
+theme_override_font_sizes/font_size = 17
 text = "СПРАВКА"
 horizontal_alignment = 1
+vertical_alignment = 1
 
-[node name="Panel" type="PanelContainer" parent="Margin/Layout"]
-layout_mode = 2
-size_flags_vertical = 3
-theme_override_styles/panel = SubResource("PageStyle")
-
-[node name="Content" type="VBoxContainer" parent="Margin/Layout/Panel"]
-layout_mode = 2
+[node name="Content" type="VBoxContainer" parent="Frame"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 30.0
+offset_top = 58.0
+offset_right = -30.0
+offset_bottom = -42.0
+grow_horizontal = 2
+grow_vertical = 2
 theme_override_constants/separation = 8
 
-[node name="ChapterTitle" type="Label" parent="Margin/Layout/Panel/Content"]
+[node name="PageCounter" type="Label" parent="Frame/Content"]
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 0.88, 0.68, 1)
-theme_override_colors/font_outline_color = Color(0.08, 0.02, 0, 0.9)
-theme_override_constants/outline_size = 4
-theme_override_font_sizes/font_size = 20
+theme_override_colors/font_color = Color(0.6902, 0.5647, 0.4392, 1)
+theme_override_font_sizes/font_size = 14
+text = "1 / 7"
+horizontal_alignment = 1
+
+[node name="ChapterTitle" type="Label" parent="Frame/Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.9098, 0.5725, 0.2275, 1)
+theme_override_font_sizes/font_size = 24
+horizontal_alignment = 1
 autowrap_mode = 3
 
-[node name="PageText" type="RichTextLabel" parent="Margin/Layout/Panel/Content"]
+[node name="PageText" type="RichTextLabel" parent="Frame/Content"]
 layout_mode = 2
 size_flags_vertical = 3
 theme_override_colors/default_color = Color(0.93, 0.87, 0.78, 1)
-theme_override_constants/line_separation = 3
-theme_override_font_sizes/normal_font_size = 15
+theme_override_constants/line_separation = 4
+theme_override_font_sizes/normal_font_size = 16
 scroll_active = true
 fit_content = false
 
-[node name="NavRow" type="HBoxContainer" parent="Margin/Layout"]
+[node name="NavRow" type="HBoxContainer" parent="Frame/Content"]
 layout_mode = 2
-theme_override_constants/separation = 10
+theme_override_constants/separation = 12
 
-[node name="PreviousButton" type="Button" parent="Margin/Layout/NavRow"]
-custom_minimum_size = Vector2(0, 48)
+[node name="PreviousButton" type="Button" parent="Frame/Content/NavRow"]
+custom_minimum_size = Vector2(0, 54)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_colors/font_color = Color(1, 0.9, 0.75, 1)
-theme_override_font_sizes/font_size = 16
-theme_override_styles/normal = SubResource("BtnNormal")
-theme_override_styles/hover = SubResource("BtnHover")
-theme_override_styles/pressed = SubResource("BtnPressed")
-theme_override_styles/focus = SubResource("BtnFocus")
-text = "◀ Назад"
+theme_type_variation = &"SecondaryButton"
+text = "НАЗАД"
 
-[node name="NextButton" type="Button" parent="Margin/Layout/NavRow"]
-custom_minimum_size = Vector2(0, 48)
+[node name="NextButton" type="Button" parent="Frame/Content/NavRow"]
+custom_minimum_size = Vector2(0, 54)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_colors/font_color = Color(1, 0.95, 0.85, 1)
-theme_override_colors/font_hover_color = Color(1, 1, 0.95, 1)
-theme_override_colors/font_pressed_color = Color(1, 0.9, 0.7, 1)
-theme_override_font_sizes/font_size = 16
-theme_override_styles/normal = SubResource("PrimaryNormal")
-theme_override_styles/hover = SubResource("PrimaryHover")
-theme_override_styles/pressed = SubResource("PrimaryPressed")
-theme_override_styles/focus = SubResource("BtnFocus")
-text = "Далее ▶"
-
-[node name="BackButton" type="Button" parent="Margin/Layout"]
-custom_minimum_size = Vector2(0, 44)
-layout_mode = 2
-theme_override_colors/font_color = Color(1, 0.9, 0.75, 1)
-theme_override_font_sizes/font_size = 15
-theme_override_styles/normal = SubResource("BtnNormal")
-theme_override_styles/hover = SubResource("BtnHover")
-theme_override_styles/pressed = SubResource("BtnPressed")
-theme_override_styles/focus = SubResource("BtnFocus")
-text = "Назад в меню"
+theme_type_variation = &"PrimaryButton"
+text = "ДАЛЕЕ"

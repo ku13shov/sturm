@@ -41,7 +41,7 @@ const BUILDINGS: Dictionary = {
 	157: {
 		"name": "laser_tower", "display_name": "Лазерная башня", "help_name": "Лазерная башня",
 		"max_health": 15000, "cost": 250, "prototype_cost": 600,
-		"footprint": Vector2i(2, 2), "base_clearance_radius": 110.0, "requires_building": 151,
+		"footprint": Vector2i(1, 1), "base_clearance_radius": 110.0, "requires_building": 151,
 		"combat_status": "SPECIAL_ZERO_HP_EFFECT", "status": ORIGINAL_CONFIRMED,
 		"scene_path": "res://scenes/graybox/graybox_laser_tower.tscn"
 	},

@@ -5,8 +5,14 @@ extends GrayboxTower
 ## Доля HP -> кадры 100 / 60 / 25 %, выстрел -> луч из линзы, смерть -> осколки в родителе башни.
 
 const VISUAL_NAME := "LaserVisual"
-## Ширина тумбы в игре. Как у энергостанции: здание 2x2, зазор 4x4 клетки = 128 px (в студии стояло 240, это был масштаб просмотра).
-const BUILDING_WIDTH_PX := 120.0
+## Ширина тумбы в игре. Башня занимает 1x1 клетку, как солдаты (платформа солдат 77–96 px при ромбе клетки 96x48).
+const BUILDING_WIDTH_PX := 88.0
+## Смещение вида башни вниз от центра клетки, px (основание тумбы ближе к нижней части клетки).
+const VISUAL_DROP_PX := 30.0
+## Положение центра пятна земли: нижний край пятна совпадает с нижним краем клетки.
+const DECAL_DROP_PX := 25.0
+## Смещение площадки стройки и модернизации вниз от центра клетки, px.
+const SITE_DROP_PX := 15.0
 ## Высота ключа ремонта относительно высоты здания над основанием.
 const REPAIR_FX_HEIGHT_K := 0.8
 ## За сколько секунд до выстрела башня начинает заряжаться (если есть цель).
@@ -63,6 +69,7 @@ func _setup_laser_visual() -> void:
 	var v := LaserTowerVisual.new()
 	v.name = VISUAL_NAME
 	v.z_index = 1
+	v.position = Vector2(0.0, VISUAL_DROP_PX)
 	v.game_width_px = BUILDING_WIDTH_PX
 	v.set_level(level)
 	add_child(v)
@@ -78,7 +85,7 @@ func _setup_laser_visual() -> void:
 		if old != null:
 			old.visible = false
 	shot_line.visible = false
-	repair_fx_offset = Vector2(0.0, -laser_visual.top_offset_px() * REPAIR_FX_HEIGHT_K)
+	repair_fx_offset = Vector2(0.0, VISUAL_DROP_PX - laser_visual.top_offset_px() * REPAIR_FX_HEIGHT_K)
 
 
 ## Тёмное пятно земли под тумбой, как у энергостанции. Стройка сама вызывает ground_decal.appear().
@@ -90,7 +97,7 @@ func _add_laser_decal() -> void:
 		building_width = laser_visual.game_width_px
 	ground_decal = GroundDecal.new()
 	ground_decal.width_px = building_width * GROUND_DECAL_WIDTH_OF_CELL
-	ground_decal.position = Vector2(0.0, 4.0)
+	ground_decal.position = Vector2(0.0, DECAL_DROP_PX)
 	ground_decal.z_index = -4
 	add_child(ground_decal)
 	move_child(ground_decal, 0)
@@ -152,5 +159,5 @@ func upgrade(animate_visual: bool = true) -> bool:
 	if ok and _visual_active():
 		laser_visual.set_level(upgrade_level + 1)
 		upgrade_accent.visible = false
-		repair_fx_offset = Vector2(0.0, -laser_visual.top_offset_px() * REPAIR_FX_HEIGHT_K)
+		repair_fx_offset = Vector2(0.0, VISUAL_DROP_PX - laser_visual.top_offset_px() * REPAIR_FX_HEIGHT_K)
 	return ok

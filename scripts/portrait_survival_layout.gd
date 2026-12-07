@@ -52,8 +52,7 @@ func _apply_layout() -> void:
 func _layout_playfield_children(width: float, height: float) -> void:
 	var screen_size: Vector2 = get_viewport().get_visible_rect().size
 	var mini_map: Control = playfield.get_node("MiniMap") as Control
-	mini_map.position = Vector2(6.0, 6.0)
-	mini_map.size = Vector2(64.0, 54.0)
+	# Положение и размер миникарты задаёт HudSkin (UI-1, U2), здесь только скрываем подпись.
 	var mini_caption: Control = mini_map.get_node("MiniMapCaption") as Control
 	mini_caption.visible = false
 	var attack_marker_node: Control = mini_map.get_node("AttackMarker") as Control
@@ -130,8 +129,11 @@ func _layout_playfield_children(width: float, height: float) -> void:
 		if hud_plate != null:
 			hud_plate.z_index = 1800
 	if strip != null:
-		var strip_width: float = width - 82.0
-		strip.position = Vector2(76.0, 50.0)
+		# Под миникартой (84 px + отступ 10) справа и ниже плашки денег (высота 50 + отступ 10).
+		var safe: Vector4 = UiSafeArea.insets(get_viewport())
+		var strip_left: float = safe.x + 104.0
+		var strip_width: float = width - strip_left - safe.z - 10.0
+		strip.position = Vector2(strip_left, safe.y + 68.0)
 		strip.size = Vector2(strip_width, 64.0)
 		var strip_icon: Control = strip.get_node("SelectionIcon") as Control
 		strip_icon.position = Vector2(6.0, 4.0)
@@ -145,12 +147,7 @@ func _layout_playfield_children(width: float, height: float) -> void:
 		var strip_stats: Control = strip.get_node("SelectionStats") as Control
 		strip_stats.position = Vector2(66.0, 32.0)
 		strip_stats.size = Vector2(strip_width - 72.0, 22.0)
-	if credits_badge != null:
-		credits_badge.position = Vector2(width - 100.0, 6.0)
-		credits_badge.size = Vector2(94.0, 38.0)
-		var credits_text: Control = credits_badge.get_node("CreditsText") as Control
-		credits_text.position = Vector2(4.0, 4.0)
-		credits_text.size = Vector2(86.0, 30.0)
+	# Плашку денег (CreditsBadge) и её содержимое раскладывает HudSkin (UI-1, U2).
 	var fog_top: ColorRect = playfield.get_node("FogTop") as ColorRect
 	fog_top.position = Vector2.ZERO
 	fog_top.size = Vector2(width, 20.0)
@@ -168,8 +165,9 @@ func _layout_playfield_children(width: float, height: float) -> void:
 	commander_intro.size = screen_size
 	commander_intro.z_index = 2000
 	var intro_dialog: Control = commander_intro.get_node("Dialog") as Control
-	intro_dialog.position = Vector2(maxf(0.0, (width - 400.0) * 0.5), height * 0.45)
-	intro_dialog.size = Vector2(minf(width, 400.0), 256.0)
+	var intro_size: Vector2 = Vector2(minf(width - 24.0, 408.0), 348.0)
+	intro_dialog.size = intro_size
+	intro_dialog.position = Vector2((width - intro_size.x) * 0.5, maxf(12.0, (height - intro_size.y) * 0.5))
 
 func _layout_primary_hud(width: float) -> void:
 	var title: Control = hud.get_node("Title") as Control
@@ -204,16 +202,12 @@ func _layout_primary_hud(width: float) -> void:
 	wave.size = Vector2(width - 24.0, 24.0)
 	var next_wave: Control = hud.get_node("NextWaveButton") as Control
 	next_wave.visible = false
-	var pause: Control = get_parent().get_node("PauseTouchButton") as Control
+	var pause: Button = get_parent().get_node("PauseTouchButton") as Button
 	pause.visible = true
-	pause.position = Vector2(8.0, get_viewport().get_visible_rect().size.y - 48.0)
 	pause.text = "ПАУЗА"
-	pause.size = Vector2(104.0, 38.0)
 	pause.z_index = 2500
-	var actions: Control = get_parent().get_node("ActionsTouchButton") as Control
+	var actions: Button = get_parent().get_node("ActionsTouchButton") as Button
 	actions.visible = true
-	actions.position = Vector2(width - 112.0, get_viewport().get_visible_rect().size.y - 48.0)
-	actions.size = Vector2(104.0, 38.0)
 	actions.z_index = 2500
 	var notice: Control = get_parent().get_node("ProgressionNotice") as Control
 	notice.set_anchors_preset(Control.PRESET_TOP_LEFT)
