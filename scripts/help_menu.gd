@@ -97,6 +97,7 @@ func _ready() -> void:
 	close_button.offset_top = 0.0
 	close_button.offset_bottom = UiCloseButton.HIT_SIZE
 	close_button.pressed.connect(_return_to_menu)
+	UiScrollStyle.apply(text_label.get_v_scroll_bar())
 	previous_button.pressed.connect(_previous_page)
 	next_button.pressed.connect(_next_page)
 	_refresh_page(false)

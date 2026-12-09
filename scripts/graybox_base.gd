@@ -26,7 +26,7 @@ var health: float = 0.0
 var building_state: String = GrayboxBuildingState.BUILT
 var shield_points: float = 0.0
 var invulnerability_until: float = 0.0
-## Новый вид (основание + модуль). Если арта нет, остаётся старый RetroSprite из сцены.
+## Вид базы (основание + модуль). Если арта нет, в сцене остаётся только тень ContactShadow.
 var base_visual: BaseVisual
 
 ## Ширина и сдвиг вытоптанного пятна под базой, px.
@@ -66,10 +66,9 @@ func _setup_base_visual() -> void:
 		return
 	base_visual = v
 	health_changed.connect(v.set_health)
-	for node_name: String in ["RetroSprite", "LightsOverlay", "ContactShadow"]:
-		var old := get_node_or_null(node_name) as CanvasItem
-		if old != null:
-			old.visible = false
+	var old_shadow := get_node_or_null("ContactShadow") as CanvasItem
+	if old_shadow != null:
+		old_shadow.visible = false
 	repair_fx_offset = base_visual.repair_offset()
 
 ## Точка перед базой (локальные координаты), куда подходят жуки, чтобы атаковать с лицевой стороны.

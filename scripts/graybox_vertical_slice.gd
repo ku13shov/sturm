@@ -67,30 +67,17 @@ const RANK_THRESHOLDS: Array[int] = [0, 10, 18, 43]
 @onready var pause_button: Button = $PauseTouchButton
 @onready var actions_button: Button = $ActionsTouchButton
 @onready var progression_notice: Control = $ProgressionNotice
-@onready var notice_message: Label = $ProgressionNotice/Card/Scroll/Message
-@onready var notice_confirm_button: Button = $ProgressionNotice/Card/ConfirmButton
+@onready var notice_message: Label = $ProgressionNotice/Center/Card/Margin/Box/Scroll/TextMargin/Message
+@onready var notice_scroll: ScrollContainer = $ProgressionNotice/Center/Card/Margin/Box/Scroll
+@onready var notice_confirm_button: Button = $ProgressionNotice/Center/Card/Margin/Box/ConfirmButton
 @onready var status_label: Label = get_node_or_null("HUD/Status")
 @onready var save_button: Button = get_node_or_null("HUD/SaveButton")
 @onready var load_button: Button = get_node_or_null("HUD/LoadButton")
 @onready var wave_manager: GrayboxWaveManager = $WaveManager
 @onready var base_bar: ProgressBar = get_node_or_null("HUD/BaseHealth")
-@onready var selection_title: Label = $Playfield/RetroTopStrip/SelectionTitle
-@onready var selection_icon: TextureRect = $Playfield/RetroTopStrip/SelectionIcon
-@onready var selection_hp_bar: ProgressBar = $Playfield/RetroTopStrip/SelectionHpBar
-@onready var selection_strip: Control = $Playfield/RetroTopStrip
-@onready var selection_stats: Label = $Playfield/RetroTopStrip/SelectionStats
-@onready var context_title: Label = $Playfield/ContextPanel/ContextTitle
-@onready var context_hint: Label = $Playfield/ContextPanel/ContextHint
 @onready var attack_marker: Label = $Playfield/MiniMap/AttackMarker
 @onready var minimap_viewport: ColorRect = $Playfield/MiniMap/ViewportRect
 @onready var minimap_base_marker: ColorRect = $Playfield/MiniMap/BaseMarker
-@onready var action_picker: OptionButton = $Playfield/ContextPanel/ActionPicker
-@onready var use_action_button: Button = $Playfield/ContextPanel/UseActionButton
-@onready var research_picker: OptionButton = $Playfield/ContextPanel/ResearchPicker
-@onready var research_button: Button = $Playfield/ContextPanel/ResearchButton
-@onready var upgrade_building_button: Button = $Playfield/ContextPanel/UpgradeBuildingButton
-@onready var repair_building_button: Button = $Playfield/ContextPanel/RepairBuildingButton
-@onready var sell_building_button: Button = $Playfield/ContextPanel/SellBuildingButton
 @onready var entities: Node2D = $Playfield/Entities
 @onready var hover_debug_radii: GrayboxHoverDebug = $Playfield/Entities/HoverDebugRadii
 @onready var playfield: Control = $Playfield
@@ -215,6 +202,23 @@ const FOG_BASE_RADIUS_PIXELS: float = 340.0
 const FOG_BUILDING_RADIUS_PIXELS: float = 300.0
 var selected_action: String = "1"
 var selected_research: String = "1"
+## Дополнительные действия в порядке карточек (id → название); раньше брались из скрытого ActionPicker.
+const ACTION_NAMES: Dictionary = {
+	1: "Разведывательный полёт",
+	2: "Быстрый ремонт",
+	3: "Бомба",
+	4: "Быстрая смерть",
+	5: "Парализующие лучи",
+	6: "Ядовитый газ",
+	7: "Суперщит",
+	8: "Неразрушимость",
+	9: "Бонус радиуса",
+	10: "Экстремальная сила",
+	11: "Оглушительные лучи",
+	12: "Интеллигентная бомба",
+}
+## Исследования (id → название). Сейчас без интерфейса: _on_research_pressed ждёт кнопку Исследовательской станции, selected_research задаст её выбор.
+const RESEARCH_NAMES: Dictionary = {1: "Радиус поражения", 2: "Вооружение", 3: "Интенсивность атаки", 4: "Щитовое прикрытие"}
 var action_active_until: float = 0.0
 var experience: int = 0
 var rank: int = 0
@@ -1128,13 +1132,6 @@ func _ready() -> void:
 		building_picker.add_item(BUILDING_REGISTRY.display_name(building_id), building_id)
 	building_picker.item_selected.connect(_on_building_picker_selected)
 	_update_building_picker_unlocks()
-	_action_picker_setup()
-	_research_picker_setup()
-	use_action_button.pressed.connect(_on_use_action_pressed)
-	research_button.pressed.connect(_on_research_pressed)
-	upgrade_building_button.pressed.connect(_on_upgrade_button_pressed)
-	repair_building_button.pressed.connect(_on_repair_button_pressed)
-	sell_building_button.pressed.connect(_on_sell_button_pressed)
 	_refresh_progression_ui()
 	building_151_button.visible = false
 	building_153_button.visible = false
@@ -1529,14 +1526,10 @@ func _swallow_rest_of_touch() -> void:
 	pointer_is_down = false
 
 func _context_panel_contains_point(pointer_position: Vector2) -> bool:
-	if is_instance_valid(building_card) and building_card.contains_point(pointer_position):
-		return true
-	var context_panel: Control = get_node_or_null("Playfield/ContextPanel") as Control
-	return is_instance_valid(context_panel) and context_panel.visible and context_panel.get_global_rect().has_point(pointer_position)
+	return is_instance_valid(building_card) and building_card.contains_point(pointer_position)
 
 func _close_building_action_panel() -> void:
 	building_action_panel_active = false
-	$Playfield/ContextPanel.visible = false
 	if is_instance_valid(building_card):
 		building_card.close()
 	base_selected = false
@@ -1551,9 +1544,6 @@ func _screen_point_hits_ui(pointer_position: Vector2) -> bool:
 		var overlay: Control = get_node_or_null(overlay_name) as Control
 		if is_instance_valid(overlay):
 			ui_roots.append(overlay)
-	var context_panel: Control = get_node_or_null("Playfield/ContextPanel") as Control
-	if is_instance_valid(context_panel):
-		ui_roots.append(context_panel)
 	for ui_root: Control in ui_roots:
 		if is_instance_valid(ui_root) and _control_tree_contains_point(ui_root, pointer_position):
 			return true
@@ -1994,20 +1984,6 @@ func _requirement_hint(building_id: int) -> String:
 	return "Сначала постройте: %s" % BUILDING_REGISTRY.display_name(required_id)
 
 func _refresh_progression_ui() -> void:
-	for index: int in range(action_picker.item_count):
-		var action_id: int = action_picker.get_item_id(index)
-		var unlocked: bool = unlocked_action_ids.has(action_id)
-		action_picker.set_item_disabled(index, not unlocked)
-		var charge_count: int = int(action_charges.get(action_id, 0))
-		action_picker.set_item_text(index, "%s [%d]" % [action_picker.get_item_text(index).split(" [")[0], charge_count])
-	var selected_id: int = int(selected_action)
-	use_action_button.disabled = not unlocked_action_ids.has(selected_id) or int(action_charges.get(selected_id, 0)) <= 0
-	var research_available: bool = _has_energy_station()
-	research_button.disabled = researched.has(selected_research) or not research_available
-	research_button.text = ("Изучено" if researched.has(selected_research) else ("Нужна энергостанция" if not research_available else "Исследовать"))
-	var research_state: String = "исследовано" if researched.has(selected_research) else ("построй энергостанцию для исследований" if not research_available else "исследование доступно")
-	if not $Playfield/ContextPanel.visible:
-		context_hint.text = "Ранг %d • Опыт %s • Действие: %d • %s" % [rank, _experience_text(), int(action_charges.get(selected_id, 0)), research_state]
 	if is_instance_valid(actions_popup) and actions_popup.is_open:
 		actions_popup.refresh(_action_entries(), _actions_status())
 
@@ -2030,37 +2006,9 @@ func _grant_experience(amount: int) -> void:
 func _rank_name() -> String:
 	return "Старшина" if rank >= 2 else "Сержант"
 
-func _action_picker_setup() -> void:
-	action_picker.clear()
-	action_picker.add_item("Разведывательный полёт", 1)
-	action_picker.add_item("Быстрый ремонт", 2)
-	action_picker.add_item("Бомба", 3)
-	action_picker.add_item("Быстрая смерть", 4)
-	action_picker.add_item("Парализующие лучи", 5)
-	action_picker.add_item("Ядовитый газ", 6)
-	action_picker.add_item("Суперщит", 7)
-	action_picker.add_item("Неразрушимость", 8)
-	action_picker.add_item("Бонус радиуса", 9)
-	action_picker.add_item("Экстремальная сила", 10)
-	action_picker.add_item("Оглушительные лучи", 11)
-	action_picker.add_item("Интеллигентная бомба", 12)
-	action_picker.select(0)
-	action_picker.item_selected.connect(_on_action_picker_selected)
 
-func _research_picker_setup() -> void:
-	research_picker.clear()
-	research_picker.add_item("Радиус поражения", 1)
-	research_picker.add_item("Вооружение", 2)
-	research_picker.add_item("Интенсивность атаки", 3)
-	research_picker.add_item("Щитовое прикрытие", 4)
-	research_picker.select(0)
-	research_picker.item_selected.connect(_on_research_picker_selected)
 
-func _on_action_picker_selected(index: int) -> void:
-	selected_action = str(action_picker.get_item_id(index))
 
-func _on_research_picker_selected(index: int) -> void:
-	selected_research = str(research_picker.get_item_id(index))
 
 func _first_enemy() -> GrayboxBug:
 	for enemy_node: Node in get_tree().get_nodes_in_group("graybox_enemies"):
@@ -2166,7 +2114,6 @@ func _on_actions_button_pressed() -> void:
 	if intro_pending or game_paused or game_over:
 		return
 	building_action_panel_active = false
-	$Playfield/ContextPanel.visible = false
 	if actions_popup.is_open:
 		actions_popup.close()
 	else:
@@ -2176,14 +2123,14 @@ func _on_actions_button_pressed() -> void:
 ## Карточки действий: закрытые получают locked_reason (сколько убитых жуков нужно до звания).
 func _action_entries() -> Array[Dictionary]:
 	var entries: Array[Dictionary] = []
-	for index: int in range(action_picker.item_count):
-		var action_id: int = action_picker.get_item_id(index)
+	for action_key: Variant in ACTION_NAMES.keys():
+		var action_id: int = int(action_key)
 		var reason: String = ""
 		if not unlocked_action_ids.has(action_id):
 			reason = "убить жуков: %d" % RANK_THRESHOLDS[action_id] if action_id < RANK_THRESHOLDS.size() else "пока недоступно"
 		entries.append({
 			"id": action_id,
-			"name": action_picker.get_item_text(index).split(" [")[0],
+			"name": str(ACTION_NAMES[action_key]),
 			"locked_reason": reason,
 			"charges": int(action_charges.get(action_id, 0)),
 		})
@@ -2211,6 +2158,7 @@ func _show_next_notice() -> void:
 	progression_notice.visible = true
 	_fit_overlay_to_screen(progression_notice)
 	notice_message.text = notice_queue.pop_front()
+	notice_scroll.scroll_vertical = 0
 	get_tree().paused = true
 
 func _on_notice_confirmed() -> void:
@@ -2451,21 +2399,8 @@ func _update_action_buttons() -> void:
 		actions_popup.close()
 	if building_action_panel_active:
 		_refresh_building_card(has_tower, has_base, selected_sell_refund, selected_repair_cost, tower_repairing or base_repairing, tower_constructing)
-		$Playfield/ContextPanel.visible = false
-		context_title.text = "Центральная база" if has_base else "Управление зданием"
-		context_hint.text = "Выберите действие для объекта"
-		action_picker.visible = false
-		use_action_button.visible = false
-		research_picker.visible = false
-		research_button.visible = false
-		upgrade_building_button.visible = false
-		repair_building_button.visible = false
-		sell_building_button.visible = false
 	else:
 		building_card.close()
-		upgrade_building_button.visible = false
-		repair_building_button.visible = false
-		sell_building_button.visible = false
 	build_button.disabled = not SUPPORTED_BUILDING_IDS.has(selected_building_id) or credits < _build_cost(selected_building_id)
 
 ## Данные карточки здания (U4): имя, иконка, уровень, ОЖ, статы со сравнением следующего уровня, прогресс и кнопки.
@@ -2755,7 +2690,6 @@ func _select_or_build(screen_position: Vector2) -> void:
 		base_selected = true
 		selected_tower = null
 		building_action_panel_active = true
-		$Playfield/ContextPanel.visible = false
 		_update_tower_info()
 		_update_hud("Выбрана центральная база")
 		return
@@ -2764,14 +2698,12 @@ func _select_or_build(screen_position: Vector2) -> void:
 		base_selected = false
 		selected_tower = tower
 		building_action_panel_active = true
-		$Playfield/ContextPanel.visible = false
 		_update_tower_info()
 		_update_hud("Выбрано здание")
 		return
 	if screen_position.x < 20.0 or screen_position.x > playfield.size.x - 20.0 or screen_position.y < 20.0 or screen_position.y > playfield.size.y - 20.0:
 		return
 	building_action_panel_active = false
-	$Playfield/ContextPanel.visible = false
 	var candidate_cell: Vector2i = _cell_from_position(local_position)
 	if not grid.is_valid_cell(candidate_cell):
 		return
@@ -3107,7 +3039,6 @@ func _begin_end_sequence(victory: bool) -> void:
 		_on_cancel_build_button_pressed()
 	_close_build_palette()
 	_close_building_action_panel()
-	$Playfield/ContextPanel.visible = false
 	for control: Control in [next_wave_button, pause_button, actions_button, cancel_build_button, debug_button, debug_menu]:
 		if is_instance_valid(control):
 			control.visible = false
@@ -3398,26 +3329,14 @@ func _load_icon_texture(path: String) -> Texture2D:
 
 func _update_tower_info() -> void:
 	_sync_range_display()
-	selection_strip.visible = false
 	if base_selected and is_instance_valid(base):
-		selection_icon.texture = _building_icon(-1, base_upgrade_level - 1)
-		selection_hp_bar.max_value = base.max_health
-		selection_hp_bar.value = base.health
-		selection_title.text = "Центральная база"
-		selection_stats.text = "ОЖ: %.0f   О: %.0f" % [base.health, base.defense]
 		tower_info_label.text = "Центральная база\nОЖ: %.0f / %.0f   О: %.0f" % [base.health, base.max_health, base.defense]
 		return
 	if not is_instance_valid(selected_tower):
-		selection_title.text = "Выбор объекта"
-		selection_stats.text = "Коснись здания или врага"
 		tower_info_label.text = "Здание не выбрано"
 		return
 	var tower_name: String = _display_building_name(selected_tower.building_id, "Оборонительное сооружение")
 	var profile: Dictionary = GameBalance.BUILDINGS.get(selected_tower.building_id, {})
-	selection_icon.texture = _building_icon(selected_tower.building_id, selected_tower.upgrade_level)
-	selection_hp_bar.max_value = selected_tower.max_health
-	selection_hp_bar.value = selected_tower.health
-	selection_title.text = tower_name
 	var stats_text: String = "ОЖ: %.0f" % selected_tower.health
 	if profile.has("defense"):
 		stats_text += "   О: %.0f" % selected_tower.defense_value
@@ -3425,7 +3344,6 @@ func _update_tower_info() -> void:
 		stats_text += "   А: %.0f" % selected_tower.damage
 	if profile.has("radius"):
 		stats_text += "   Р: %.0f" % selected_tower.radius_value
-	selection_stats.text = stats_text
 	tower_info_label.text = "%s\nУровень: %d\n%s / %.0f" % [tower_name, selected_tower.upgrade_level + 1, stats_text, selected_tower.max_health]
 
 func _update_building_palette() -> void:

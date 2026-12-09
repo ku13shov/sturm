@@ -40,6 +40,7 @@ var _frame: Panel
 var _vbox: VBoxContainer
 var _status_label: Label
 var _grid: GridContainer
+var _touch_scroll: UiTouchScroll
 var _apply_button: Button
 var _frame_base: Vector2 = Vector2.ZERO
 var _tween: Tween
@@ -57,6 +58,7 @@ class ActionCard extends Button:
 		theme_type_variation = &"CardButton"
 		toggle_mode = true
 		focus_mode = Control.FOCUS_NONE
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		custom_minimum_size = Vector2(108.0, 124.0)
 
 
@@ -167,9 +169,12 @@ func _build_ui() -> void:
 
 	var scroll: ScrollContainer = ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.custom_minimum_size = Vector2(0.0, SCROLL_HEIGHT)
 	_style_scrollbar(scroll)
-	_vbox.add_child(scroll)
+	_touch_scroll = UiTouchScroll.new()
+	_touch_scroll.name = "CardsScroll"
+	_vbox.add_child(_touch_scroll)
+	_touch_scroll.setup(scroll, SCROLL_HEIGHT)
+	_touch_scroll.tapped.connect(_on_list_tapped)
 	_grid = GridContainer.new()
 	_grid.columns = 3
 	_grid.add_theme_constant_override("h_separation", 6)
@@ -187,27 +192,9 @@ func _build_ui() -> void:
 	_vbox.add_child(_apply_button)
 
 
-## Полоса прокрутки из ассетов кита: дорожка и ползунок вырезаны из scrollbar_v.png, рисуются NinePatchScaled (шаг 0.2, ширина 14 px).
+## Полоса прокрутки из ассетов кита (общий стиль в scripts/ui/ui_scroll_style.gd).
 func _style_scrollbar(scroll: ScrollContainer) -> void:
-	var bar: VScrollBar = scroll.get_v_scroll_bar()
-	bar.custom_minimum_size = Vector2(14.0, 0.0)
-	var track_texture: Texture2D = load("res://assets/ui/kit/ui_kit/scroll_track.png") as Texture2D
-	var grabber_texture: Texture2D = load("res://assets/ui/kit/ui_kit/scroll_grabber.png") as Texture2D
-	if track_texture == null or grabber_texture == null:
-		return
-	var track: NinePatchScaled = NinePatchScaled.new()
-	track.texture = track_texture
-	track.slice = Vector4i(20, 48, 20, 48)
-	track.draw_scale = 0.203
-	var grabber: NinePatchScaled = NinePatchScaled.new()
-	grabber.texture = grabber_texture
-	grabber.slice = Vector4i(30, 34, 30, 34)
-	grabber.draw_scale = 0.203
-	bar.add_theme_stylebox_override("scroll", track)
-	bar.add_theme_stylebox_override("scroll_focus", track)
-	bar.add_theme_stylebox_override("grabber", grabber)
-	bar.add_theme_stylebox_override("grabber_highlight", grabber)
-	bar.add_theme_stylebox_override("grabber_pressed", grabber)
+	UiScrollStyle.apply(scroll.get_v_scroll_bar())
 
 
 func _rebuild_cards() -> void:
@@ -311,6 +298,17 @@ func _on_card_toggled(pressed: bool, action_id: int) -> void:
 	if pressed:
 		selected_id = action_id
 		_update_apply_state()
+
+
+## Короткое касание списка: выбрать открытую карточку под пальцем (протяжку обрабатывает UiTouchScroll).
+func _on_list_tapped(global_point: Vector2) -> void:
+	for card_value: Variant in _cards.values():
+		var card: ActionCard = card_value as ActionCard
+		if card == null or card.locked:
+			continue
+		if card.get_global_rect().has_point(global_point):
+			card.button_pressed = true
+			return
 
 
 func _update_apply_state() -> void:

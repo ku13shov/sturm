@@ -1,0 +1,83 @@
+[gd_scene format=3]
+
+[ext_resource type="Theme" path="res://assets/ui/ui_kit_theme.tres" id="1_theme"]
+[ext_resource type="Script" path="res://scripts/ui/progression_notice_skin.gd" id="2_skin"]
+
+[node name="ProgressionNotice" type="Control"]
+visible = false
+z_index = 3000
+process_mode = 3
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = ExtResource("1_theme")
+script = ExtResource("2_skin")
+
+[node name="Dim" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.03, 0.008, 0.004, 0.72)
+
+[node name="Center" type="CenterContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Card" type="PanelContainer" parent="Center"]
+custom_minimum_size = Vector2(380, 0)
+layout_mode = 2
+theme_type_variation = &"PanelFrame"
+
+[node name="Margin" type="MarginContainer" parent="Center/Card"]
+layout_mode = 2
+theme_override_constants/margin_left = 36
+theme_override_constants/margin_top = 46
+theme_override_constants/margin_right = 36
+theme_override_constants/margin_bottom = 42
+
+[node name="Box" type="VBoxContainer" parent="Center/Card/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Title" type="Label" parent="Center/Card/Margin/Box"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.93, 0.62, 0.3, 1)
+theme_override_font_sizes/font_size = 26
+text = "НОВОЕ ДОСТИЖЕНИЕ"
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="Scroll" type="ScrollContainer" parent="Center/Card/Margin/Box"]
+custom_minimum_size = Vector2(0, 210)
+layout_mode = 2
+horizontal_scroll_mode = 0
+
+[node name="TextMargin" type="MarginContainer" parent="Center/Card/Margin/Box/Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/margin_right = 8
+
+[node name="Message" type="Label" parent="Center/Card/Margin/Box/Scroll/TextMargin"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(1, 0.88, 0.68, 1)
+theme_override_constants/line_spacing = 4
+theme_override_font_sizes/font_size = 17
+autowrap_mode = 3
+
+[node name="ConfirmButton" type="Button" parent="Center/Card/Margin/Box"]
+custom_minimum_size = Vector2(0, 56)
+layout_mode = 2
+theme_type_variation = &"PrimaryButton"
+text = "ПОНЯТНО"
