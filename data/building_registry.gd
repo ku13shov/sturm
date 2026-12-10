@@ -165,6 +165,17 @@ static func direct_build_cost(building_id: int, level: int) -> int:
 			skipped += int(costs[index])
 	return base + roundi(DIRECT_BUILD_DISCOUNT * float(skipped))
 
+## Вложено в здание уровня L без скидок: цена УР.1 + все шаги улучшений до L.
+## Для зданий, созданных без оплаты (восстановление, сцена, тесты).
+static func invested_cost_for_level(building_id: int, level: int) -> int:
+	level = clampi(level, 1, 3)
+	var total: int = prototype_cost(building_id)
+	var costs: Array = _upgrade_costs(building_id)
+	for index: int in range(level - 1):
+		if index < costs.size():
+			total += int(costs[index])
+	return total
+
 ## Время постройки сразу на уровне L (1..3): construction_time + 75% * upgrade_time * (L-1).
 static func direct_build_time(building_id: int, level: int) -> int:
 	level = clampi(level, 1, 3)

@@ -23,6 +23,8 @@ signal destroyed
 
 var profile: Dictionary = {}
 var upgrade_costs: Array[int] = []
+## Сколько денег реально вложено в здание: постройка + оплаченные модернизации (со скидками).
+var invested_cost: int = 0
 var defense_value: float = 0.0
 var radius_value: float = 0.0
 var health: float = 0.0
@@ -170,6 +172,11 @@ func restore_saved_state(saved_health: float, saved_upgrade_level: int) -> void:
 	health_changed.emit(health, max_health)
 	if health < max_health and health > 0.0:
 		_set_state(GrayboxBuildingState.DAMAGED)
+
+## Учесть оплаченные деньги (постройка, модернизация, прыжок) для возврата при продаже.
+func add_investment(amount: int) -> void:
+	if amount > 0:
+		invested_cost += amount
 
 func repair_by(amount: float) -> void:
 	if amount <= 0.0 or health <= 0.0:

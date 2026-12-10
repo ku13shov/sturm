@@ -1092,6 +1092,7 @@ func _ready() -> void:
 	building_card.z_index = 900
 	add_child(building_card)
 	building_card.upgrade_pressed.connect(_on_upgrade_button_pressed)
+	building_card.jump_upgrade_pressed.connect(_on_jump_upgrade_pressed)
 	building_card.repair_pressed.connect(_on_repair_button_pressed)
 	building_card.sell_pressed.connect(_on_sell_button_pressed)
 	building_card.close_requested.connect(_close_building_action_panel)
@@ -1612,7 +1613,7 @@ func _update_minimap() -> void:
 	minimap_base_marker.position = Vector2(clampf(marker_origin.x, 0.0, minimap_size.x - marker_size.x), clampf(marker_origin.y, 0.0, minimap_size.y - marker_size.y))
 	minimap_base_marker.size = marker_size
 
-func _start_construction(tower: GrayboxTower, is_upgrade: bool = false, duration_override: float = -1.0) -> void:
+func _start_construction(tower: GrayboxTower, is_upgrade: bool = false, duration_override: float = -1.0, target_level: int = -1) -> void:
 	var large_building: bool = tower.building_id == ENERGY_STATION_ID or tower.building_id == LASER_TOWER_ID
 	tower.combat_enabled = false
 	if tower is GrayboxEnergyStation:
@@ -1643,12 +1644,13 @@ func _start_construction(tower: GrayboxTower, is_upgrade: bool = false, duration
 		var site_width_px: float = 0.0
 		if tower is GrayboxEnergyStation:
 			site_width_px = GrayboxEnergyStation.BUILDING_WIDTH_PX
-		site.setup(BUILDING_REGISTRY.footprint(tower.building_id).x, duration, is_upgrade, tower.upgrade_level + 2, site_width_px)
+		var chevrons: int = target_level if target_level > 0 else tower.upgrade_level + 2
+		site.setup(BUILDING_REGISTRY.footprint(tower.building_id).x, duration, is_upgrade, chevrons, site_width_px)
 		for child: Node in tower.get_children():
 			if child is CanvasItem and original_visibility.has(child.name) and child != tower.range_indicator:
 				fade_nodes.append(child as CanvasItem)
 				fade_base[child] = (child as CanvasItem).modulate
-	construction_states[tower] = {"elapsed": 0.0, "duration": duration, "original_visibility": original_visibility, "is_upgrade": is_upgrade, "site": site, "fade_nodes": fade_nodes, "fade_base": fade_base}
+	construction_states[tower] = {"elapsed": 0.0, "duration": duration, "original_visibility": original_visibility, "is_upgrade": is_upgrade, "site": site, "fade_nodes": fade_nodes, "fade_base": fade_base, "target_level": target_level}
 	_update_hud("Модернизация началась" if is_upgrade else "Строительство началось")
 
 func _process_repairs(delta: float) -> void:
@@ -1687,6 +1689,18 @@ func _process_repairs(delta: float) -> void:
 		_update_hud("Ремонт завершен" if is_instance_valid(target) and float(target.health) >= float(target.max_health) else "Ремонт остановлен: недостаточно средств")
 	_update_tower_info()
 
+## Прокачка здания до целевого уровня: промежуточные шаги без анимации, последний — с анимацией.
+## target_level = -1 значит «на один уровень выше текущего», как обычная модернизация.
+func _apply_upgrades(tower: GrayboxTower, state: Dictionary) -> void:
+	var current_level: int = tower.upgrade_level + 1
+	var target_level: int = int(state.get("target_level", -1))
+	if target_level <= 0:
+		target_level = current_level + 1
+	target_level = clampi(target_level, current_level + 1, tower.max_upgrade_level + 1)
+	for _step: int in range(target_level - current_level - 1):
+		tower.upgrade(false)
+	tower.upgrade(true)
+
 func _process_construction(delta: float) -> void:
 	var completed: Array[GrayboxTower] = []
 	var stale_keys: Array = []
@@ -1718,7 +1732,7 @@ func _process_construction(delta: float) -> void:
 				for hidden_node: CanvasItem in state["fade_nodes"] as Array[CanvasItem]:
 					if is_instance_valid(hidden_node):
 						visible_before[hidden_node] = hidden_node.visible
-				tower.upgrade(true)
+				_apply_upgrades(tower, state)
 				# Узлы, которые upgrade() сделал видимыми (например, акцент у обычных башен), должны остаться видимыми после стройки.
 				for changed_node: CanvasItem in state["fade_nodes"] as Array[CanvasItem]:
 					if is_instance_valid(changed_node) and changed_node.visible != bool(visible_before.get(changed_node, changed_node.visible)):
@@ -1739,7 +1753,7 @@ func _process_construction(delta: float) -> void:
 			var is_upgrade: bool = bool(state.get("is_upgrade", false))
 			# Если площадка уже переключила уровень в момент, когда здание было скрыто, повторно не вызываем.
 			if is_upgrade and not bool(state.get("upgraded", false)):
-				tower.upgrade(true)
+				_apply_upgrades(tower, state)
 			tower.combat_enabled = true
 			if tower is GrayboxEnergyStation:
 				(tower as GrayboxEnergyStation).first_build_pending = false
@@ -2398,11 +2412,13 @@ func _can_build_at(local_position: Vector2, cell: Vector2i) -> bool:
 			return false
 	return true
 
-func _sell_refund(building_id: int, upgrade_level: int = 0, upgrade_cost: int = 0, current_health: float = -1.0, maximum_health: float = -1.0) -> int:
-	var total_cost: int = _build_cost(building_id)
-	if upgrade_level > 0:
-		total_cost += upgrade_cost
-	var full_refund: float = float(total_cost) * 0.5
+func _tower_invested(tower: GrayboxTower) -> int:
+	if tower.invested_cost > 0:
+		return tower.invested_cost
+	return BUILDING_REGISTRY.invested_cost_for_level(tower.building_id, tower.upgrade_level + 1)
+
+func _sell_refund(invested: int, current_health: float = -1.0, maximum_health: float = -1.0) -> int:
+	var full_refund: float = float(maxi(invested, 0)) * 0.5
 	if maximum_health > 0.0 and current_health >= 0.0:
 		full_refund *= clampf(current_health / maximum_health, 0.0, 1.0)
 	return floori(full_refund)
@@ -2414,7 +2430,7 @@ func _update_action_buttons() -> void:
 	building_picker.disabled = build_mode
 	var has_tower: bool = is_instance_valid(selected_tower)
 	var has_base: bool = base_selected and is_instance_valid(base)
-	var selected_sell_refund: int = _sell_refund(selected_tower.building_id, selected_tower.upgrade_level, selected_tower.upgrade_cost, selected_tower.health, selected_tower.max_health) if has_tower else 0
+	var selected_sell_refund: int = _sell_refund(_tower_invested(selected_tower), selected_tower.health, selected_tower.max_health) if has_tower else 0
 	var tower_constructing: bool = has_tower and construction_states.has(selected_tower)
 	var tower_repair_cost: int = _repair_cost(selected_tower.max_health, selected_tower.health) if has_tower else 0
 	var base_repair_cost: int = _repair_cost(base.max_health, base.health) if has_base else 0
@@ -2449,6 +2465,10 @@ func _refresh_building_card(has_tower: bool, has_base: bool, sell_refund: int, r
 		_close_building_action_panel()
 		return
 	var data: Dictionary = {"money": credits}
+	data["can_jump"] = false
+	data["jump_level"] = 0
+	data["jump_cost"] = 0
+	data["jump_time"] = 0
 	var stats: Array[Dictionary] = []
 	var upgrade_enabled: bool = false
 	var upgrade_cost: int = 0
@@ -2501,6 +2521,13 @@ func _refresh_building_card(has_tower: bool, has_base: bool, sell_refund: int, r
 			stats.append({"key": "range", "value": tower.radius_value})
 		upgrade_cost = tower.upgrade_cost
 		upgrade_enabled = can_upgrade
+		var current_level: int = tower.upgrade_level + 1
+		var highest_level: int = mini(3, unlocked_level(tower.building_id))
+		if not constructing and highest_level >= current_level + 2:
+			data["can_jump"] = true
+			data["jump_level"] = highest_level
+			data["jump_cost"] = BUILDING_REGISTRY.jump_upgrade_cost(tower.building_id, current_level, highest_level)
+			data["jump_time"] = BUILDING_REGISTRY.jump_upgrade_time(tower.building_id, current_level, highest_level)
 		if tower.upgrade_level >= tower.max_upgrade_level:
 			upgrade_text = "МАКСИМАЛЬНЫЙ УРОВЕНЬ"
 		if constructing:
@@ -2641,7 +2668,7 @@ func _sell_selected_tower() -> void:
 	if not is_instance_valid(selected_tower):
 		return
 	var tower_to_sell: GrayboxTower = selected_tower
-	var refund: int = _sell_refund(tower_to_sell.building_id, tower_to_sell.upgrade_level, tower_to_sell.upgrade_cost, tower_to_sell.health, tower_to_sell.max_health)
+	var refund: int = _sell_refund(_tower_invested(tower_to_sell), tower_to_sell.health, tower_to_sell.max_health)
 	var footprint_variant: Variant = tower_footprints.get(tower_to_sell, [])
 	if footprint_variant is Array:
 		for footprint_cell: Variant in footprint_variant:
@@ -2886,6 +2913,7 @@ func _try_build_tower(screen_position: Vector2) -> void:
 		grid.set_occupied(footprint_cell, true)
 	credits -= build_price
 	_hud_spend(build_price)
+	tower.add_investment(build_price)
 	_refresh_progression_ui()
 	build_mode = false
 	cancel_build_button.visible = false
@@ -3287,9 +3315,36 @@ func _upgrade_first_tower() -> void:
 		return
 	credits -= upgrade_price
 	_hud_spend(upgrade_price)
+	selected_tower.add_investment(upgrade_price)
 	_start_construction(selected_tower, true)
 	_update_tower_info()
 	_update_hud("Модернизация здания началась")
+
+## Прыжок модернизации сразу на открытый уровень (например, 1 -> 3) за jump_upgrade_cost/time.
+func _on_jump_upgrade_pressed() -> void:
+	if not is_instance_valid(selected_tower):
+		_update_hud("Select a tower before upgrading")
+		return
+	if construction_states.has(selected_tower):
+		_update_hud("Модернизация уже выполняется")
+		return
+	var current_level: int = selected_tower.upgrade_level + 1
+	var jump_level: int = mini(3, unlocked_level(selected_tower.building_id))
+	if jump_level < current_level + 2:
+		return
+	var jump_price: int = BUILDING_REGISTRY.jump_upgrade_cost(selected_tower.building_id, current_level, jump_level)
+	if credits < jump_price:
+		_on_hud_money_short()
+		_update_hud("Not enough credits for upgrade [TEMPORARY_BALANCE]")
+		return
+	var jump_time: float = float(BUILDING_REGISTRY.jump_upgrade_time(selected_tower.building_id, current_level, jump_level))
+	credits -= jump_price
+	_hud_spend(jump_price)
+	selected_tower.add_investment(jump_price)
+	_start_construction(selected_tower, true, jump_time, jump_level)
+	_update_tower_info()
+	_update_hud("Модернизация здания началась")
+	_close_building_action_panel()
 
 func _on_tower_destroyed(tower: GrayboxTower) -> void:
 	towers_lost += 1

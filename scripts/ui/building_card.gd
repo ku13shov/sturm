@@ -9,6 +9,8 @@ extends Control
 ## тап вне карточки закрывает её (это делает игра), появление 0.2 с со сдвигом 14 px, закрытие 0.14 с.
 
 signal upgrade_pressed
+## Нажали «ДО УР. N»: прыжок модернизации сразу на открытый уровень.
+signal jump_upgrade_pressed
 signal repair_pressed
 signal sell_pressed
 signal close_requested
@@ -68,6 +70,13 @@ var _upgrade_button: Button
 var _cost_row: HBoxContainer
 var _cost_label: Label
 var _short_label: Label
+var _jump_button: Button
+var _jump_cost_row: HBoxContainer
+var _jump_cost_label: Label
+var _jump_short_label: Label
+var _can_afford_jump: bool = true
+var _jump_hard_disabled: bool = true
+var _jump_level: int = 3
 var _repair_button: Button
 var _sell_button: Button
 var _can_afford_upgrade: bool = true
@@ -287,6 +296,26 @@ func _build_buttons() -> void:
 	_short_label = _make_label("", 14, COLOR_SHORT)
 	_cost_row.add_child(_short_label)
 
+	_jump_button = Button.new()
+	_jump_button.theme_type_variation = &"SecondaryButton"
+	_jump_button.focus_mode = Control.FOCUS_NONE
+	_jump_button.custom_minimum_size = Vector2(0.0, 52.0)
+	_jump_button.add_theme_font_size_override("font_size", 17)
+	_jump_button.visible = false
+	_jump_button.pressed.connect(_on_jump_pressed)
+	_vbox.add_child(_jump_button)
+
+	_jump_cost_row = HBoxContainer.new()
+	_jump_cost_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_jump_cost_row.add_theme_constant_override("separation", 6)
+	_jump_cost_row.visible = false
+	_vbox.add_child(_jump_cost_row)
+	_jump_cost_row.add_child(_make_icon(TEX_MONEY, 20.0))
+	_jump_cost_label = _make_label("0", 20, COLOR_COPPER)
+	_jump_cost_row.add_child(_jump_cost_label)
+	_jump_short_label = _make_label("", 14, COLOR_SHORT)
+	_jump_cost_row.add_child(_jump_short_label)
+
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	_vbox.add_child(row)
@@ -368,6 +397,24 @@ func _update_buttons(data: Dictionary) -> void:
 		_short_label.text = "не хватает %d" % shortage if shortage > 0 else ""
 	_upgrade_button.disabled = _upgrade_hard_disabled
 	_upgrade_button.modulate = Color(0.8, 0.74, 0.7, 1.0) if (show_cost and not _can_afford_upgrade) else Color.WHITE
+	var can_jump: bool = bool(data.get("can_jump", false))
+	_jump_level = int(data.get("jump_level", 3))
+	_jump_hard_disabled = not can_jump
+	var jump_cost: int = int(data.get("jump_cost", 0))
+	var show_jump: bool = can_jump and jump_cost > 0
+	_jump_button.visible = can_jump
+	_jump_button.disabled = _jump_hard_disabled
+	_jump_button.text = "ДО УР. %d" % _jump_level
+	_can_afford_jump = money >= jump_cost
+	_jump_cost_row.visible = show_jump
+	if show_jump:
+		var jump_shortage: int = jump_cost - money
+		_jump_cost_label.text = str(jump_cost)
+		var jump_color: Color = COLOR_RED if jump_shortage > 0 else COLOR_COPPER
+		if _jump_cost_label.get_theme_color("font_color") != jump_color:
+			_jump_cost_label.add_theme_color_override("font_color", jump_color)
+		_jump_short_label.text = "не хватает %d" % jump_shortage if jump_shortage > 0 else ""
+	_jump_button.modulate = Color(0.8, 0.74, 0.7, 1.0) if (show_jump and not _can_afford_jump) else Color.WHITE
 	_repair_button.visible = bool(repair.get("visible", false))
 	_repair_button.disabled = not bool(repair.get("enabled", false))
 	_repair_button.text = str(repair.get("text", "РЕМОНТ"))
@@ -385,6 +432,16 @@ func _on_upgrade_pressed() -> void:
 		_shake(_cost_row)
 		return
 	upgrade_pressed.emit()
+
+
+func _on_jump_pressed() -> void:
+	if _jump_hard_disabled:
+		return
+	if not _can_afford_jump:
+		insufficient_funds.emit()
+		_shake(_jump_cost_row)
+		return
+	jump_upgrade_pressed.emit()
 
 
 ## Тряска узла (поворот на пару градусов): работает и внутри контейнеров.

@@ -112,13 +112,14 @@ func test_full_runtime_save_restore_round_trip() -> void:
 	game.queue_free()
 	await get_tree().process_frame
 
-func test_sell_refund_is_half_of_prototype_cost() -> void:
+func test_sell_refund_is_half_of_invested_cost() -> void:
 	var game: Node = GAME_SCRIPT.new()
-	assert(int(game.call("_sell_refund", 163)) == 250)
-	assert(int(game.call("_sell_refund", 163, 1, 600)) == 550)
-	assert(int(game.call("_sell_refund", 151)) == 750)
-	assert(int(game.call("_sell_refund", 163, 0, 0, 40.0, 80.0)) == 125)
-	assert(int(game.call("_sell_refund", 163, 0, 0, 20.0, 80.0)) == 62)
+	assert(int(game.call("_sell_refund", 500)) == 250)
+	assert(int(game.call("_sell_refund", 1100)) == 550)
+	assert(int(game.call("_sell_refund", 2100)) == 1050)
+	assert(int(game.call("_sell_refund", 1700)) == 850)
+	assert(int(game.call("_sell_refund", 500, 40.0, 80.0)) == 125)
+	assert(int(game.call("_sell_refund", 500, 20.0, 80.0)) == 62)
 	game.free()
 
 func test_missing_save_is_reported_as_unavailable() -> void:
