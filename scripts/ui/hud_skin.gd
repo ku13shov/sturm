@@ -31,10 +31,17 @@ const ALARM_COLOR: Color = Color(1.0, 0.12, 0.05, 1.0)
 const PULSE_SECONDS: float = 0.9
 const PLATE_SIZE: Vector2 = Vector2(140.0, 50.0)
 const MONEY_COLOR: Color = Color(0.91, 0.573, 0.227, 1.0)
+## Подпись «−N» после покупки: цвет красной цены из кита, держится ~0.55 с и гаснет за 0.45 с.
+const SPEND_COLOR: Color = Color(1.0, 0.353, 0.235, 1.0)
+const SPEND_HOLD: float = 0.55
+const SPEND_FADE: float = 0.45
 const BUTTON_HEIGHT: float = 44.0
 const BUTTON_GAP: float = 8.0
 const BUTTON_ICON_PX: float = 20.0
 const BUTTON_PAD_X: float = 28.0
+## Кнопка отмены стройки: крупная, по центру над нижним рядом.
+const CANCEL_WIDTH: float = 150.0
+const CANCEL_HEIGHT: float = 48.0
 
 var _playfield: Control
 var _minimap: ColorRect
@@ -43,6 +50,7 @@ var _credits_text: Label
 var _pause: Button
 var _actions: Button
 var _debug: Button
+var _cancel: Button
 var _map_back: MapBack
 var _frame: MinimapFrame
 var _glow: TextureRect
@@ -50,8 +58,11 @@ var _lamp: Control
 var _lamp_dim: TextureRect
 var _lamp_bright: TextureRect
 var _money_icon: TextureRect
+var _spend_label: Label
 var _alarm: bool = false
 var _tween: Tween
+var _shake_tween: Tween
+var _spend_tween: Tween
 
 
 ## Заливка карты со скошенными углами (под содержимым миникарты).
@@ -85,7 +96,7 @@ class MinimapFrame extends Control:
 			draw_style_box(style, Rect2(Vector2.ZERO, size))
 
 
-func setup(playfield: Control, minimap: ColorRect, credits_badge: Control, credits_text: Label, pause_button: Button, actions_button: Button, debug_button: Button) -> void:
+func setup(playfield: Control, minimap: ColorRect, credits_badge: Control, credits_text: Label, pause_button: Button, actions_button: Button, debug_button: Button, cancel_button: Button) -> void:
 	_playfield = playfield
 	_minimap = minimap
 	_credits_badge = credits_badge
@@ -93,11 +104,23 @@ func setup(playfield: Control, minimap: ColorRect, credits_badge: Control, credi
 	_pause = pause_button
 	_actions = actions_button
 	_debug = debug_button
+	_cancel = cancel_button
 	_build_minimap_skin()
 	_skin_money()
 	_skin_button(_pause, &"SmallButton", TEX_PAUSE)
 	_skin_button(_debug, &"SmallButton", TEX_DEBUG)
 	_skin_button(_actions, &"SmallPrimaryButton", TEX_ACTIONS)
+	if is_instance_valid(_cancel):
+		_cancel.theme = UI_THEME
+		_cancel.theme_type_variation = &"SecondaryButton"
+		_cancel.icon = null
+		_cancel.focus_mode = Control.FOCUS_NONE
+		# Шрифт как у ПАУЗА / ДЕБАГ / ДЕЙСТВИЯ (SmallButton), без иконки.
+		_cancel.add_theme_font_size_override("font_size", 16)
+		var small_font: Font = UI_THEME.get_font(&"font", &"SmallButton")
+		if small_font != null:
+			_cancel.add_theme_font_override("font", small_font)
+		_cancel.custom_minimum_size = Vector2(0.0, CANCEL_HEIGHT)
 	get_viewport().size_changed.connect(apply_layout)
 	# Раскладка портретного режима (PortraitLayout) срабатывает отложенно, поэтому и мы после неё.
 	apply_layout()
@@ -221,6 +244,44 @@ func _skin_money() -> void:
 	_credits_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_credits_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 
+	_spend_label = Label.new()
+	_spend_label.name = "MoneySpend"
+	_spend_label.theme = UI_THEME
+	_spend_label.add_theme_font_size_override("font_size", 22)
+	_spend_label.add_theme_color_override("font_color", SPEND_COLOR)
+	_spend_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_spend_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_spend_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_spend_label.z_index = Z_HUD
+	_spend_label.modulate.a = 0.0
+	_playfield.add_child(_spend_label)
+
+
+## Тряска плашки денег при нехватке средств: поворот на пару градусов, как в попапе палитры и карточке здания
+## (6 шагов по 0.06 с ≈ 0.36 с, в конце возврат в 0°).
+func shake_money() -> void:
+	if not is_instance_valid(_credits_badge):
+		return
+	_credits_badge.pivot_offset = _credits_badge.size * 0.5
+	if _shake_tween != null and _shake_tween.is_valid():
+		_shake_tween.kill()
+	_shake_tween = create_tween()
+	for angle: float in [-2.5, 2.5, -2.0, 2.0, -1.0, 0.0]:
+		_shake_tween.tween_property(_credits_badge, "rotation_degrees", angle, 0.06)
+
+
+## Короткая подпись «−N» у плашки денег после покупки: ~1 с всего, затем гаснет.
+func show_spend(amount: int) -> void:
+	if _spend_label == null or amount <= 0:
+		return
+	_spend_label.text = "−%d" % amount
+	_spend_label.modulate.a = 1.0
+	if _spend_tween != null and _spend_tween.is_valid():
+		_spend_tween.kill()
+	_spend_tween = create_tween()
+	_spend_tween.tween_interval(SPEND_HOLD)
+	_spend_tween.tween_property(_spend_label, "modulate:a", 0.0, SPEND_FADE)
+
 
 ## Вписывает иконку в квадрат с сохранением пропорций: у кнопок одинаковый визуальный размер значков
 ## (молния в исходнике высокая и узкая, из-за этого она казалась крупнее).
@@ -293,6 +354,11 @@ func apply_layout() -> void:
 	_money_icon.size = Vector2(26.0, 26.0)
 	_credits_text.position = Vector2(52.0, 5.0)
 	_credits_text.size = Vector2(PLATE_SIZE.x - 52.0 - 20.0, PLATE_SIZE.y - 10.0)
+	if _spend_label != null:
+		_spend_label.size = Vector2(120.0, 30.0)
+		_spend_label.position = Vector2(
+			_credits_badge.position.x - _spend_label.size.x - 6.0,
+			_credits_badge.position.y + (PLATE_SIZE.y - _spend_label.size.y) * 0.5)
 
 	# Ряд кнопок справа снизу: ПАУЗА, ДЕБАГ, ДЕЙСТВИЯ.
 	var actions_w: float = _button_width(_actions, [_actions.text])
@@ -308,3 +374,11 @@ func apply_layout() -> void:
 	x -= BUTTON_GAP + pause_w
 	_pause.size = Vector2(pause_w, BUTTON_HEIGHT)
 	_pause.position = Vector2(x, y)
+
+	# Отмена стройки: крупная кнопка по центру, над рядом ПАУЗА / ДЕБАГ / ДЕЙСТВИЯ.
+	if is_instance_valid(_cancel):
+		var cancel_w: float = clampf(CANCEL_WIDTH, 0.0, maxf(0.0, right - left))
+		_cancel.size = Vector2(cancel_w, CANCEL_HEIGHT)
+		_cancel.position = Vector2(
+			(left + right) * 0.5 - cancel_w * 0.5,
+			y - BUTTON_GAP - CANCEL_HEIGHT)

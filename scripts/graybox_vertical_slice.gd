@@ -1049,7 +1049,7 @@ func _ready() -> void:
 	hud_skin = HudSkin.new()
 	hud_skin.name = "HudSkin"
 	add_child(hud_skin)
-	hud_skin.setup(playfield, $Playfield/MiniMap as ColorRect, $Playfield/CreditsBadge as Control, credits_text, pause_button, actions_button, debug_button)
+	hud_skin.setup(playfield, $Playfield/MiniMap as ColorRect, $Playfield/CreditsBadge as Control, credits_text, pause_button, actions_button, debug_button, cancel_build_button)
 	randomize()
 	survival_started_at = Time.get_ticks_msec()
 	active_spawn_position = _random_edge_spawn()
@@ -1081,6 +1081,7 @@ func _ready() -> void:
 	build_palette_popup.building_chosen.connect(_on_palette_building_chosen)
 	build_palette_popup.confirmed.connect(_on_palette_confirmed)
 	build_palette_popup.cancelled.connect(_close_build_palette)
+	build_palette_popup.insufficient_funds.connect(_on_hud_money_short)
 	building_card = BuildingCard.new()
 	building_card.name = "BuildingCard"
 	building_card.z_index = 900
@@ -1089,6 +1090,7 @@ func _ready() -> void:
 	building_card.repair_pressed.connect(_on_repair_button_pressed)
 	building_card.sell_pressed.connect(_on_sell_button_pressed)
 	building_card.close_requested.connect(_close_building_action_panel)
+	building_card.insufficient_funds.connect(_on_hud_money_short)
 	actions_popup = ActionsPopup.new()
 	actions_popup.name = "ActionsPopup"
 	actions_popup.z_index = 900
@@ -1200,6 +1202,17 @@ func _close_build_palette() -> void:
 	build_palette_popup.visible = false
 	build_picker_open = false
 	pending_build_cell = Vector2i(-1, -1)
+
+## Покупка без денег: трясём плашку денег в HUD (попап и карточка сообщают об этом сигналом).
+func _on_hud_money_short() -> void:
+	if hud_skin != null:
+		hud_skin.shake_money()
+
+
+## Успешная покупка: показываем «−N» у плашки денег в HUD.
+func _hud_spend(amount: int) -> void:
+	if hud_skin != null:
+		hud_skin.show_spend(amount)
 
 # ---- Дебаг центральной базы (вид, повреждения, гибель, посадка, модернизация) -------------------------
 
@@ -2489,10 +2502,15 @@ func _on_upgrade_button_pressed() -> void:
 	_close_building_action_panel()
 
 func _upgrade_base() -> void:
-	if base_upgrade_level >= 3 or credits < 1000 or not base_upgrade_state.is_empty():
+	if base_upgrade_level >= 3 or not base_upgrade_state.is_empty():
+		_update_hud("База уже улучшена или недостаточно ресурсов")
+		return
+	if credits < 1000:
+		_on_hud_money_short()
 		_update_hud("База уже улучшена или недостаточно ресурсов")
 		return
 	credits -= 1000
+	_hud_spend(1000)
 	_start_base_upgrade()
 
 ## Модернизация базы: площадка стройки (как у энергостанции), модуль приподнимается над ней, в финале
@@ -2785,6 +2803,7 @@ func _try_build_tower(screen_position: Vector2) -> void:
 		_update_hud("Selected building has no graybox scene yet")
 		return
 	if credits < _build_cost(selected_building_id):
+		_on_hud_money_short()
 		_update_hud("Недостаточно ресурсов [TEMPORARY_BALANCE]")
 		return
 	if not _building_requirement_met(selected_building_id):
@@ -2823,6 +2842,7 @@ func _try_build_tower(screen_position: Vector2) -> void:
 	for footprint_cell: Vector2i in tower_footprints[tower] as Array[Vector2i]:
 		grid.set_occupied(footprint_cell, true)
 	credits -= _build_cost(selected_building_id)
+	_hud_spend(_build_cost(selected_building_id))
 	_refresh_progression_ui()
 	build_mode = false
 	cancel_build_button.visible = false
@@ -3218,9 +3238,11 @@ func _upgrade_first_tower() -> void:
 		return
 	var upgrade_price: int = selected_tower.upgrade_cost
 	if credits < upgrade_price:
+		_on_hud_money_short()
 		_update_hud("Not enough credits for upgrade [TEMPORARY_BALANCE]")
 		return
 	credits -= upgrade_price
+	_hud_spend(upgrade_price)
 	_start_construction(selected_tower, true)
 	_update_tower_info()
 	_update_hud("Модернизация здания началась")

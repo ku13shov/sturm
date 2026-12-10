@@ -3,5 +3,19 @@
   "model": "opencode/deepseek-v4.1-flash-free",
   "permission": {
     "external_directory": "deny"
+  },
+  "mcp": {
+    "ziva-godot": {
+      "type": "local",
+      "command": [
+        "C:\\Users\\home\\AppData\\Roaming\\ziva-local\\bin\\zivacode.exe",
+        "--mcp-bridge",
+        "--godot-bin",
+        "D:/Godot_v4.6.3-stable_win64.exe/Godot_v4.6.3-stable_win64.exe",
+        "--upstream",
+        "http://127.0.0.1:7012/api/mcp"
+      ],
+      "enabled": true
+    }
   }
 }

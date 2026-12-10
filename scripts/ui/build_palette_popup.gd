@@ -11,6 +11,8 @@ extends Control
 signal building_chosen(building_id: int)
 signal confirmed(building_id: int)
 signal cancelled
+## Нажали «ПОСТРОИТЬ» без денег: игра трясёт плашку денег в HUD.
+signal insufficient_funds
 
 const UI_THEME: Theme = preload("res://assets/ui/ui_kit_theme.tres")
 const TEX_MONEY: Texture2D = preload("res://assets/ui/kit/ui_kit/ic_money.png")
@@ -370,6 +372,7 @@ func _on_confirm_pressed() -> void:
 	if card == null:
 		return
 	if card.cost > _money:
+		insufficient_funds.emit()
 		_shake(_money_plate)
 		_shake(_cost_row)
 		return
