@@ -43,4 +43,7 @@
 - 2026-11-18: rock_formation.tscn, Sprite z_index 3 -> 1: порядок скала 1 -> круг солдат 2 -> платформа 3 (проверка в игре ещё ждёт, см. «Сейчас» в PROJECT_STATE).
 - 2026-11-18: площадка стройки смещена по footprint_center, добавлен site.offset_game_px (конфиг data/construction_site_config.json); tower.upgrade(true) вызывается один раз в начале финала (state["upgraded"]).
 - 2026-11-18: арт площадки стройки и модернизации переведён в WebP (res://assets/fx/site/*.webp, 9 файлов). Ссылок на .png в коде и данных нет, ошибок загрузки нет. Mipmaps строятся в коде; если WebP импортируется как VRAM Compressed, при уменьшении возможна зернистость (тогда Import dock: Lossless/Lossy и Mipmaps > Generate).
+- 2026-12-08 (вечер): ui_touch_scroll.gd, actions_popup.gd: «Действия» листаются с любой карточки, тап выбирает. Проверить: свайп, ПРИМЕНИТЬ.
+- 2026-12-08 (вечер): удалены ContextPanel, RetroTopStrip и лишние ассеты базы (~23 МБ). Проверить: база и здания выбираются.
+- 2026-12-09: hud_skin.gd (shake_money/show_spend), build_palette_popup.gd и building_card.gd (signal insufficient_funds), graybox_vertical_slice.gd (хуки). Проверить: тряска без денег, «−N» ~1 с.
 

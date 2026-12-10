@@ -65,6 +65,7 @@
 - UI-1 (с 2026-12-05): редизайн меню и HUD. U1-U5 приняты на телефоне 2026-12-08. Ждут проверки: скролл справки, окно достижений, скролл «Действий».
 - UI-1: тряска плашки денег в HUD и «−N» при покупке сделаны (HudSkin); ждут проверки в игре 2026-12-09.
 - UI-1 задание 002: кнопка «ОТМЕНА» стройки перенесена по центру над нижним рядом (48 px, стиль SecondaryButton кита), ждёт проверки на телефоне 2026-12-10.
+- «Сразу уровень N» (с 2026-12-10): 004b готово (цены от prototype_cost, рамка палитры по высоте). Шаг 3: прыжок 1->3 в карточке здания (задание 005).
 - Опоры UI: тема assets/ui/ui_kit_theme.tres, шрифт Oswald, арт кита assets/ui/kit/, скролл scripts/ui/ui_scroll_style.gd и ui_touch_scroll.gd. Детали: grep «UI-1 опоры».
 - База (CentralBase): правки по границам, слоям, подходу жуков ждут проверки (с 2026-12-01). Вид L2/L3 проверен 2026-12-08.
 - База: BaseVisual (scripts/base_visual.gd), WebP в assets/sprites/buildings/base/game/. Модернизация через ConstructionSiteV2, upgrade_time 5 с (id 155) временно. Экран поражения через 3 с.
@@ -87,11 +88,11 @@
 - Меню строительства по клику на любую точку, кроме базы и зданий. Превью 3x3. Эффекты земли и пыли сделаны.
 
 ## Последние изменения (максимум 5; полный текст: docs/archive/journal_2026-12-09_trim.md)
+- 2026-12-10 (004b): building_registry.gd — direct_build_cost база от prototype_cost, _upgrade_costs дефолт [150,150] (DEFAULT_UPGRADE_COST), лазеру (157) upgrade_costs [1000,1500], энергостанции jump_upgrade_costs {"1>3":10500} (новая поддержка override в jump_upgrade_cost); build_palette_popup.gd — _fit_frame через call_deferred. Headless: солдаты 500/950/1700, энергостанция 1500/4875/10875 (апгрейды 4500/8000, 1->3 10500), лазер 600/1350/2475, маяк 600/713/825, огневая 100/213/325.
+- 2026-12-10 (004): build_palette_popup.gd — кнопки «УР. N» (выбранная оранжевая), цена и нехватка по уровню, окно в экране; graybox_vertical_slice.gd — selected_build_level, _build_cost_at, upgrade(false) до стройки, direct_build_time, сброс уровня.
+- 2026-12-10 (004): проверить в игре: солдаты УР.2 950/7 с, УР.3 1700/10 с, сразу нужный вид; продажа L3 = 750 (формулу не менял).
+- 2026-12-10: data/building_registry.gd (direct_build_cost/time, jump_upgrade_cost/time, скидка 75%) и graybox_vertical_slice.gd (max_level_reached, unlocked_level, запись при завершении). Проверено headless: солдаты 500/950/1700, 5/7/10, прыжок 1->3 1200/5. В игре не должно измениться.
 - 2026-12-10: hud_skin.gd (кнопка отмены стройки: тема кита, 48 px, шрифт как у нижнего ряда, без иконки, по центру над рядом), graybox_vertical_slice.gd (передаёт cancel_build_button в HudSkin). Проверить в игре: ОТМЕНА видна целиком, нажимается и отменяет стройку.
-- 2026-12-09: hud_skin.gd (shake_money/show_spend), build_palette_popup.gd и building_card.gd (signal insufficient_funds), graybox_vertical_slice.gd (хуки). Проверить: тряска без денег, «−N» ~1 с.
-- 2026-12-08 (вечер): ui_touch_scroll.gd, actions_popup.gd: «Действия» листаются с любой карточки, тап выбирает. Проверить: свайп, ПРИМЕНИТЬ.
-- 2026-12-08 (вечер): удалены ContextPanel, RetroTopStrip и лишние ассеты базы (~23 МБ). Проверить: база и здания выбираются.
-- 2026-12-08: ui_scroll_style.gd, progression_notice.tscn. Проверить: скролл справки, окно достижения, ПОНЯТНО.
 
 ## Архив (только grep)
 - docs/archive/PROJECT_STATE_full_2026-11-18.md: история до 2026-11-18. docs/archive/journal.md: записи новее.

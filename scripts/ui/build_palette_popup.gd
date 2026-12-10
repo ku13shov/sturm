@@ -40,6 +40,8 @@ const COLOR_SHORT: Color = Color(1.0, 0.541, 0.424, 1.0)
 const STAT_KEYS: Array[String] = ["health", "armor", "attack", "range"]
 
 var selected_id: int = -1
+## Выбранный уровень будущего здания (1..3). Слайс читает его после confirmed.
+var selected_level: int = 1
 
 var _money: int = 0
 var _closing: bool = false
@@ -56,6 +58,8 @@ var _stat_boxes: Dictionary = {}
 var _stat_labels: Dictionary = {}
 var _cost_row: HBoxContainer
 var _cost_label: Label
+var _level_row: HBoxContainer
+var _level_buttons: Array[Button] = []
 var _confirm_button: Button
 var _cancel_button: Button
 var _frame_base: Vector2 = Vector2.ZERO
@@ -67,6 +71,8 @@ class BuildCard extends Button:
 	var building_id: int = -1
 	var cost: int = 0
 	var locked: bool = false
+	var unlocked_level: int = 1
+	var level_costs: Array = []
 	var price_label: Label
 	var shortage_label: Label
 	var icon_box: Control
@@ -91,6 +97,8 @@ func open(entries: Array[Dictionary], money: int) -> void:
 	_entries = entries
 	_money = money
 	_closing = false
+	selected_level = 1
+	_rebuild_level_row(null)
 	_rebuild_cards()
 	_select_default()
 	_refresh_money_state()
@@ -172,6 +180,13 @@ func _build_ui() -> void:
 		_stat_boxes[key] = box
 		_stat_labels[key] = value_label
 
+	_level_row = HBoxContainer.new()
+	_level_row.name = "LevelRow"
+	_level_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_level_row.add_theme_constant_override("separation", 8)
+	_level_row.visible = false
+	_vbox.add_child(_level_row)
+
 	_cost_row = HBoxContainer.new()
 	_cost_row.add_theme_constant_override("separation", 8)
 	_vbox.add_child(_cost_row)
@@ -235,6 +250,10 @@ func _make_card(entry: Dictionary) -> BuildCard:
 	var card: BuildCard = BuildCard.new()
 	card.building_id = int(entry.get("id", -1))
 	card.cost = int(entry.get("cost", 0))
+	card.unlocked_level = int(entry.get("unlocked_level", 1))
+	var cost_values: Variant = entry.get("level_costs", [])
+	if cost_values is Array:
+		card.level_costs = cost_values as Array
 	var reason: String = str(entry.get("locked_reason", ""))
 	card.locked = not reason.is_empty()
 	card.disabled = card.locked
@@ -331,6 +350,8 @@ func _on_card_toggled(pressed: bool, building_id: int) -> void:
 
 func _set_selected(building_id: int) -> void:
 	selected_id = building_id
+	selected_level = 1
+	_rebuild_level_row(_cards.get(building_id) as BuildCard)
 	var stats: Dictionary = {}
 	for entry: Dictionary in _entries:
 		if int(entry.get("id", -1)) == building_id:
@@ -343,6 +364,56 @@ func _set_selected(building_id: int) -> void:
 	building_chosen.emit(building_id)
 
 
+## Кнопки «УР. N» под карточками: только доступные уровни, выбранная оранжевая как выбранная карточка.
+func _rebuild_level_row(card: BuildCard) -> void:
+	for child: Node in _level_row.get_children():
+		_level_row.remove_child(child)
+		child.queue_free()
+	_level_buttons.clear()
+	var max_level: int = card.unlocked_level if card != null else 1
+	_level_row.visible = card != null and not card.locked and max_level >= 2
+	if not _level_row.visible:
+		if visible:
+			call_deferred("_fit_frame")
+		return
+	selected_level = clampi(selected_level, 1, max_level)
+	for level: int in range(1, max_level + 1):
+		var button: Button = Button.new()
+		button.text = "УР. %d" % level
+		button.focus_mode = Control.FOCUS_NONE
+		button.toggle_mode = true
+		button.custom_minimum_size = Vector2(88.0, 42.0)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.add_theme_font_size_override("font_size", 16)
+		button.pressed.connect(_on_level_button_pressed.bind(level))
+		_level_row.add_child(button)
+		_level_buttons.append(button)
+	_update_level_buttons()
+	if visible:
+		call_deferred("_fit_frame")
+
+
+func _on_level_button_pressed(level: int) -> void:
+	selected_level = level
+	_update_level_buttons()
+	_refresh_money_state()
+
+
+func _update_level_buttons() -> void:
+	for index: int in _level_buttons.size():
+		var button: Button = _level_buttons[index]
+		var level: int = index + 1
+		button.button_pressed = level == selected_level
+		button.theme_type_variation = &"PrimaryButton" if level == selected_level else &"SecondaryButton"
+
+
+## Цена карточки с учётом выбранного уровня (для выбранной карточки) или базовая.
+func _card_cost(card: BuildCard) -> int:
+	if card != null and card.building_id == selected_id and selected_level >= 2 and selected_level <= card.level_costs.size():
+		return int(card.level_costs[selected_level - 1])
+	return card.cost if card != null else 0
+
+
 ## Деньги и их нехватка: плашка денег, цены карточек, подписи «не хватает N», цена выбранной постройки.
 func _refresh_money_state() -> void:
 	if _money_label == null:
@@ -352,7 +423,9 @@ func _refresh_money_state() -> void:
 		var card: BuildCard = card_value as BuildCard
 		if card.locked:
 			continue
-		var shortage: int = card.cost - _money
+		var shown_cost: int = _card_cost(card)
+		card.price_label.text = str(shown_cost)
+		var shortage: int = shown_cost - _money
 		var poor: bool = shortage > 0
 		card.price_label.add_theme_color_override("font_color", COLOR_RED if poor else COLOR_COPPER)
 		card.shortage_label.text = "не хватает %d" % shortage if poor else " "
@@ -363,15 +436,16 @@ func _refresh_money_state() -> void:
 			card.modulate = Color.WHITE
 	var selected_card: BuildCard = _cards.get(selected_id) as BuildCard
 	if selected_card != null:
-		_cost_label.text = str(selected_card.cost)
-		_cost_label.add_theme_color_override("font_color", COLOR_RED if selected_card.cost > _money else COLOR_COPPER)
+		var selected_cost: int = _card_cost(selected_card)
+		_cost_label.text = str(selected_cost)
+		_cost_label.add_theme_color_override("font_color", COLOR_RED if selected_cost > _money else COLOR_COPPER)
 
 
 func _on_confirm_pressed() -> void:
 	var card: BuildCard = _cards.get(selected_id) as BuildCard
 	if card == null:
 		return
-	if card.cost > _money:
+	if _card_cost(card) > _money:
 		insufficient_funds.emit()
 		_shake(_money_plate)
 		_shake(_cost_row)
@@ -451,6 +525,13 @@ func _center_frame() -> void:
 	var origin: Vector2 = get_global_transform_with_canvas().origin
 	_dim.position = -origin
 	_dim.size = screen
+	var margin: float = 8.0
 	_frame_base = (((screen - _frame.size) * 0.5) - origin).round()
+	var min_pos: Vector2 = Vector2(margin, margin) - origin
+	var max_pos: Vector2 = screen - _frame.size - Vector2(margin, margin) - origin
+	_frame_base = Vector2(
+		clampf(_frame_base.x, min_pos.x, maxf(max_pos.x, min_pos.x)),
+		clampf(_frame_base.y, min_pos.y, maxf(max_pos.y, min_pos.y))
+	)
 	if _tween == null or not _tween.is_running():
 		_frame.position = _frame_base

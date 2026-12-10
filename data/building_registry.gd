@@ -19,6 +19,7 @@ const BUILDINGS: Dictionary = {
 		"max_health": 400, "cost": 1500, "prototype_cost": 1500, "defense": 15,
 		"construction_time": 25.0, "unique": true,
 		"upgrade_cost": 4500, "upgrade_costs": [4500, 8000], "max_upgrade_level": 2,
+		"jump_upgrade_costs": {"1>3": 10500},
 		"upgrade_time": 35.0, "upgrade_health_bonus": 200,
 		"footprint": Vector2i(2, 2), "base_clearance_radius": 140.0,
 		"combat_status": "NON_COMBAT", "ui_stats_status": SCREENSHOT_CONFIRMED,
@@ -41,6 +42,7 @@ const BUILDINGS: Dictionary = {
 	157: {
 		"name": "laser_tower", "display_name": "Лазерная башня", "help_name": "Лазерная башня",
 		"max_health": 15000, "cost": 250, "prototype_cost": 600,
+		"max_upgrade_level": 2, "upgrade_cost": 1000, "upgrade_costs": [1000, 1500],
 		"footprint": Vector2i(1, 1), "base_clearance_radius": 110.0, "requires_building": 151,
 		"combat_status": "SPECIAL_ZERO_HP_EFFECT", "status": ORIGINAL_CONFIRMED,
 		"scene_path": "res://scenes/graybox/graybox_laser_tower.tscn"
@@ -113,3 +115,96 @@ static func prototype_cost(building_id: int) -> int:
 static func footprint(building_id: int) -> Vector2i:
 	var data: Dictionary = profile(building_id)
 	return data.get("footprint", Vector2i(2, 2)) as Vector2i
+
+## Время стройки по умолчанию — как в _start_construction (graybox_vertical_slice.gd).
+const SMALL_CONSTRUCTION_TIME: float = 2.0
+const LARGE_CONSTRUCTION_TIME: float = 3.0
+const LARGE_CONSTRUCTION_IDS: Array[int] = [151, 157]
+## Скидка при пропуске улучшений: 75% от их суммы.
+const DIRECT_BUILD_DISCOUNT: float = 0.75
+## Шаг улучшения по умолчанию, если в профиле нет цен (как upgrade_cost в graybox_tower.gd).
+const DEFAULT_UPGRADE_COST: int = 150
+const DEFAULT_MAX_UPGRADE_LEVEL: int = 2
+
+static func _default_construction_time(building_id: int) -> float:
+	return LARGE_CONSTRUCTION_TIME if LARGE_CONSTRUCTION_IDS.has(building_id) else SMALL_CONSTRUCTION_TIME
+
+static func _construction_time(building_id: int) -> float:
+	return float(profile(building_id).get("construction_time", _default_construction_time(building_id)))
+
+static func _upgrade_time(building_id: int) -> float:
+	return float(profile(building_id).get("upgrade_time", _default_construction_time(building_id)))
+
+static func _upgrade_costs(building_id: int) -> Array:
+	var data: Dictionary = profile(building_id)
+	var costs: Variant = data.get("upgrade_costs", [])
+	if costs is Array and not (costs as Array).is_empty():
+		return costs
+	var single: int = int(data.get("upgrade_cost", 0))
+	if single > 0:
+		return [single]
+	var max_level: int = int(data.get("max_upgrade_level", DEFAULT_MAX_UPGRADE_LEVEL))
+	if max_level > 0:
+		return [DEFAULT_UPGRADE_COST, DEFAULT_UPGRADE_COST]
+	return []
+
+## Цена постройки сразу на уровне L (1..3): prototype_cost + 75% суммы пропущенных улучшений.
+static func direct_build_cost(building_id: int, level: int) -> int:
+	level = clampi(level, 1, 3)
+	var data: Dictionary = profile(building_id)
+	var base: int = prototype_cost(building_id)
+	if level <= 1:
+		return base
+	var override: Variant = data.get("direct_build_costs", [])
+	if override is Array and (override as Array).size() >= level - 1:
+		return int((override as Array)[level - 2])
+	var costs: Array = _upgrade_costs(building_id)
+	var skipped: int = 0
+	for index: int in range(level - 1):
+		if index < costs.size():
+			skipped += int(costs[index])
+	return base + roundi(DIRECT_BUILD_DISCOUNT * float(skipped))
+
+## Время постройки сразу на уровне L (1..3): construction_time + 75% * upgrade_time * (L-1).
+static func direct_build_time(building_id: int, level: int) -> int:
+	level = clampi(level, 1, 3)
+	var data: Dictionary = profile(building_id)
+	if level <= 1:
+		return roundi(_construction_time(building_id))
+	var override: Variant = data.get("direct_build_times", [])
+	if override is Array and (override as Array).size() >= level - 1:
+		return roundi(float((override as Array)[level - 2]))
+	return roundi(_construction_time(building_id) + DIRECT_BUILD_DISCOUNT * _upgrade_time(building_id) * float(level - 1))
+
+## Прыжок существующего здания с A на B: B-A>=2 — со скидкой, B-A=1 — обычная модернизация.
+static func jump_upgrade_cost(building_id: int, from_level: int, to_level: int) -> int:
+	from_level = clampi(from_level, 1, 3)
+	to_level = clampi(to_level, 1, 3)
+	var steps: int = to_level - from_level
+	if steps <= 0:
+		return 0
+	var jump_override: Variant = profile(building_id).get("jump_upgrade_costs", {})
+	if jump_override is Dictionary:
+		var key: String = "%d>%d" % [from_level, to_level]
+		if (jump_override as Dictionary).has(key):
+			return int((jump_override as Dictionary)[key])
+	var costs: Array = _upgrade_costs(building_id)
+	if steps == 1:
+		var index: int = from_level - 1
+		return int(costs[index]) if index < costs.size() else 0
+	var skipped: int = 0
+	for index: int in range(from_level - 1, to_level - 1):
+		if index < costs.size():
+			skipped += int(costs[index])
+	return roundi(DIRECT_BUILD_DISCOUNT * float(skipped))
+
+## Время прыжка существующего здания: B-A>=2 — 75% * upgrade_time * (B-A), B-A=1 — обычная модернизация.
+static func jump_upgrade_time(building_id: int, from_level: int, to_level: int) -> int:
+	from_level = clampi(from_level, 1, 3)
+	to_level = clampi(to_level, 1, 3)
+	var steps: int = to_level - from_level
+	if steps <= 0:
+		return 0
+	if steps == 1:
+		return roundi(_upgrade_time(building_id))
+	return roundi(DIRECT_BUILD_DISCOUNT * _upgrade_time(building_id) * float(steps))

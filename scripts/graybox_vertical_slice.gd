@@ -236,6 +236,10 @@ var action_charges: Dictionary = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0
 var unlocked_action_ids: Array[int] = []
 var researched: Dictionary = {}
 var unlocked_building_ids: Array[int] = BUILDING_REGISTRY.INITIAL_IDS.duplicate()
+## Достигнутый уровень по каждому типу здания (building_id -> 1..3). Сбрасывается в начале партии.
+var max_level_reached: Dictionary = {}
+## Выбранный в палитре уровень будущего здания (1..3). Имеет смысл, пока тип открыт до этого уровня.
+var selected_build_level: int = 1
 var notice_queue: Array[String] = []
 var notice_open: bool = false
 var tower_cells: Dictionary = {}
@@ -1043,6 +1047,7 @@ func _add_ground_detail_layer() -> void:
 
 
 func _ready() -> void:
+	max_level_reached.clear()
 	_add_ground_detail_layer()
 	_ensure_hud_compatibility()
 	_setup_debug_controls()
@@ -1185,6 +1190,7 @@ func _on_palette_confirmed(building_id: int) -> void:
 		return
 	if BUILD_PALETTE_SUPPORTED_IDS.has(building_id):
 		selected_building_id = building_id
+	selected_build_level = clampi(build_palette_popup.selected_level, 1, unlocked_level(building_id))
 	var local_world: Vector2 = entities.to_local(pending_build_screen_position)
 	local_world = _slice_world_from_cell(pending_build_cell)
 	build_palette_popup.visible = false
@@ -1202,6 +1208,7 @@ func _close_build_palette() -> void:
 	build_palette_popup.visible = false
 	build_picker_open = false
 	pending_build_cell = Vector2i(-1, -1)
+	selected_build_level = 1
 
 ## Покупка без денег: трясём плашку денег в HUD (попап и карточка сообщают об этом сигналом).
 func _on_hud_money_short() -> void:
@@ -1605,7 +1612,7 @@ func _update_minimap() -> void:
 	minimap_base_marker.position = Vector2(clampf(marker_origin.x, 0.0, minimap_size.x - marker_size.x), clampf(marker_origin.y, 0.0, minimap_size.y - marker_size.y))
 	minimap_base_marker.size = marker_size
 
-func _start_construction(tower: GrayboxTower, is_upgrade: bool = false) -> void:
+func _start_construction(tower: GrayboxTower, is_upgrade: bool = false, duration_override: float = -1.0) -> void:
 	var large_building: bool = tower.building_id == ENERGY_STATION_ID or tower.building_id == LASER_TOWER_ID
 	tower.combat_enabled = false
 	if tower is GrayboxEnergyStation:
@@ -1620,6 +1627,8 @@ func _start_construction(tower: GrayboxTower, is_upgrade: bool = false) -> void:
 	var default_duration: float = LARGE_CONSTRUCTION_TIME if large_building else SMALL_CONSTRUCTION_TIME
 	var duration_key: String = "upgrade_time" if is_upgrade else "construction_time"
 	var duration: float = float(profile.get(duration_key, default_duration))
+	if duration_override >= 0.0:
+		duration = duration_override
 	if not is_upgrade and is_instance_valid(tower.ground_decal):
 		tower.ground_decal.appear(duration)
 	# Новая площадка (студия v2): для постройки и модернизации, если конфиг и арт на месте.
@@ -1740,8 +1749,16 @@ func _process_construction(delta: float) -> void:
 	for tower: GrayboxTower in completed:
 		var completed_state: Dictionary = construction_states.get(tower, {}) as Dictionary
 		construction_states.erase(tower)
+		_record_max_level(tower.building_id, tower.upgrade_level + 1)
 		_update_tower_info()
 		_update_hud("Модернизация завершена" if bool(completed_state.get("is_upgrade", false)) else "Строительство завершено")
+
+## Достигнутый (открытый) уровень типа здания: 1, пока типа ещё нет.
+func unlocked_level(building_id: int) -> int:
+	return int(max_level_reached.get(building_id, 1))
+
+func _record_max_level(building_id: int, level: int) -> void:
+	max_level_reached[building_id] = maxi(unlocked_level(building_id), clampi(level, 1, 3))
 
 func _initialize_fog_mask() -> void:
 	fog_mask_image = Image.create(FOG_MASK_SIZE, FOG_MASK_SIZE, false, Image.FORMAT_RGBA8)
@@ -1946,7 +1963,7 @@ func _process(_delta: float) -> void:
 	base_bar.value = base.health
 	_update_action_buttons()
 	_update_building_palette()
-	build_button.disabled = (not build_mode and (not SUPPORTED_BUILDING_IDS.has(selected_building_id) or credits < _build_cost(selected_building_id) or base_selected))
+	build_button.disabled = (not build_mode and (not SUPPORTED_BUILDING_IDS.has(selected_building_id) or credits < _build_cost_at(selected_building_id, selected_build_level) or base_selected))
 	_update_build_preview()
 	_update_map_edge_indicators()
 	_update_minimap()
@@ -2260,6 +2277,7 @@ func _on_cancel_build_button_pressed() -> void:
 	placement_preview_cell = Vector2i(-1, -1)
 	placement_preview_valid = false
 	build_preview.visible = false
+	selected_build_level = 1
 	_update_selected_building()
 	_update_hud("Размещение отменено")
 
@@ -2286,13 +2304,22 @@ func _update_build_preview() -> void:
 	placement_preview_valid = _can_build_at(local_position, cell)
 	build_preview.color = Color(0.2, 0.9, 0.45, 0.55) if placement_preview_valid else Color(0.95, 0.2, 0.2, 0.5)
 	build_button.text = "Выбери клетку" if not placement_preview_valid else "Разместить здесь"
-	build_button.disabled = not SUPPORTED_BUILDING_IDS.has(selected_building_id) or credits < _build_cost(selected_building_id)
+	build_button.disabled = not SUPPORTED_BUILDING_IDS.has(selected_building_id) or credits < _build_cost_at(selected_building_id, selected_build_level)
 
 func _build_cost(building_id: int) -> int:
 	var profile: Dictionary = BUILDING_REGISTRY.profile(building_id)
 	if profile.is_empty():
 		return TEMPORARY_TOWER_COST
 	return BUILDING_REGISTRY.prototype_cost(building_id)
+
+## Цена постройки сразу на уровне level (1..3). Уровень 1 = обычная цена.
+func _build_cost_at(building_id: int, level: int) -> int:
+	level = clampi(level, 1, 3)
+	if level <= 1:
+		return _build_cost(building_id)
+	if BUILDING_REGISTRY.profile(building_id).is_empty():
+		return _build_cost(building_id)
+	return BUILDING_REGISTRY.direct_build_cost(building_id, level)
 
 func _building_footprint(building_id: int) -> Vector2i:
 	return BUILDING_REGISTRY.footprint(building_id)
@@ -2352,7 +2379,7 @@ func _register_rock_formations() -> void:
 		RockPlacement.block_rock_on_grid(grid, rock.blocking_ellipse_in_world())
 
 func _can_build_at(local_position: Vector2, cell: Vector2i) -> bool:
-	if not SUPPORTED_BUILDING_IDS.has(selected_building_id) or credits < _build_cost(selected_building_id):
+	if not SUPPORTED_BUILDING_IDS.has(selected_building_id) or credits < _build_cost_at(selected_building_id, selected_build_level):
 		return false
 	var selected_profile: Dictionary = BUILDING_REGISTRY.profile(selected_building_id)
 	if bool(selected_profile.get("unique", false)) and _has_energy_station():
@@ -2414,7 +2441,7 @@ func _update_action_buttons() -> void:
 		_refresh_building_card(has_tower, has_base, selected_sell_refund, selected_repair_cost, tower_repairing or base_repairing, tower_constructing)
 	else:
 		building_card.close()
-	build_button.disabled = not SUPPORTED_BUILDING_IDS.has(selected_building_id) or credits < _build_cost(selected_building_id)
+	build_button.disabled = not SUPPORTED_BUILDING_IDS.has(selected_building_id) or credits < _build_cost_at(selected_building_id, selected_build_level)
 
 ## Данные карточки здания (U4): имя, иконка, уровень, ОЖ, статы со сравнением следующего уровня, прогресс и кнопки.
 func _refresh_building_card(has_tower: bool, has_base: bool, sell_refund: int, repair_cost: int, repairing: bool, constructing: bool) -> void:
@@ -2567,6 +2594,7 @@ func _finish_base_upgrade() -> void:
 	base_upgrade_state = {}
 	base.visual_end_upgrade()
 	base_upgrade_level = mini(base_upgrade_level + 1, 3)
+	_record_max_level(base.building_id, base_upgrade_level)
 	base.set_visual_level(base_upgrade_level)
 	for building_id: int in [157, 167, 169, 159]:
 		if base_upgrade_level >= 2 and not unlocked_building_ids.has(building_id):
@@ -2753,6 +2781,10 @@ func _palette_entries() -> Array[Dictionary]:
 			stats["attack"] = float(registry_profile["attack"])
 		if registry_profile.has("radius"):
 			stats["range"] = float(registry_profile["radius"])
+		var available_levels: int = unlocked_level(building_id)
+		var level_costs: Array[int] = []
+		for level: int in range(1, available_levels + 1):
+			level_costs.append(_build_cost_at(building_id, level))
 		entries.append({
 			"id": building_id,
 			"name": _display_building_name(building_id, str(balance_profile.get("name", "Постройка"))),
@@ -2760,6 +2792,8 @@ func _palette_entries() -> Array[Dictionary]:
 			"icon": _building_icon(building_id, 0),
 			"locked_reason": reason,
 			"stats": stats,
+			"unlocked_level": available_levels,
+			"level_costs": level_costs,
 		})
 	return entries
 
@@ -2802,7 +2836,7 @@ func _try_build_tower(screen_position: Vector2) -> void:
 	if not SUPPORTED_BUILDING_IDS.has(selected_building_id):
 		_update_hud("Selected building has no graybox scene yet")
 		return
-	if credits < _build_cost(selected_building_id):
+	if credits < _build_cost_at(selected_building_id, selected_build_level):
 		_on_hud_money_short()
 		_update_hud("Недостаточно ресурсов [TEMPORARY_BALANCE]")
 		return
@@ -2825,6 +2859,8 @@ func _try_build_tower(screen_position: Vector2) -> void:
 		_update_hud("Эта клетка занята или недоступна")
 		return
 	var building_scene: PackedScene = _scene_for_building(selected_building_id)
+	var build_level: int = clampi(selected_build_level, 1, unlocked_level(selected_building_id))
+	var build_price: int = _build_cost_at(selected_building_id, build_level)
 	var tower: GrayboxTower = building_scene.instantiate() as GrayboxTower
 	tower.building_id = selected_building_id
 	tower.position = _building_world_position(cell, selected_building_id)
@@ -2838,17 +2874,25 @@ func _try_build_tower(screen_position: Vector2) -> void:
 	tower_cells[tower] = cell
 	tower_footprints[tower] = _clearance_cells(cell, selected_building_id)
 	towers_built += 1
-	_start_construction(tower)
+	# Сразу нужный уровень: вид и характеристики включаются до снимка видимости в _start_construction,
+	# а само здание всё равно скрыто до конца таймера стройки.
+	for _step: int in range(build_level - 1):
+		tower.upgrade(false)
+	var build_duration: float = -1.0
+	if build_level > 1:
+		build_duration = float(BUILDING_REGISTRY.direct_build_time(selected_building_id, build_level))
+	_start_construction(tower, false, build_duration)
 	for footprint_cell: Vector2i in tower_footprints[tower] as Array[Vector2i]:
 		grid.set_occupied(footprint_cell, true)
-	credits -= _build_cost(selected_building_id)
-	_hud_spend(_build_cost(selected_building_id))
+	credits -= build_price
+	_hud_spend(build_price)
 	_refresh_progression_ui()
 	build_mode = false
 	cancel_build_button.visible = false
 	placement_preview_cell = Vector2i(-1, -1)
 	placement_preview_valid = false
 	build_preview.visible = false
+	selected_build_level = 1
 	_update_selected_building()
 	var placed_profile: Dictionary = GameBalance.BUILDINGS.get(selected_building_id, {})
 	_update_hud("%s built at cell %s" % [str(placed_profile.get("name", "building")).replace("_", " "), cell])
