@@ -39,10 +39,32 @@ func test_registry_original_prices_153_159_167_169() -> void:
 func test_registry_jump_costs_153_159_167_169() -> void:
 	assert(REGISTRY.jump_upgrade_cost(153, 1, 2) == 1400)
 	assert(REGISTRY.jump_upgrade_cost(153, 2, 3) == 1800)
-	assert(REGISTRY.jump_upgrade_cost(153, 1, 3) == 2400)
-	assert(REGISTRY.jump_upgrade_cost(159, 1, 3) == 1275)
-	assert(REGISTRY.jump_upgrade_cost(167, 1, 3) == 2625)
-	assert(REGISTRY.jump_upgrade_cost(169, 1, 3) == 750)
+	assert(REGISTRY.jump_upgrade_cost(153, 1, 3) == 2750)
+	assert(REGISTRY.jump_upgrade_cost(159, 1, 3) == 1475)
+	assert(REGISTRY.jump_upgrade_cost(167, 1, 3) == 2975)
+	assert(REGISTRY.jump_upgrade_cost(169, 1, 3) == 850)
+
+func test_registry_original_times_and_jumps() -> void:
+	assert(is_equal_approx(REGISTRY.direct_build_time(163, 1), 5.0))
+	assert(is_equal_approx(REGISTRY.direct_build_time(163, 2), 7.25))
+	assert(is_equal_approx(REGISTRY.direct_build_time(163, 3), 9.5))
+	assert(is_equal_approx(REGISTRY.jump_upgrade_time(163, 1, 3), 5.25))
+	assert(is_equal_approx(REGISTRY.direct_build_time(151, 2), 51.25))
+	assert(is_equal_approx(REGISTRY.direct_build_time(151, 3), 88.75))
+	assert(is_equal_approx(REGISTRY.jump_upgrade_time(151, 1, 3), 72.5))
+	assert(is_equal_approx(REGISTRY.jump_upgrade_cost(151, 1, 3), 10500))
+	assert(is_equal_approx(REGISTRY.direct_build_time(157, 2), 12.5))
+	assert(is_equal_approx(REGISTRY.direct_build_time(157, 3), 17.0))
+	assert(is_equal_approx(REGISTRY.jump_upgrade_time(157, 1, 3), 10.5))
+	assert(is_equal_approx(REGISTRY.jump_upgrade_cost(157, 1, 3), 2125))
+
+func test_registry_upgrade_time_for_level() -> void:
+	assert(is_equal_approx(REGISTRY.upgrade_time_for_level(163, 2), 3.0))
+	assert(is_equal_approx(REGISTRY.upgrade_time_for_level(163, 3), 3.0))
+	assert(is_equal_approx(REGISTRY.upgrade_time_for_level(151, 2), 35.0))
+	assert(is_equal_approx(REGISTRY.upgrade_time_for_level(151, 3), 50.0))
+	assert(is_equal_approx(REGISTRY.upgrade_time_for_level(157, 2), 6.0))
+	assert(is_equal_approx(REGISTRY.upgrade_time_for_level(157, 3), 6.0))
 
 func test_registry_untouched_costs() -> void:
 	assert(REGISTRY.direct_build_cost(163, 1) == 500)

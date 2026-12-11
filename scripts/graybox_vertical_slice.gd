@@ -1626,8 +1626,12 @@ func _start_construction(tower: GrayboxTower, is_upgrade: bool = false, duration
 			(child as CanvasItem).visible = false
 	var profile: Dictionary = BUILDING_REGISTRY.profile(tower.building_id)
 	var default_duration: float = LARGE_CONSTRUCTION_TIME if large_building else SMALL_CONSTRUCTION_TIME
-	var duration_key: String = "upgrade_time" if is_upgrade else "construction_time"
-	var duration: float = float(profile.get(duration_key, default_duration))
+	var duration: float
+	if is_upgrade:
+		var target: int = target_level if target_level > 0 else tower.upgrade_level + 2
+		duration = BUILDING_REGISTRY.upgrade_time_for_level(tower.building_id, target)
+	else:
+		duration = float(profile.get("construction_time", default_duration))
 	if duration_override >= 0.0:
 		duration = duration_override
 	if not is_upgrade and is_instance_valid(tower.ground_decal):
@@ -2913,7 +2917,7 @@ func _try_build_tower(screen_position: Vector2) -> void:
 		tower.upgrade(false)
 	var build_duration: float = -1.0
 	if build_level > 1:
-		build_duration = float(BUILDING_REGISTRY.direct_build_time(selected_building_id, build_level))
+		build_duration = BUILDING_REGISTRY.direct_build_time(selected_building_id, build_level)
 	_start_construction(tower, false, build_duration)
 	for footprint_cell: Vector2i in tower_footprints[tower] as Array[Vector2i]:
 		grid.set_occupied(footprint_cell, true)
@@ -3343,7 +3347,7 @@ func _on_jump_upgrade_pressed() -> void:
 		_on_hud_money_short()
 		_update_hud("Not enough credits for upgrade [TEMPORARY_BALANCE]")
 		return
-	var jump_time: float = float(BUILDING_REGISTRY.jump_upgrade_time(selected_tower.building_id, current_level, jump_level))
+	var jump_time: float = BUILDING_REGISTRY.jump_upgrade_time(selected_tower.building_id, current_level, jump_level)
 	credits -= jump_price
 	_hud_spend(jump_price)
 	selected_tower.add_investment(jump_price)
