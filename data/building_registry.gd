@@ -41,7 +41,9 @@ const BUILDINGS: Dictionary = {
 	},
 	157: {
 		"name": "laser_tower", "display_name": "Лазерная башня", "help_name": "Лазерная башня",
-		"max_health": 15000, "cost": 250, "prototype_cost": 600,
+		"max_health": 125, "cost": 250, "prototype_cost": 600,
+		"defense": 10, "attack": 6, "radius": 3,
+		"level_health": [125, 175, 300], "level_attack": [6, 10, 15],
 		"max_upgrade_level": 2, "upgrade_cost": 1000, "upgrade_costs": [1000, 1500],
 		"footprint": Vector2i(1, 1), "base_clearance_radius": 110.0, "requires_building": 151,
 		"combat_status": "SPECIAL_ZERO_HP_EFFECT", "status": ORIGINAL_CONFIRMED,
@@ -111,6 +113,10 @@ static func display_name(building_id: int) -> String:
 static func prototype_cost(building_id: int) -> int:
 	var data: Dictionary = profile(building_id)
 	return int(data.get("prototype_cost", data.get("cost", 0)))
+
+## Дальность в px по отображаемому радиусу: Р2=150, Р3=180, +30 px за каждый шаг.
+static func attack_range_for_radius(radius: float) -> float:
+	return 90.0 + 30.0 * radius
 
 static func footprint(building_id: int) -> Vector2i:
 	var data: Dictionary = profile(building_id)

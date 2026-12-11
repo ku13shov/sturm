@@ -2503,7 +2503,10 @@ func _refresh_building_card(has_tower: bool, has_base: bool, sell_refund: int, r
 		data["health"] = tower.health
 		data["max_health"] = tower.max_health
 		var health_stat: Dictionary = {"key": "health", "value": tower.max_health}
-		if can_upgrade and float(profile.get("upgrade_health_bonus", 0.0)) > 0.0:
+		var health_levels: Variant = profile.get("level_health", [])
+		if can_upgrade and health_levels is Array and (health_levels as Array).size() > tower.upgrade_level + 1:
+			health_stat["next"] = float((health_levels as Array)[tower.upgrade_level + 1])
+		elif can_upgrade and float(profile.get("upgrade_health_bonus", 0.0)) > 0.0:
 			health_stat["next"] = tower.max_health + float(profile.get("upgrade_health_bonus", 0.0))
 		stats.append(health_stat)
 		if profile.has("defense"):
@@ -2513,7 +2516,10 @@ func _refresh_building_card(has_tower: bool, has_base: bool, sell_refund: int, r
 			stats.append(defense_stat)
 		if profile.has("attack"):
 			var attack_stat: Dictionary = {"key": "attack", "value": tower.damage}
-			if can_upgrade:
+			var attack_levels: Variant = profile.get("level_attack", [])
+			if can_upgrade and attack_levels is Array and (attack_levels as Array).size() > tower.upgrade_level + 1:
+				attack_stat["next"] = float((attack_levels as Array)[tower.upgrade_level + 1])
+			elif can_upgrade:
 				var attack_bonus: float = float(profile.get("upgrade_attack_bonus", 0.0))
 				attack_stat["next"] = tower.damage + attack_bonus if attack_bonus > 0.0 else tower.damage * 1.5
 			stats.append(attack_stat)

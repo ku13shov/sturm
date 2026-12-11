@@ -79,7 +79,11 @@ func _ready() -> void:
 	if not upgrade_costs.is_empty():
 		upgrade_cost = upgrade_costs[0]
 	defense_value = float(profile.get("defense", 0.0))
-	radius_value = float(profile.get("radius", attack_range))
+	if profile.has("radius"):
+		radius_value = float(profile["radius"])
+		attack_range = BuildingRegistry.attack_range_for_radius(radius_value)
+	else:
+		radius_value = attack_range
 	var circle_points: PackedVector2Array = PackedVector2Array()
 	for index: int in range(32):
 		var angle: float = TAU * float(index) / 32.0

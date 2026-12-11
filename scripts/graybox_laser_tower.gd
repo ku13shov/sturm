@@ -30,9 +30,30 @@ var _power_scan_t := 0.0
 
 func _ready() -> void:
 	super._ready()
+	_apply_profile_level_stats(false)
 	_setup_laser_visual()
 	_add_laser_decal()
 	_refresh_power()
+
+
+## Характеристики по уровню из профиля: ОЖ и атака заданы массивами, защита/радиус постоянны.
+## gain_health = true при модернизации: разница ОЖ добавляется к текущему здоровью.
+func _apply_profile_level_stats(gain_health: bool) -> void:
+	var level: int = clampi(upgrade_level + 1, 1, 3)
+	var healths: Variant = profile.get("level_health", [])
+	if healths is Array and (healths as Array).size() >= level:
+		var target_max: float = float((healths as Array)[level - 1])
+		if target_max > 0.0 and not is_equal_approx(target_max, max_health):
+			if gain_health:
+				health += maxf(target_max - max_health, 0.0)
+			max_health = target_max
+			health = clampf(health, 0.0, max_health)
+			health_changed.emit(health, max_health)
+	var attacks: Variant = profile.get("level_attack", [])
+	if attacks is Array and (attacks as Array).size() >= level:
+		damage = float((attacks as Array)[level - 1])
+	radius_value = float(profile.get("radius", radius_value))
+	defense_value = float(profile.get("defense", defense_value))
 
 
 ## Пока в группе энергостанций нет живой построенной станции, башня отключена.
@@ -156,8 +177,10 @@ func repair_by(amount: float) -> void:
 ## Уровень модернизации 0..2 -> вид 1..3. Стройка вызывает upgrade() в начале финала, пока здание скрыто.
 func upgrade(animate_visual: bool = true) -> bool:
 	var ok: bool = super.upgrade(animate_visual)
-	if ok and _visual_active():
-		laser_visual.set_level(upgrade_level + 1)
-		upgrade_accent.visible = false
-		repair_fx_offset = Vector2(0.0, VISUAL_DROP_PX - laser_visual.top_offset_px() * REPAIR_FX_HEIGHT_K)
+	if ok:
+		_apply_profile_level_stats(true)
+		if _visual_active():
+			laser_visual.set_level(upgrade_level + 1)
+			upgrade_accent.visible = false
+			repair_fx_offset = Vector2(0.0, VISUAL_DROP_PX - laser_visual.top_offset_px() * REPAIR_FX_HEIGHT_K)
 	return ok
