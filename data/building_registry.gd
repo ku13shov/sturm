@@ -17,6 +17,7 @@ const PLAYABLE_IDS: Array[int] = [151, 153, 163, 157, 167, 169, 159]
 const BUILDINGS: Dictionary = {
 	151: {
 		"name": "energy_station", "display_name": "Энергостанция", "help_name": "Энергостанция",
+		"requires": [[155, 1]],
 		"max_health": 400, "cost": 1500, "prototype_cost": 1500, "defense": 15,
 		"construction_time": 25.0, "unique": true,
 		"upgrade_cost": 4500, "upgrade_costs": [4500, 8000], "max_upgrade_level": 2,
@@ -27,6 +28,7 @@ const BUILDINGS: Dictionary = {
 	},
 	153: {
 		"name": "fire_tower", "display_name": "Огневая башня", "help_name": "Огневая башня",
+		"requires": [[175, 1]],
 		"max_health": 200, "level_health": [200, 300, 400],
 		"cost": 1000, "prototype_cost": 1000,
 		"upgrade_cost": 1400, "upgrade_costs": [1400, 1800], "max_upgrade_level": 2,
@@ -47,17 +49,19 @@ const BUILDINGS: Dictionary = {
 	},
 	157: {
 		"name": "laser_tower", "display_name": "Лазерная башня", "help_name": "Лазерная башня",
+		"requires": [[155, 1], [151, 1]],
 		"max_health": 125, "cost": 600, "prototype_cost": 600,
 		"defense": 10, "attack": 6, "radius": 3,
 		"level_health": [125, 175, 300], "level_attack": [6, 10, 15],
 		"max_upgrade_level": 2, "upgrade_cost": 1000, "upgrade_costs": [1000, 1500],
 		"construction_time": 8.0, "upgrade_time": 6.0, "upgrade_times": [6.0, 6.0],
-		"footprint": Vector2i(1, 1), "base_clearance_radius": 110.0, "requires_building": 151,
+		"footprint": Vector2i(1, 1), "base_clearance_radius": 110.0,
 		"combat_status": "SPECIAL_ZERO_HP_EFFECT", "status": ORIGINAL_CONFIRMED,
 		"scene_path": "res://scenes/graybox/graybox_laser_tower.tscn"
 	},
 	159: {
 		"name": "beacon", "display_name": "Маяк", "help_name": "Маяк",
+		"requires": [[155, 2]],
 		"max_health": 200, "level_health": [200, 250, 300],
 		"cost": 700, "prototype_cost": 700,
 		"upgrade_cost": 800, "upgrade_costs": [800, 900], "max_upgrade_level": 2,
@@ -69,6 +73,7 @@ const BUILDINGS: Dictionary = {
 	},
 	161: {
 		"name": "assault_gun", "display_name": "Штурмовое орудие", "help_name": "Штурмовое орудие",
+		"requires": [[175, 3], [155, 3]],
 		"max_health": 175, "level_health": [175, 250, 325],
 		"cost": 2500, "prototype_cost": 2500,
 		"upgrade_cost": 2800, "upgrade_costs": [2800, 3000], "max_upgrade_level": 2,
@@ -79,6 +84,7 @@ const BUILDINGS: Dictionary = {
 	},
 	163: {
 		"name": "soldiers", "display_name": "Солдаты", "help_name": "Солдаты",
+		"requires": [[155, 1]],
 		"max_health": 80, "cost": 500, "prototype_cost": 500, "upgrade_cost": 600,
 		"upgrade_costs": [600, 1000], "max_upgrade_level": 2,
 		"construction_time": 5.0, "upgrade_time": 3.0, "upgrade_times": [3.0, 3.0],
@@ -90,6 +96,7 @@ const BUILDINGS: Dictionary = {
 	},
 	165: {
 		"name": "minefield", "display_name": "Минное поле", "help_name": "Минное поле",
+		"requires": [[151, 1], [175, 2]],
 		"max_health": 75, "level_health": [75, 75, 75],
 		"cost": 400, "prototype_cost": 400,
 		"upgrade_cost": 500, "upgrade_costs": [500, 800], "max_upgrade_level": 2,
@@ -101,6 +108,7 @@ const BUILDINGS: Dictionary = {
 	},
 	167: {
 		"name": "plasma_tower", "display_name": "Плазменная башня", "help_name": "Плазменная башня",
+		"requires": [[175, 1], [151, 2]],
 		"max_health": 150, "level_health": [150, 200, 250],
 		"cost": 1500, "prototype_cost": 1500,
 		"upgrade_cost": 1400, "upgrade_costs": [1400, 2100], "max_upgrade_level": 2,
@@ -113,6 +121,7 @@ const BUILDINGS: Dictionary = {
 	},
 	169: {
 		"name": "radar_tower", "display_name": "Радарная вышка", "help_name": "Радарная вышка",
+		"requires": [[173, 1]],
 		"max_health": 150, "level_health": [150, 300, 500],
 		"cost": 600, "prototype_cost": 600,
 		"upgrade_cost": 400, "upgrade_costs": [400, 600], "max_upgrade_level": 2,
@@ -124,6 +133,7 @@ const BUILDINGS: Dictionary = {
 	},
 	171: {
 		"name": "satellite", "display_name": "Сателлит", "help_name": "Сателлит",
+		"requires": [[173, 3]],
 		"max_health": 100, "level_health": [100, 150, 200],
 		"cost": 2500, "prototype_cost": 2500,
 		"upgrade_cost": 2500, "upgrade_costs": [2500, 2500], "max_upgrade_level": 2,
@@ -134,14 +144,53 @@ const BUILDINGS: Dictionary = {
 	},
 	173: {
 		"name": "communication_center", "display_name": "Центр коммуникации", "help_name": "Центр коммуникации",
+		"requires": [[155, 3]],
 		"max_health": 600, "level_health": [600, 800, 1000],
 		"cost": 3000, "prototype_cost": 3000,
 		"upgrade_cost": 9000, "upgrade_costs": [9000, 12000], "max_upgrade_level": 2,
 		"construction_time": 40.0, "upgrade_time": 50.0, "upgrade_times": [50.0, 75.0],
 		"defense": 20, "vision": 4,
 		"combat_status": ORIGINAL_CONFIRMED, "status": ORIGINAL_CONFIRMED
+	},
+	175: {
+		"name": "research_station", "display_name": "Станция исследования", "help_name": "Станция исследования",
+		"requires": [[155, 2]],
+		"max_health": 500, "level_health": [500, 700, 900],
+		"cost": 2000, "prototype_cost": 2000,
+		"upgrade_cost": 6000, "upgrade_costs": [6000, 10000], "max_upgrade_level": 2,
+		"construction_time": 30.0, "upgrade_time": 40.0, "upgrade_times": [40.0, 60.0],
+		"defense": 20, "vision": 4,
+		"footprint": Vector2i(2, 2), "base_clearance_radius": 110.0,
+		"combat_status": "NON_COMBAT", "status": ORIGINAL_CONFIRMED
+	},
+	177: {
+		"name": "tesla_tower", "display_name": "Башня Теслы", "help_name": "Башня Теслы",
+		"requires": [[175, 2], [151, 3], [155, 3]],
+		"max_health": 175, "level_health": [175, 250, 350],
+		"cost": 2000, "prototype_cost": 2000,
+		"upgrade_cost": 2200, "upgrade_costs": [2200, 3000], "max_upgrade_level": 2,
+		"construction_time": 15.0, "upgrade_time": 10.0, "upgrade_times": [10.0, 10.0],
+		"defense": 10, "level_damage": [[5, 2, 0], [6, 3, 0], [7, 4, 0]],
+		"level_attack": [7, 9, 11], "attack": 7, "radius": 4, "vision": 5,
+		"footprint": Vector2i(1, 1), "base_clearance_radius": 110.0,
+		"combat_status": UNRESOLVED, "status": ORIGINAL_CONFIRMED
+	},
+	179: {
+		"name": "uav", "display_name": "БПЛА", "help_name": "БПЛА",
+		"requires": [[175, 3], [173, 2]],
+		"max_health": 150, "level_health": [150, 225, 300],
+		"cost": 2500, "prototype_cost": 2500,
+		"upgrade_cost": 2800, "upgrade_costs": [2800, 3000], "max_upgrade_level": 2,
+		"construction_time": 13.0, "upgrade_time": 9.0, "upgrade_times": [9.0, 9.0],
+		"defense": 5, "level_damage": [[0, 0, 6], [0, 0, 9], [0, 0, 12]],
+		"level_attack": [6, 9, 12], "attack": 6, "radius": 3, "vision": 5,
+		"footprint": Vector2i(1, 1), "base_clearance_radius": 110.0,
+		"combat_status": UNRESOLVED, "status": ORIGINAL_CONFIRMED
 	}
 }
+
+static func requirements(building_id: int) -> Array:
+	return profile(building_id).get("requires", []) as Array
 
 static func profile(building_id: int) -> Dictionary:
 	return BUILDINGS.get(building_id, {}) as Dictionary

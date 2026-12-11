@@ -97,6 +97,35 @@ func test_registry_provides_soldier_construction_times() -> void:
 	assert(is_equal_approx(float(profile["construction_time"]), 5.0))
 	assert(is_equal_approx(float(profile["upgrade_time"]), 3.0))
 
+func test_registry_building_requirements() -> void:
+	assert(REGISTRY.requirements(155).is_empty())
+	assert(REGISTRY.requirements(151) == [[155, 1]])
+	assert(REGISTRY.requirements(163) == [[155, 1]])
+	assert(REGISTRY.requirements(157) == [[155, 1], [151, 1]])
+	assert(REGISTRY.requirements(167) == [[175, 1], [151, 2]])
+	assert(REGISTRY.requirements(175) == [[155, 2]])
+	assert(REGISTRY.requirements(177) == [[175, 2], [151, 3], [155, 3]])
+	assert(REGISTRY.requirements(179) == [[175, 3], [173, 2]])
+	assert(not REGISTRY.profile(157).has("requires_building"))
+
+func test_registry_new_profiles_175_177_179() -> void:
+	var research: Dictionary = REGISTRY.profile(175)
+	assert(research["display_name"] == "Станция исследования")
+	assert(research["level_health"] == [500, 700, 900])
+	assert(REGISTRY.footprint(175) == Vector2i(2, 2))
+	var tesla: Dictionary = REGISTRY.profile(177)
+	assert(tesla["level_health"] == [175, 250, 350])
+	assert(tesla["level_attack"] == [7, 9, 11])
+	assert(tesla["radius"] == 4)
+	assert(REGISTRY.footprint(177) == Vector2i(1, 1))
+	var uav: Dictionary = REGISTRY.profile(179)
+	assert(uav["level_health"] == [150, 225, 300])
+	assert(uav["level_attack"] == [6, 9, 12])
+	assert(REGISTRY.footprint(179) == Vector2i(1, 1))
+	assert(not REGISTRY.PALETTE_IDS.has(175))
+	assert(not REGISTRY.PLAYABLE_IDS.has(177))
+	assert(not REGISTRY.INITIAL_IDS.has(179))
+
 func test_registry_provides_current_footprints() -> void:
 	assert(REGISTRY.footprint(151) == Vector2i(2, 2))
 	assert(REGISTRY.footprint(163) == Vector2i(1, 1))

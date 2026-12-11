@@ -1999,7 +1999,7 @@ func _update_building_picker_unlocks() -> void:
 	for index: int in range(building_picker.item_count):
 		var building_id: int = building_picker.get_item_id(index)
 		var unique_already_built: bool = building_id == ENERGY_STATION_ID and _has_energy_station()
-		building_picker.set_item_disabled(index, not unlocked_building_ids.has(building_id) or unique_already_built)
+		building_picker.set_item_disabled(index, not _building_requirement_met(building_id) or unique_already_built)
 
 func _has_energy_station() -> bool:
 	for tower_node: Node in towers.get_children():
@@ -2008,28 +2008,62 @@ func _has_energy_station() -> bool:
 			return true
 	return false
 
-## Здание из поля requires_building (реестр) должно стоять живым и достроенным (первая стройка закончена).
-func _building_requirement_met(building_id: int) -> bool:
-	var required_id: int = int(BUILDING_REGISTRY.profile(building_id).get("requires_building", 0))
-	if required_id == 0:
-		return true
+## Текущий уровень здания типа X среди живых: максимум по постройкам.
+## Здание на первой стройке не считается, на модернизации считается со старым уровнем.
+## Энергостанция считается, только пока питает (is_powering()).
+func _current_building_level(building_id: int) -> int:
+	if building_id == CENTRAL_BASE_ID:
+		return base_upgrade_level if is_instance_valid(base) and base.health > 0.0 else 0
+	var best: int = 0
 	for tower_node: Node in towers.get_children():
 		var tower: GrayboxTower = tower_node as GrayboxTower
-		if not is_instance_valid(tower) or tower.is_queued_for_deletion() or tower.building_id != required_id:
+		if not is_instance_valid(tower) or tower.is_queued_for_deletion():
 			continue
+		if tower.building_id != building_id or tower.health <= 0.0:
+			continue
+		var level: int = tower.upgrade_level + 1
+		if construction_states.has(tower):
+			var state: Dictionary = construction_states[tower] as Dictionary
+			if not bool(state.get("is_upgrade", false)):
+				continue
+			var target: int = int(state.get("target_level", -1))
+			if target > 0:
+				level = mini(level, target - 1)
+			elif bool(state.get("upgraded", false)):
+				level -= 1
 		var station: GrayboxEnergyStation = tower as GrayboxEnergyStation
-		if station != null:
-			if station.is_powering():
-				return true
-		elif tower.health > 0.0 and not construction_states.has(tower):
-			return true
-	return false
+		if station != null and not station.is_powering():
+			continue
+		best = maxi(best, maxi(level, 0))
+	return best
+
+func _building_requirement_met(building_id: int) -> bool:
+	return _unmet_requirements(building_id).is_empty()
+
+## Пары [id, уровень] из реестра, которые сейчас не выполнены.
+func _unmet_requirements(building_id: int) -> Array[Dictionary]:
+	var unmet: Array[Dictionary] = []
+	for requirement: Variant in BUILDING_REGISTRY.requirements(building_id):
+		var pair: Array = requirement as Array
+		if pair.size() < 2:
+			continue
+		var required_id: int = int(pair[0])
+		var required_level: int = int(pair[1])
+		if _current_building_level(required_id) < required_level:
+			unmet.append({"id": required_id, "level": required_level})
+	return unmet
+
+func _format_requirements(unmet: Array[Dictionary]) -> String:
+	var parts: PackedStringArray = []
+	for item: Dictionary in unmet:
+		parts.append("%s ур.%d" % [BUILDING_REGISTRY.display_name(int(item["id"])), int(item["level"])])
+	return ", ".join(parts)
 
 func _requirement_hint(building_id: int) -> String:
-	var required_id: int = int(BUILDING_REGISTRY.profile(building_id).get("requires_building", 0))
-	if required_id == 0:
+	var unmet: Array[Dictionary] = _unmet_requirements(building_id)
+	if unmet.is_empty():
 		return ""
-	return "Сначала постройте: %s" % BUILDING_REGISTRY.display_name(required_id)
+	return "нужна: %s" % _format_requirements(unmet)
 
 func _refresh_progression_ui() -> void:
 	if is_instance_valid(actions_popup) and actions_popup.is_open:
@@ -2643,9 +2677,6 @@ func _finish_base_upgrade() -> void:
 		base.health = minf(base.health + (base.max_health - old_max_health), base.max_health)
 		base.health_changed.emit(base.health, base.max_health)
 	base.set_visual_level(base_upgrade_level)
-	for building_id: int in [157, 167, 169, 159]:
-		if base_upgrade_level >= 2 and not unlocked_building_ids.has(building_id):
-			unlocked_building_ids.append(building_id)
 	_update_building_picker_unlocks()
 	_refresh_progression_ui()
 	_update_hud("Центральная база улучшена до уровня %d" % base_upgrade_level)
@@ -2815,8 +2846,9 @@ func _palette_entries() -> Array[Dictionary]:
 		var registry_profile: Dictionary = BUILDING_REGISTRY.profile(building_id)
 		var balance_profile: Dictionary = GameBalance.BUILDINGS.get(building_id, {})
 		var reason: String = ""
-		if not _building_requirement_met(building_id):
-			reason = "нужна: %s" % BUILDING_REGISTRY.display_name(int(registry_profile.get("requires_building", 0)))
+		var unmet: Array[Dictionary] = _unmet_requirements(building_id)
+		if not unmet.is_empty():
+			reason = "нужна: %s" % _format_requirements(unmet)
 		elif bool(registry_profile.get("unique", false)) and _has_energy_station():
 			reason = "уже построена"
 		var stats: Dictionary = {}
