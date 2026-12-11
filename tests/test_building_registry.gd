@@ -77,6 +77,13 @@ func test_registry_untouched_costs() -> void:
 	assert(not REGISTRY.profile(161).has("static_effect_damage"))
 	assert(not REGISTRY.profile(173).has("static_effect_damage"))
 
+func test_registry_central_base_upgrades() -> void:
+	assert(REGISTRY.profile(155)["level_health"] == [750, 1000, 1500])
+	assert(REGISTRY.jump_upgrade_cost(155, 1, 2) == 7500)
+	assert(REGISTRY.jump_upgrade_cost(155, 2, 3) == 15000)
+	assert(is_equal_approx(REGISTRY.upgrade_time_for_level(155, 2), 50.0))
+	assert(is_equal_approx(REGISTRY.upgrade_time_for_level(155, 3), 100.0))
+
 func test_registry_provides_energy_station_construction_time() -> void:
 	var profile: Dictionary = REGISTRY.profile(151)
 	assert(is_equal_approx(float(profile["construction_time"]), 25.0))

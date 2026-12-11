@@ -2438,17 +2438,18 @@ func _update_action_buttons() -> void:
 	var tower_constructing: bool = has_tower and construction_states.has(selected_tower)
 	var tower_repair_cost: int = _repair_cost(selected_tower.max_health, selected_tower.health) if has_tower else 0
 	var base_repair_cost: int = _repair_cost(base.max_health, base.health) if has_base else 0
+	var base_upgrade_cost: int = _base_upgrade_cost() if has_base else 0
 	var selected_repair_cost: int = tower_repair_cost if has_tower else base_repair_cost
 	var tower_repairing: bool = has_tower and repair_states.has(selected_tower)
 	var base_repairing: bool = has_base and repair_states.has(base)
 	upgrade_button.visible = has_tower or has_base
 	repair_button.visible = (has_tower and selected_tower.health < selected_tower.max_health) or (has_base and base.health < base.max_health)
 	sell_button.visible = has_tower
-	upgrade_button.disabled = tower_constructing or (has_base and (base_upgrade_level >= 3 or credits < 1000 or not base_upgrade_state.is_empty())) or (has_tower and (selected_tower.upgrade_level >= selected_tower.max_upgrade_level or credits < selected_tower.upgrade_cost)) or (not has_tower and not has_base)
+	upgrade_button.disabled = tower_constructing or (has_base and (base_upgrade_level >= 3 or credits < base_upgrade_cost or not base_upgrade_state.is_empty())) or (has_tower and (selected_tower.upgrade_level >= selected_tower.max_upgrade_level or credits < selected_tower.upgrade_cost)) or (not has_tower and not has_base)
 	repair_button.disabled = tower_constructing or (not has_tower and not has_base) or (has_tower and (selected_tower.health >= selected_tower.max_health or (credits <= 0 and not tower_repairing))) or (has_base and (base.health >= base.max_health or (credits <= 0 and not base_repairing)))
 	sell_button.disabled = not has_tower or tower_constructing
 	if has_base:
-		upgrade_button.text = "Модернизировать базу (1000)"
+		upgrade_button.text = "Модернизировать базу (%d)" % base_upgrade_cost
 	elif has_tower:
 		upgrade_button.text = "Модернизировать (%d)" % selected_tower.upgrade_cost
 	else:
@@ -2488,7 +2489,7 @@ func _refresh_building_card(has_tower: bool, has_base: bool, sell_refund: int, r
 		data["max_health"] = base.max_health
 		stats.append({"key": "health", "value": base.max_health})
 		stats.append({"key": "armor", "value": base.defense})
-		upgrade_cost = 1000
+		upgrade_cost = _base_upgrade_cost()
 		if base_upgrade_level >= 3:
 			upgrade_text = "МАКСИМАЛЬНЫЙ УРОВЕНЬ"
 		else:
@@ -2565,23 +2566,26 @@ func _on_upgrade_button_pressed() -> void:
 		_upgrade_first_tower()
 	_close_building_action_panel()
 
+func _base_upgrade_cost() -> int:
+	return BUILDING_REGISTRY.jump_upgrade_cost(base.building_id, base_upgrade_level, base_upgrade_level + 1)
+
 func _upgrade_base() -> void:
 	if base_upgrade_level >= 3 or not base_upgrade_state.is_empty():
 		_update_hud("База уже улучшена или недостаточно ресурсов")
 		return
-	if credits < 1000:
+	var price: int = _base_upgrade_cost()
+	if credits < price:
 		_on_hud_money_short()
 		_update_hud("База уже улучшена или недостаточно ресурсов")
 		return
-	credits -= 1000
-	_hud_spend(1000)
+	credits -= price
+	_hud_spend(price)
 	_start_base_upgrade()
 
 ## Модернизация базы: площадка стройки (как у энергостанции), модуль приподнимается над ней, в финале
 ## основание меняется на новый уровень. Эффекты уровня (разблокировки, номер) применяются по завершении.
 func _start_base_upgrade() -> void:
-	var profile: Dictionary = BUILDING_REGISTRY.profile(base.building_id)
-	var duration: float = maxf(float(profile.get("upgrade_time", 5.0)), 1.0)
+	var duration: float = maxf(BUILDING_REGISTRY.upgrade_time_for_level(base.building_id, base_upgrade_level + 1), 1.0)
 	var visual_on: bool = is_instance_valid(base.base_visual) and base.base_visual.available
 	var site: ConstructionSiteV2 = null
 	if visual_on:
@@ -2632,6 +2636,12 @@ func _finish_base_upgrade() -> void:
 	base.visual_end_upgrade()
 	base_upgrade_level = mini(base_upgrade_level + 1, 3)
 	_record_max_level(base.building_id, base_upgrade_level)
+	var health_levels: Variant = BUILDING_REGISTRY.profile(base.building_id).get("level_health", [])
+	if health_levels is Array and base_upgrade_level - 1 < (health_levels as Array).size():
+		var old_max_health: float = base.max_health
+		base.max_health = float((health_levels as Array)[base_upgrade_level - 1])
+		base.health = minf(base.health + (base.max_health - old_max_health), base.max_health)
+		base.health_changed.emit(base.health, base.max_health)
 	base.set_visual_level(base_upgrade_level)
 	for building_id: int in [157, 167, 169, 159]:
 		if base_upgrade_level >= 2 and not unlocked_building_ids.has(building_id):

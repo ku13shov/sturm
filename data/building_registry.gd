@@ -39,9 +39,10 @@ const BUILDINGS: Dictionary = {
 	},
 	155: {
 		"name": "central_base", "display_name": "Центральная база", "help_name": "Центральная база",
-		"max_health": 750, "defense": 25, "cost": 2500,
+		"max_health": 750, "level_health": [750, 1000, 1500], "defense": 25, "cost": 2500,
 		"combat_status": ORIGINAL_CONFIRMED,
-		"upgrade_time": 5.0,
+		"upgrade_costs": [7500, 15000],
+		"upgrade_time": 50.0, "upgrade_times": [50.0, 100.0],
 		"status": ORIGINAL_CONFIRMED, "footprint": Vector2i(1, 1), "scene_path": "res://scenes/graybox/graybox_central_base_template.tscn"
 	},
 	157: {
