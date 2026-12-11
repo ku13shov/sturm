@@ -2008,6 +2008,19 @@ func _has_energy_station() -> bool:
 			return true
 	return false
 
+## Статус уникального здания: первая стройка ещё идёт — «строится», идёт модернизация —
+## «улучшается», иначе «уже построена». Понятия те же, что в _current_building_level.
+func _unique_building_status(building_id: int) -> String:
+	for tower_node: Node in towers.get_children():
+		var tower: GrayboxTower = tower_node as GrayboxTower
+		if not is_instance_valid(tower) or tower.is_queued_for_deletion() or tower.building_id != building_id:
+			continue
+		if construction_states.has(tower):
+			var state: Dictionary = construction_states[tower] as Dictionary
+			return "улучшается" if bool(state.get("is_upgrade", false)) else "строится"
+		return "уже построена"
+	return ""
+
 ## Текущий уровень здания типа X среди живых: максимум по постройкам.
 ## Здание на первой стройке не считается, на модернизации считается со старым уровнем.
 ## Энергостанция считается, только пока питает (is_powering()).
@@ -2058,6 +2071,26 @@ func _format_requirements(unmet: Array[Dictionary]) -> String:
 	for item: Dictionary in unmet:
 		parts.append("%s ур.%d" % [BUILDING_REGISTRY.display_name(int(item["id"])), int(item["level"])])
 	return ", ".join(parts)
+
+## Все требования постройки для подсказки: имя, уровень и выполнено ли.
+## «База ур.1» всегда выполнена и не показывается.
+func _requirement_entries(building_id: int) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for requirement: Variant in BUILDING_REGISTRY.requirements(building_id):
+		var pair: Array = requirement as Array
+		if pair.size() < 2:
+			continue
+		var required_id: int = int(pair[0])
+		var required_level: int = int(pair[1])
+		if required_id == CENTRAL_BASE_ID and required_level <= 1:
+			continue
+		result.append({
+			"id": required_id,
+			"name": BUILDING_REGISTRY.display_name(required_id),
+			"level": required_level,
+			"met": _current_building_level(required_id) >= required_level,
+		})
+	return result
 
 func _requirement_hint(building_id: int) -> String:
 	var unmet: Array[Dictionary] = _unmet_requirements(building_id)
@@ -2839,18 +2872,21 @@ func _select_or_build(screen_position: Vector2) -> void:
 	build_palette_popup.open(_palette_entries(), credits)
 	build_picker_open = true
 
-## Данные карточек палитры: закрытая постройка получает locked_reason (причина показывается на карточке).
+## Данные карточек палитры. Закрытая карточка получает locked (её ещё можно выбрать),
+## status для уникального здания и полный список требований для подсказки.
 func _palette_entries() -> Array[Dictionary]:
 	var entries: Array[Dictionary] = []
 	for building_id: int in BUILD_PALETTE_SUPPORTED_IDS:
 		var registry_profile: Dictionary = BUILDING_REGISTRY.profile(building_id)
 		var balance_profile: Dictionary = GameBalance.BUILDINGS.get(building_id, {})
-		var reason: String = ""
 		var unmet: Array[Dictionary] = _unmet_requirements(building_id)
-		if not unmet.is_empty():
-			reason = "нужна: %s" % _format_requirements(unmet)
-		elif bool(registry_profile.get("unique", false)) and _has_energy_station():
-			reason = "уже построена"
+		var unique_built: bool = bool(registry_profile.get("unique", false)) and _has_energy_station()
+		var locked: bool = not unmet.is_empty() or unique_built
+		var status: String = ""
+		if unique_built:
+			status = _unique_building_status(building_id)
+			if status.is_empty():
+				status = "уже построена"
 		var stats: Dictionary = {}
 		if registry_profile.has("max_health"):
 			stats["health"] = float(registry_profile["max_health"])
@@ -2869,7 +2905,9 @@ func _palette_entries() -> Array[Dictionary]:
 			"name": _display_building_name(building_id, str(balance_profile.get("name", "Постройка"))),
 			"cost": _build_cost(building_id),
 			"icon": _building_icon(building_id, 0),
-			"locked_reason": reason,
+			"locked": locked,
+			"status": status,
+			"requirements": _requirement_entries(building_id),
 			"stats": stats,
 			"unlocked_level": available_levels,
 			"level_costs": level_costs,

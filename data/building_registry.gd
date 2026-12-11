@@ -9,7 +9,7 @@ const UNRESOLVED: String = "UNRESOLVED"
 const USER_OBSERVED: String = "USER_OBSERVED"
 
 const INITIAL_IDS: Array[int] = [163, 151]
-## Что показывает меню постройки по клику на карту. Здания с "requires_building" недоступны, пока нужное не построено.
+## Что показывает меню постройки по клику на карту. Здание с невыполненными "requires" недоступно, пока нужное не построено.
 const PALETTE_IDS: Array[int] = [163, 151, 157]
 const PLAYABLE_IDS: Array[int] = [151, 153, 163, 157, 167, 169, 159]
 

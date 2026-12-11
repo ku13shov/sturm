@@ -15,6 +15,7 @@ signal cancelled
 signal insufficient_funds
 
 const UI_THEME: Theme = preload("res://assets/ui/ui_kit_theme.tres")
+const MARQUEE_LABEL: Script = preload("res://scripts/ui/marquee_label.gd")
 const TEX_MONEY: Texture2D = preload("res://assets/ui/kit/ui_kit/ic_money.png")
 const TEX_LOCK: Texture2D = preload("res://assets/ui/kit/ui_kit/ic_lock.png")
 const TEX_HEALTH: Texture2D = preload("res://assets/ui/kit/ui_kit/ic_health.png")
@@ -64,6 +65,9 @@ var _confirm_button: Button
 var _cancel_button: Button
 var _frame_base: Vector2 = Vector2.ZERO
 var _tween: Tween
+var _hint_panel: PanelContainer
+var _hint_box: VBoxContainer
+var _hint_visible: bool = false
 
 
 ## Карточка постройки: кнопка с выбором (toggle) и содержимым из обычных узлов.
@@ -71,11 +75,14 @@ class BuildCard extends Button:
 	var building_id: int = -1
 	var cost: int = 0
 	var locked: bool = false
+	var status_text: String = ""
+	var requirements: Array = []
 	var unlocked_level: int = 1
 	var level_costs: Array = []
 	var price_label: Label
 	var shortage_label: Label
 	var icon_box: Control
+	var name_label
 
 	func _init() -> void:
 		theme_type_variation = &"CardButton"
@@ -98,6 +105,7 @@ func open(entries: Array[Dictionary], money: int) -> void:
 	_money = money
 	_closing = false
 	selected_level = 1
+	_hide_hint()
 	_rebuild_level_row(null)
 	_rebuild_cards()
 	_select_default()
@@ -124,6 +132,7 @@ func _build_ui() -> void:
 	_frame.mouse_filter = Control.MOUSE_FILTER_STOP
 	_frame.size = Vector2(PANEL_WIDTH, 500.0)
 	add_child(_frame)
+	_frame.gui_input.connect(_on_frame_input)
 
 	var title: Label = _make_label("ВЫБОР ПОСТРОЙКИ", 17, COLOR_SAND)
 	title.name = "Title"
@@ -215,6 +224,24 @@ func _build_ui() -> void:
 	hint.custom_minimum_size = Vector2(PANEL_WIDTH - PAD_SIDE * 2.0, 40.0)
 	_vbox.add_child(hint)
 
+	_build_hint_panel()
+
+
+## Всплывающая подсказка о требованиях: без значков и эмодзи, невыполненные пары красные,
+## выполненные приглушены. Показывается по нажатию на закрытую карточку.
+func _build_hint_panel() -> void:
+	_hint_panel = PanelContainer.new()
+	_hint_panel.name = "RequirementHint"
+	_hint_panel.theme_type_variation = &"InfoPlate"
+	_hint_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_hint_panel.z_index = 20
+	_hint_panel.visible = false
+	_frame.add_child(_hint_panel)
+	_hint_box = VBoxContainer.new()
+	_hint_box.add_theme_constant_override("separation", 2)
+	_hint_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hint_panel.add_child(_hint_box)
+
 
 func _make_label(text: String, font_size: int, color: Color) -> Label:
 	var label: Label = Label.new()
@@ -255,8 +282,11 @@ func _make_card(entry: Dictionary) -> BuildCard:
 	if cost_values is Array:
 		card.level_costs = cost_values as Array
 	var reason: String = str(entry.get("locked_reason", ""))
-	card.locked = not reason.is_empty()
-	card.disabled = card.locked
+	card.locked = bool(entry.get("locked", not reason.is_empty()))
+	card.status_text = str(entry.get("status", ""))
+	var requirement_values: Variant = entry.get("requirements", [])
+	if requirement_values is Array:
+		card.requirements = requirement_values as Array
 	card.button_group = _group
 
 	var box: VBoxContainer = VBoxContainer.new()
@@ -292,17 +322,27 @@ func _make_card(entry: Dictionary) -> BuildCard:
 	icon_panel.add_child(icon)
 	card.icon_box = icon_panel
 
-	var name_label: Label = _make_label(str(entry.get("name", "")), 15, COLOR_SAND)
-	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var name_label = MARQUEE_LABEL.new()
+	name_label.setup(15, COLOR_SAND, HORIZONTAL_ALIGNMENT_CENTER)
+	name_label.set_text(str(entry.get("name", "")))
+	name_label.custom_minimum_size = Vector2(0.0, 20.0)
 	box.add_child(name_label)
+	card.name_label = name_label
 
 	if card.locked:
 		icon_panel.modulate.a = 0.35
-		var reason_label: Label = _make_label(reason, 12, COLOR_DIM)
-		reason_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		reason_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		box.add_child(reason_label)
+		if not card.status_text.is_empty():
+			var status_label: Label = _make_label(card.status_text, 12, COLOR_DIM)
+			status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			box.add_child(status_label)
+		var locked_price_row: HBoxContainer = HBoxContainer.new()
+		locked_price_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		locked_price_row.add_theme_constant_override("separation", 4)
+		locked_price_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(locked_price_row)
+		locked_price_row.add_child(_make_icon(TEX_MONEY, 18.0))
+		card.price_label = _make_label(str(card.cost), 16, COLOR_DIM)
+		locked_price_row.add_child(card.price_label)
 		var lock: TextureRect = _make_icon(TEX_LOCK, 22.0)
 		lock.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 		lock.offset_left = -30.0
@@ -322,7 +362,7 @@ func _make_card(entry: Dictionary) -> BuildCard:
 		card.shortage_label = _make_label(" ", 13, COLOR_SHORT)
 		card.shortage_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		box.add_child(card.shortage_label)
-		card.toggled.connect(_on_card_toggled.bind(card.building_id))
+	card.toggled.connect(_on_card_toggled.bind(card.building_id))
 	return card
 
 
@@ -344,14 +384,26 @@ func _select_default() -> void:
 
 
 func _on_card_toggled(pressed: bool, building_id: int) -> void:
+	var card: BuildCard = _cards.get(building_id) as BuildCard
 	if pressed:
 		_set_selected(building_id)
+		return
+	# Повторное нажатие на уже выбранную карточку закрывает подсказку, но карточка остаётся выбранной.
+	if _hint_visible and building_id == selected_id:
+		_hide_hint()
+		if card != null:
+			card.set_pressed_no_signal(true)
 
 
 func _set_selected(building_id: int) -> void:
 	selected_id = building_id
 	selected_level = 1
-	_rebuild_level_row(_cards.get(building_id) as BuildCard)
+	var selected_card: BuildCard = _cards.get(building_id) as BuildCard
+	_rebuild_level_row(selected_card)
+	for card_value: Variant in _cards.values():
+		var card: BuildCard = card_value as BuildCard
+		if card.name_label != null:
+			card.name_label.set_selected_state(card.building_id == building_id)
 	var stats: Dictionary = {}
 	for entry: Dictionary in _entries:
 		if int(entry.get("id", -1)) == building_id:
@@ -361,6 +413,10 @@ func _set_selected(building_id: int) -> void:
 		if stats.has(key):
 			(_stat_labels[key] as Label).text = "%.0f" % float(stats[key])
 	_refresh_money_state()
+	if selected_card != null and selected_card.locked and not selected_card.requirements.is_empty():
+		_show_hint(selected_card)
+	else:
+		_hide_hint()
 	building_chosen.emit(building_id)
 
 
@@ -439,11 +495,12 @@ func _refresh_money_state() -> void:
 		var selected_cost: int = _card_cost(selected_card)
 		_cost_label.text = str(selected_cost)
 		_cost_label.add_theme_color_override("font_color", COLOR_RED if selected_cost > _money else COLOR_COPPER)
+	_confirm_button.disabled = selected_card == null or selected_card.locked
 
 
 func _on_confirm_pressed() -> void:
 	var card: BuildCard = _cards.get(selected_id) as BuildCard
-	if card == null:
+	if card == null or card.locked:
 		return
 	if _card_cost(card) > _money:
 		insufficient_funds.emit()
@@ -462,14 +519,69 @@ func _shake(node: Control) -> void:
 
 
 func _on_dim_input(event: InputEvent) -> void:
-	var tapped: bool = false
+	if not _is_tap(event):
+		return
+	if _hint_visible:
+		_hide_hint()
+		return
+	close_animated()
+
+
+func _on_frame_input(event: InputEvent) -> void:
+	if not _hint_visible or not _is_tap(event):
+		return
+	var local_point: Vector2 = Vector2.ZERO
+	if event is InputEventMouseButton:
+		local_point = (event as InputEventMouseButton).position
+	elif event is InputEventScreenTouch:
+		local_point = (event as InputEventScreenTouch).position
+	if _hint_panel.get_rect().has_point(local_point):
+		return
+	_hide_hint()
+
+
+func _is_tap(event: InputEvent) -> bool:
 	if event is InputEventMouseButton:
 		var mouse_event: InputEventMouseButton = event as InputEventMouseButton
-		tapped = mouse_event.pressed and mouse_event.button_index == MOUSE_BUTTON_LEFT
-	elif event is InputEventScreenTouch:
-		tapped = (event as InputEventScreenTouch).pressed
-	if tapped:
-		close_animated()
+		return mouse_event.pressed and mouse_event.button_index == MOUSE_BUTTON_LEFT
+	if event is InputEventScreenTouch:
+		return (event as InputEventScreenTouch).pressed
+	return false
+
+
+## Подсказка требований: заголовок и по строке на каждую пару [id, уровень].
+## Невыполненные красные, выполненные приглушены. Никаких значков и эмодзи.
+func _show_hint(card: BuildCard) -> void:
+	for child: Node in _hint_box.get_children():
+		_hint_box.remove_child(child)
+		child.queue_free()
+	var title: Label = _make_label("Требуется:", 14, COLOR_SAND)
+	_hint_box.add_child(title)
+	for requirement: Variant in card.requirements:
+		var data: Dictionary = requirement as Dictionary
+		var met: bool = bool(data.get("met", false))
+		var line: Label = _make_label("%s ур.%d" % [str(data.get("name", "")), int(data.get("level", 1))], 14, COLOR_DIM if met else COLOR_RED)
+		_hint_box.add_child(line)
+	_hint_panel.visible = true
+	_hint_panel.reset_size()
+	var card_rect: Rect2 = card.get_global_rect()
+	var frame_rect: Rect2 = _frame.get_global_rect()
+	var local_position: Vector2 = card_rect.position - frame_rect.position
+	var hint_size: Vector2 = _hint_panel.size
+	var x: float = local_position.x + (card_rect.size.x - hint_size.x) * 0.5
+	x = clampf(x, 8.0, maxf(8.0, _frame.size.x - hint_size.x - 8.0))
+	var y: float = local_position.y + card_rect.size.y + 6.0
+	if y + hint_size.y > _frame.size.y - 8.0:
+		y = local_position.y - hint_size.y - 6.0
+	y = clampf(y, 8.0, maxf(8.0, _frame.size.y - hint_size.y - 8.0))
+	_hint_panel.position = Vector2(x, y)
+	_hint_visible = true
+
+
+func _hide_hint() -> void:
+	_hint_visible = false
+	if _hint_panel != null:
+		_hint_panel.visible = false
 
 
 ## Закрыть с анимацией 0.14 с и сообщить об отмене.
@@ -477,6 +589,7 @@ func close_animated() -> void:
 	if _closing or not visible:
 		return
 	_closing = true
+	_hide_hint()
 	_kill_tween()
 	_tween = create_tween().set_parallel(true)
 	_tween.tween_property(_frame, "modulate:a", 0.0, ANIM_OUT)
