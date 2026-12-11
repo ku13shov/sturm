@@ -18,9 +18,42 @@ func test_initial_palette_contains_energy_station_and_soldiers() -> void:
 
 func test_registry_preserves_current_prototype_costs() -> void:
 	assert(REGISTRY.prototype_cost(151) == 1500)
-	assert(REGISTRY.prototype_cost(153) == 100)
+	assert(REGISTRY.prototype_cost(153) == 1000)
 	assert(REGISTRY.prototype_cost(163) == 500)
 	assert(REGISTRY.prototype_cost(157) == 600)
+
+func test_registry_original_prices_153_159_167_169() -> void:
+	assert(REGISTRY.prototype_cost(159) == 700)
+	assert(REGISTRY.prototype_cost(167) == 1500)
+	assert(REGISTRY.prototype_cost(169) == 600)
+	assert(REGISTRY.direct_build_cost(153, 1) == 1000)
+	assert(REGISTRY.direct_build_cost(153, 2) == 2050)
+	assert(REGISTRY.direct_build_cost(153, 3) == 3400)
+	assert(REGISTRY.direct_build_cost(159, 2) == 1300)
+	assert(REGISTRY.direct_build_cost(159, 3) == 1975)
+	assert(REGISTRY.direct_build_cost(167, 2) == 2550)
+	assert(REGISTRY.direct_build_cost(167, 3) == 4125)
+	assert(REGISTRY.direct_build_cost(169, 2) == 900)
+	assert(REGISTRY.direct_build_cost(169, 3) == 1350)
+
+func test_registry_jump_costs_153_159_167_169() -> void:
+	assert(REGISTRY.jump_upgrade_cost(153, 1, 2) == 1400)
+	assert(REGISTRY.jump_upgrade_cost(153, 2, 3) == 1800)
+	assert(REGISTRY.jump_upgrade_cost(153, 1, 3) == 2400)
+	assert(REGISTRY.jump_upgrade_cost(159, 1, 3) == 1275)
+	assert(REGISTRY.jump_upgrade_cost(167, 1, 3) == 2625)
+	assert(REGISTRY.jump_upgrade_cost(169, 1, 3) == 750)
+
+func test_registry_untouched_costs() -> void:
+	assert(REGISTRY.direct_build_cost(163, 1) == 500)
+	assert(REGISTRY.direct_build_cost(163, 2) == 950)
+	assert(REGISTRY.direct_build_cost(163, 3) == 1700)
+	assert(REGISTRY.direct_build_cost(151, 3) == 10875)
+	assert(REGISTRY.direct_build_cost(157, 3) == 2475)
+	assert(REGISTRY.profile(155)["cost"] == 2500)
+	assert(not REGISTRY.profile(155).has("static_effect_damage"))
+	assert(not REGISTRY.profile(161).has("static_effect_damage"))
+	assert(not REGISTRY.profile(173).has("static_effect_damage"))
 
 func test_registry_provides_energy_station_construction_time() -> void:
 	var profile: Dictionary = REGISTRY.profile(151)

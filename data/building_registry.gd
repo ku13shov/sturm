@@ -13,6 +13,7 @@ const INITIAL_IDS: Array[int] = [163, 151]
 const PALETTE_IDS: Array[int] = [163, 151, 157]
 const PLAYABLE_IDS: Array[int] = [151, 153, 163, 157, 167, 169, 159]
 
+## Числа зданий: docs/original (mA из файла original-dec/a).
 const BUILDINGS: Dictionary = {
 	151: {
 		"name": "energy_station", "display_name": "Энергостанция", "help_name": "Энергостанция",
@@ -27,21 +28,26 @@ const BUILDINGS: Dictionary = {
 	},
 	153: {
 		"name": "fire_tower", "display_name": "Огневая башня", "help_name": "Огневая башня",
-		"max_health": 30000, "cost": 500, "prototype_cost": 100,
+		"max_health": 200, "level_health": [200, 300, 400],
+		"cost": 1000, "prototype_cost": 1000,
+		"upgrade_cost": 1400, "upgrade_costs": [1400, 1800], "max_upgrade_level": 2,
+		"construction_time": 10.0, "upgrade_time": 8.0, "upgrade_times": [8.0, 8.0],
+		"defense": 10, "level_damage": [[0, 5, 0], [0, 8, 0], [0, 11, 0]],
+		"level_attack": [5, 8, 11], "attack": 5, "radius": 2, "vision": 3,
 		"footprint": Vector2i(2, 2), "base_clearance_radius": 110.0,
 		"combat_status": UNRESOLVED, "status": ORIGINAL_CONFIRMED,
 		"scene_path": "res://scenes/graybox/graybox_tower.tscn"
 	},
 	155: {
 		"name": "central_base", "display_name": "Центральная база", "help_name": "Центральная база",
-		"max_health": 750, "defense": 25, "cost": 750,
-		"static_effect_damage": 750, "combat_status": ORIGINAL_CONFIRMED,
+		"max_health": 750, "defense": 25, "cost": 2500,
+		"combat_status": ORIGINAL_CONFIRMED,
 		"upgrade_time": 5.0,
 		"status": ORIGINAL_CONFIRMED, "footprint": Vector2i(1, 1), "scene_path": "res://scenes/graybox/graybox_central_base_template.tscn"
 	},
 	157: {
 		"name": "laser_tower", "display_name": "Лазерная башня", "help_name": "Лазерная башня",
-		"max_health": 125, "cost": 250, "prototype_cost": 600,
+		"max_health": 125, "cost": 600, "prototype_cost": 600,
 		"defense": 10, "attack": 6, "radius": 3,
 		"level_health": [125, 175, 300], "level_attack": [6, 10, 15],
 		"max_upgrade_level": 2, "upgrade_cost": 1000, "upgrade_costs": [1000, 1500],
@@ -51,14 +57,23 @@ const BUILDINGS: Dictionary = {
 	},
 	159: {
 		"name": "beacon", "display_name": "Маяк", "help_name": "Маяк",
-		"max_health": 30000, "cost": 800, "prototype_cost": 600,
+		"max_health": 200, "level_health": [200, 250, 300],
+		"cost": 700, "prototype_cost": 700,
+		"upgrade_cost": 800, "upgrade_costs": [800, 900], "max_upgrade_level": 2,
+		"construction_time": 7.5, "upgrade_time": 4.0, "upgrade_times": [4.0, 4.0],
+		"defense": 5, "vision": [4, 5, 6],
 		"footprint": Vector2i(2, 2), "base_clearance_radius": 110.0,
-		"static_effect_damage": 800, "combat_status": ORIGINAL_CONFIRMED,
+		"combat_status": ORIGINAL_CONFIRMED,
 		"status": ORIGINAL_CONFIRMED, "scene_path": "res://scenes/graybox/graybox_beacon.tscn"
 	},
 	161: {
 		"name": "assault_gun", "display_name": "Штурмовое орудие", "help_name": "Штурмовое орудие",
-		"max_health": 60000, "cost": 1000, "static_effect_damage": 1000,
+		"max_health": 175, "level_health": [175, 250, 325],
+		"cost": 2500, "prototype_cost": 2500,
+		"upgrade_cost": 2800, "upgrade_costs": [2800, 3000], "max_upgrade_level": 2,
+		"construction_time": 16.0, "upgrade_time": 11.0, "upgrade_times": [11.0, 11.0],
+		"defense": 10, "level_damage": [[0, 1, 7], [0, 2, 10], [0, 4, 14]],
+		"level_attack": [8, 12, 18], "attack": 8, "radius": 3, "vision": 4,
 		"combat_status": ORIGINAL_CONFIRMED, "status": ORIGINAL_CONFIRMED
 	},
 	163: {
@@ -74,31 +89,55 @@ const BUILDINGS: Dictionary = {
 	},
 	165: {
 		"name": "minefield", "display_name": "Минное поле", "help_name": "Минное поле",
-		"max_health": 90000, "cost": 4000, "combat_status": UNRESOLVED,
+		"max_health": 75, "level_health": [75, 75, 75],
+		"cost": 400, "prototype_cost": 400,
+		"upgrade_cost": 500, "upgrade_costs": [500, 800], "max_upgrade_level": 2,
+		"construction_time": 2.5, "upgrade_time": 2.0, "upgrade_times": [2.0, 2.0],
+		"defense": 0, "level_damage": [[0, 10, 40], [0, 30, 70], [10, 40, 150]],
+		"level_attack": [50, 100, 200], "attack": 50, "vision": 2,
+		"combat_status": UNRESOLVED,
 		"status": ORIGINAL_CONFIRMED
 	},
 	167: {
 		"name": "plasma_tower", "display_name": "Плазменная башня", "help_name": "Плазменная башня",
-		"max_health": 80000, "cost": 2000, "prototype_cost": 800,
+		"max_health": 150, "level_health": [150, 200, 250],
+		"cost": 1500, "prototype_cost": 1500,
+		"upgrade_cost": 1400, "upgrade_costs": [1400, 2100], "max_upgrade_level": 2,
+		"construction_time": 12.0, "upgrade_time": 8.0, "upgrade_times": [8.0, 8.0],
+		"defense": 5, "level_damage": [[4, 1, 0], [5, 2, 0], [6, 3, 0]],
+		"level_attack": [5, 7, 9], "attack": 5, "radius": 4, "vision": 5,
 		"footprint": Vector2i(2, 2), "base_clearance_radius": 110.0,
 		"combat_status": UNRESOLVED, "status": ORIGINAL_CONFIRMED,
 		"scene_path": "res://scenes/graybox/graybox_plasma_tower.tscn"
 	},
 	169: {
 		"name": "radar_tower", "display_name": "Радарная вышка", "help_name": "Радарная вышка",
-		"max_health": 50000, "cost": 3000, "prototype_cost": 700,
+		"max_health": 150, "level_health": [150, 300, 500],
+		"cost": 600, "prototype_cost": 600,
+		"upgrade_cost": 400, "upgrade_costs": [400, 600], "max_upgrade_level": 2,
+		"construction_time": 20.0, "upgrade_time": 15.0, "upgrade_times": [15.0, 15.0],
+		"defense": 5, "vision": [4, 6, 8],
 		"footprint": Vector2i(2, 2), "base_clearance_radius": 110.0,
 		"combat_status": UNRESOLVED, "status": ORIGINAL_CONFIRMED,
 		"scene_path": "res://scenes/graybox/graybox_radar_tower.tscn"
 	},
 	171: {
 		"name": "satellite", "display_name": "Сателлит", "help_name": "Сателлит",
-		"max_health": 120000, "cost": 5000, "combat_status": UNRESOLVED,
+		"max_health": 100, "level_health": [100, 150, 200],
+		"cost": 2500, "prototype_cost": 2500,
+		"upgrade_cost": 2500, "upgrade_costs": [2500, 2500], "max_upgrade_level": 2,
+		"construction_time": 10.0, "upgrade_time": 8.0, "upgrade_times": [8.0, 8.0],
+		"defense": 10, "vision": [17, 26, 64],
+		"combat_status": UNRESOLVED,
 		"status": ORIGINAL_CONFIRMED
 	},
 	173: {
 		"name": "communication_center", "display_name": "Центр коммуникации", "help_name": "Центр коммуникации",
-		"max_health": 100000, "cost": 4000, "static_effect_damage": 4000,
+		"max_health": 600, "level_health": [600, 800, 1000],
+		"cost": 3000, "prototype_cost": 3000,
+		"upgrade_cost": 9000, "upgrade_costs": [9000, 12000], "max_upgrade_level": 2,
+		"construction_time": 40.0, "upgrade_time": 50.0, "upgrade_times": [50.0, 75.0],
+		"defense": 20, "vision": 4,
 		"combat_status": ORIGINAL_CONFIRMED, "status": ORIGINAL_CONFIRMED
 	}
 }
