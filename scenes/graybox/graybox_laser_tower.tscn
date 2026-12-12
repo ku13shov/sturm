@@ -12,7 +12,7 @@ upgrade_cost = 600
 attack_range = 180.0
 damage = 6.0
 damage_channel = "energy"
-fire_interval = 1.0
+fire_interval = 0.7
 temporary_balance_status = "SCREENSHOT_CONFIRMED_UI_TEMPORARY_COMBAT"
 
 [node name="BaseSprite" type="Sprite2D" parent="."]

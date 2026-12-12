@@ -16,7 +16,7 @@ const SITE_DROP_PX := 15.0
 ## Высота ключа ремонта относительно высоты здания над основанием.
 const REPAIR_FX_HEIGHT_K := 0.8
 ## За сколько секунд до выстрела башня начинает заряжаться (если есть цель).
-const CHARGE_LEAD_S := 0.5
+const CHARGE_LEAD_S := 0.35
 const SCAN_INTERVAL_S := 0.12
 const POWER_SCAN_INTERVAL_S := 0.25
 

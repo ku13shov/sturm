@@ -1882,6 +1882,20 @@ const ATTACK_AIM_INSIDE: float = 20.0
 const BASE_ART_HALF_WIDTH: float = 70.0
 const BASE_ART_TOP: float = 142.0
 const BASE_ART_BOTTOM: float = 51.0
+## Зона нажатия на базу: прямоугольник по арту, чуть меньше его (px от края арта).
+const BASE_HIT_INSET_SIDE: float = 6.0
+const BASE_HIT_INSET_TOP: float = 10.0
+const BASE_HIT_INSET_BOTTOM: float = 6.0
+
+## Попадает ли точка (в координатах Entities) в зону нажатия на базу: прямоугольник по арту вокруг узла вида.
+func _point_hits_base(local_position: Vector2) -> bool:
+	var art_center: Vector2 = base.position + GrayboxBase.VISUAL_OFFSET
+	var half_width: float = BASE_ART_HALF_WIDTH - BASE_HIT_INSET_SIDE
+	var top: float = BASE_ART_TOP - BASE_HIT_INSET_TOP
+	var bottom: float = BASE_ART_BOTTOM - BASE_HIT_INSET_BOTTOM
+	var hit_rect := Rect2(art_center.x - half_width, art_center.y - top, half_width * 2.0, top + bottom)
+	return hit_rect.has_point(local_position)
+
 ## Слой вида базы: выше пятен земли (1) и тумбы солдат (3), ниже башен (5).
 const BASE_VISUAL_Z: int = 4
 ## Жук позади базы (севернее центра) прячется под ней: z ниже базы.
@@ -2804,11 +2818,10 @@ func _update_hover_selection(screen_position: Vector2) -> void:
 	if _screen_point_hits_ui(screen_position):
 		return
 	var local_position: Vector2 = entities.to_local(screen_position)
-	var base_selection_radius: float = _collision_radius(base)
-	if local_position.distance_to(base.position) <= base_selection_radius:
+	if _point_hits_base(local_position):
 		base_selected = true
 		selected_tower = null
-		var base_radius: float = base_selection_radius
+		var base_radius: float = _collision_radius(base)
 		hover_debug_radii.show_radii(base.position, base_radius, base_radius, 0.0)
 		_update_tower_info()
 		return
@@ -2842,8 +2855,7 @@ func _select_or_build(screen_position: Vector2) -> void:
 			_update_hud("Клетка недоступна — выбери свободную клетку")
 		return
 	var local_position: Vector2 = entities.to_local(screen_position)
-	var base_selection_radius: float = _collision_radius(base)
-	if local_position.distance_to(base.position) <= base_selection_radius:
+	if _point_hits_base(local_position):
 		base_selected = true
 		selected_tower = null
 		building_action_panel_active = true
