@@ -1,0 +1,74 @@
+
+const IMG={},$=i=>document.getElementById(i),KEY='research_studio_v2';
+const P0=(k,x,y,s,m=2)=>({k,x,y,s,m});
+const com=[P0('steam',882,622,0,1),P0('smoke',720,240,1),P0('spark',720,300,1),P0('fire',720,240,2),P0('fire',650,1010,2)];
+const D={p:{lamp:.5,lampHz:.6,tank:.6,chamber:.3,chamberHz:.8,chamberR:150,sweep:.6,sweepS:2.5,scrR:50,scrTilt:.5,led:.9,steam:.5,smoke:.7,fire:.8,spark:.8,mul60:.75,mul25:.45,levelFade:.6,dmgFade:.33,upgradeS:1.2,deathS:3,gameW:144},
+show:{lamps:1,tanks:1,chamber:1,screens:1,leds:1,steam:1,smoke:1,fire:1,spark:1,handles:1},
+pt:{screen1:[255,783],screen2:[515,868],chamber:[630,465],leds:[385,809],hatch:[382,920]},
+fx:{1:structuredClone(com),2:[...com,P0('steam',1005,690,0,1)],3:[...com,P0('steam',1005,690,0,1),P0('steam',870,520,0,1)]}};
+let C=JSON.parse(JSON.stringify(D));try{const s=JSON.parse(localStorage.getItem(KEY));if(s)C=s}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(C))}catch(e){}};
+const I={},L={};let lv=1,st=0,t=0,run=true,prev=null,fade=1,fdur=1,dead=-1,upg=-1,last=0;
+const cv=(w=1254,h=1254)=>Object.assign(document.createElement('canvas'),{width:w,height:h});
+const TK=l=>l==1?[[900,772,40,133]]:[[900,772,40,133],[1000,798,34,76]];
+const inTank=(x,y)=>TK(2).some(r=>x>=r[0]&&x<r[0]+r[2]&&y>=r[1]&&y<r[1]+r[3]);
+const TL={};
+function tanks(im,l){const c=cv(),x=c.getContext('2d');for(const r of TK(l)){const t=cv(r[2],r[3]).getContext('2d');t.drawImage(im,...r,0,0,r[2],r[3]);const d=t.getImageData(0,0,r[2],r[3]),a=d.data;for(let i=0;i<a.length;i+=4)if(a[i]<80&&a[i+1]>70&&a[i+2]>70){a[i]=60;a[i+1]=255;a[i+2]=240}else a[i+3]=0;x.putImageData(d,r[0],r[1])}return c}
+function lamps(im){const c=cv(),x=c.getContext('2d');x.drawImage(im,0,0);const d=x.getImageData(0,0,1254,1254),a=d.data;for(let i=0;i<a.length;i+=4)if(!(a[i]<110&&a[i+1]>130&&a[i+2]>140)||inTank((i/4)%1254,i/5016|0))a[i+3]=0;x.putImageData(d,0,0);return c}
+const names=['lamp:яркость ламп:1','lampHz:частота ламп:3','chamber:свечение камеры:1','chamberHz:частота камеры:3','chamberR:радиус камеры:300','tank:окна бочек:1','led:красные огни:1','scrTilt:наклон экрана:1','sweep:развёртка:1','sweepS:период развёртки:8','scrR:радиус экрана:80','steam:пар:1','smoke:дым:1','fire:огонь:1','spark:искры:1','mul60:множитель 60%:1','mul25:множитель 25%:1','levelFade:кроссфейд уровня, с:2','dmgFade:кроссфейд урона, с:2','upgradeS:модернизация, с:3','deathS:гибель, с:5','gameW:ширина в игре, px:250'];
+function ui(){$('sl').innerHTML='';for(const n of names){const[k,l,m]=n.split(':'),d=document.createElement('div');d.className='s';d.innerHTML=`<span>${l}</span><input type=range min=0 max=${m} step=${m/200} value=${C.p[k]}><b>${C.p[k]}</b>`;d.children[1].oninput=e=>{C.p[k]=+e.target.value;d.children[2].textContent=e.target.value;save()};$('sl').append(d)}
+$('ly').innerHTML='';for(const k in C.show){const l=document.createElement('label');l.innerHTML=`<input type=checkbox ${C.show[k]?'checked':''}>${k}`;l.firstChild.onchange=e=>{C.show[k]=+e.target.checked;save()};$('ly').append(l)}}
+const R=i=>{const v=Math.sin(i*91.7)*4375.5;return v-Math.floor(v)};
+function glow(x,px,py,r,col,a){const g=x.createRadialGradient(px,py,0,px,py,r);g.addColorStop(0,`rgba(${col},${a})`);g.addColorStop(1,`rgba(${col},0)`);x.fillStyle=g;x.fillRect(px-r,py-r,2*r,2*r)}
+function parts(x,p,n,dur,rise,size,col,a,add){x.globalCompositeOperation=add?'lighter':'source-over';for(let i=0;i<n;i++){const k=(t/dur+i/n)%1;glow(x,p[0]+(R(i)-.5)*60*k+30*k*k,p[1]-rise*k,size*(.4+k),col,a*(1-k))}x.globalCompositeOperation='source-over'}
+function fx(x){const P=C.p,S=C.show,pt=C.pt,m=[1,P.mul60,P.mul25][st],w=h=>.5+.5*Math.sin(t*h*6.283),fl=st==2&&R(Math.floor(t*9))<.3?.2:1;
+x.globalCompositeOperation='lighter';
+const layer=(c,a,b)=>{x.globalAlpha=a;x.filter=`blur(${b}px)`;x.drawImage(c,0,0);x.filter='none';x.globalAlpha=1};
+if(S.lamps)layer(L[lv+'_'+st],P.lamp*m*w(P.lampHz)*fl,5);
+if(S.tanks){const c=TL[lv+'_'+st],a=P.tank*m*(.25+.75*w(P.lampHz*.5))*fl;layer(c,a*.6,2);layer(c,a*.5,12)}
+if(S.chamber)glow(x,...pt.chamber,P.chamberR,'255,60,20',P.chamber*m*(.4+.6*w(P.chamberHz)));
+if(S.screens)for(const k of['screen1','screen2']){const[a,b]=pt[k],r=P.scrR;x.save();x.translate(a,b);x.transform(1,P.scrTilt,0,1,0,0);x.beginPath();x.arc(0,0,r,0,7);x.clip();const an=t/P.sweepS*6.283,al=P.sweep*m*fl;for(let i=0;i<14;i++){x.fillStyle=`rgba(60,255,200,${al*(1-i/14)*.35})`;x.beginPath();x.moveTo(0,0);x.arc(0,0,r,an-(i+1)*.09,an-i*.09);x.fill()}x.restore()}
+if(S.leds){const q=(p,dx,dy,w2,h2,a)=>{x.save();x.translate(p[0]+dx,p[1]+dy);x.transform(1,.48,0,1,0,0);x.shadowColor='#f32';x.shadowBlur=18;x.fillStyle=`rgba(255,70,40,${a*P.led*m})`;x.fillRect(-w2/2,-h2/2,w2,h2);x.restore()};
+for(let i=0;i<6;i++)if(R(i+Math.floor(t*3)*7)<.5*m)q(pt.leds,(i%3-1)*24.5,(i%3-1)*11.5+(i<3?-13:13),13,13,.9);
+q(pt.hatch,0,0,48,12,w(.7)*fl)}
+x.globalCompositeOperation='source-over';
+C.fx[lv].forEach((e,n)=>{if(!S[e.k]||st<e.s||st>e.m)return;const p=[e.x,e.y];
+if(e.k=='steam')parts(x,p,6,2,110,26,'220,230,240',P.steam*.5);
+if(e.k=='smoke')parts(x,p,9,3,220,50,'40,40,45',P.smoke);
+if(e.k=='fire'){parts(x,p,12,.7,90,28,'255,110,20',P.fire,1);parts(x,p,6,.5,45,16,'255,220,90',P.fire,1)}
+if(e.k=='spark'){const q=t*(st==2?2:.8)+n*.37,k=q%1/.3;if(k<1)for(let i=0;i<10;i++){const a=R(Math.floor(q)*13+i+n)*6.283;x.fillStyle=`rgba(255,220,120,${P.spark*(1-k)})`;x.fillRect(p[0]+Math.cos(a)*90*k,p[1]+Math.sin(a)*60*k+70*k*k,6,6)}}})}
+const SH={};
+function shards(key){if(SH[key])return SH[key];const d=I[key].getContext?0:(()=>{const c=cv(627,627).getContext('2d');c.drawImage(I[key],0,0,627,627);return c.getImageData(0,0,627,627).data})();
+const sd=[];for(let i=0;i<55;i++){const c=i<35?0:sd[i%12];sd.push(c?[c[0]+(R(i)-.5)*60,c[1]+(R(i+99)-.5)*60]:[50+R(i+3)*530,40+R(i+57)*530])}
+const px=sd.map(()=>[]);for(let y=0;y<627;y++)for(let x=0;x<627;x++){if(d[(y*627+x)*4+3]<30)continue;const u=x+9*Math.sin(y*.11)+5*Math.sin(y*.37+x*.05),v=y+9*Math.sin(x*.13)+5*Math.sin(x*.41);let b=0,m=1e9;for(let i=0;i<55;i++){const q=(u-sd[i][0])**2+((v-sd[i][1])*1.3)**2;if(q<m){m=q;b=i}}px[b].push(x,y)}
+return SH[key]=px.filter(a=>a.length>60).map(a=>{let x0=627,y0=627,x1=0,y1=0;for(let i=0;i<a.length;i+=2){x0=Math.min(x0,a[i]);x1=Math.max(x1,a[i]);y0=Math.min(y0,a[i+1]);y1=Math.max(y1,a[i+1])}
+const w=(x1-x0+1)*2,h=(y1-y0+1)*2,c=cv(w,h),g=c.getContext('2d');g.beginPath();for(let i=0;i<a.length;i+=2)g.rect((a[i]-x0)*2-.5,(a[i+1]-y0)*2-.5,3,3);g.clip();g.drawImage(I[key],-x0*2,-y0*2);return{c,x:x0*2+w/2,y:y0*2+h/2,w,h,big:a.length>2500}})}
+function death(S){const T=dead,k=Math.min(T/C.p.deathS,1),list=shards(lv+'_2').map((s,i)=>{const sp=s.big?.3:1,land=820+R(i+5)*260-(s.big?60:0),vx=((s.x-627)*1.1+(R(i)-.5)*420)*sp,vy=-(250+R(i+40)*900)*sp,g=2200,H=Math.max(0,land-s.y),tl=(-vy+Math.sqrt(vy*vy+2*g*H))/g,u=Math.min(T,tl),b=Math.max(0,Math.min(T-tl,.25));
+return{s,i,x:s.x+vx*u+vx*.25*b,y:(H?s.y+vy*u+g*u*u/2:s.y)-Math.sin(b*12.56)*30*sp,a:(R(i+9)-.5)*(s.big?1.2:7)*u,order:T<tl?land+1000:land,sq:T>=tl?.75:1}}).sort((a,b)=>a.order-b.order);
+for(const o of list){S.save();S.translate(o.x,o.y);S.scale(1,o.sq);S.rotate(o.a);S.filter=`brightness(${1-.6*k})`;S.drawImage(o.s.c,-o.s.w/2,-o.s.h/2);S.restore()}
+S.globalCompositeOperation='lighter';if(T<.7)for(let i=0;i<14;i++)glow(S,627+(R(i)-.5)*500*(.3+T),650+(R(i+20)-.5)*350-T*200,90+220*T*R(i+7)+60,i%3?'255,120,30':'255,220,120',Math.max(0,.8-T*1.15));
+for(let i=0;i<60;i++){const a=R(i+200)*6.283,v=300+R(i+300)*900,u=T*(1-T*.3);if(T<1.2){S.fillStyle=`rgba(255,190,80,${1-T/1.2})`;S.fillRect(627+Math.cos(a)*v*u,650+Math.sin(a)*v*u*.7+500*T*T,8,8)}}
+S.globalCompositeOperation='source-over';for(let i=0;i<5;i++)parts(S,[380+i*120,850+(i%2)*90],7,2.5,260,50,'30,30,35',Math.min(T,1)*.75)}
+const scene=cv(),S=scene.getContext('2d');
+function draw(){S.clearRect(0,0,1254,1254);if(dead>=0)death(S)
+else{const k=fade;if(prev&&k<1){S.globalAlpha=1-k;S.drawImage(I[prev],0,0)}S.globalCompositeOperation='lighter';S.globalAlpha=prev?k:1;if(!prev||k>=1)S.globalCompositeOperation='source-over';S.drawImage(I[lv+'_'+st],0,0);S.globalAlpha=1;S.globalCompositeOperation='source-over';fx(S);
+if(upg>=0){const u=upg/C.p.upgradeS;S.globalCompositeOperation='lighter';glow(S,627,1000-800*u,420,'80,220,255',Math.sin(u*3.14)*.8);S.globalCompositeOperation='source-over'}}
+const x=$('c').getContext('2d');x.fillStyle=$('bg').value;x.fillRect(0,0,1254,1254);x.drawImage(scene,0,0);
+if(C.show.handles){x.font='20px system-ui';x.lineWidth=3;for(const[n,p,c]of handles()){x.strokeStyle=x.fillStyle=c;x.beginPath();x.arc(...p,11,0,7);x.stroke();x.fillText(n,p[0]+14,p[1])}}
+const g=$('g').getContext('2d'),w=C.p.gameW*1254/1160;g.fillStyle=$('bg').value;g.fillRect(0,0,200,200);g.drawImage(scene,100-w/2,100-w/2,w,w)}
+function change(l,s,d){if(l==lv&&s==st)return;prev=lv+'_'+st;lv=l;st=s;fade=0;fdur=d;dead=-1;$('lv').value=l;$('st').value=s}
+$('lv').onchange=e=>change(+e.target.value,st,C.p.levelFade);$('st').onchange=e=>change(lv,+e.target.value,C.p.dmgFade);
+$('pa').onclick=()=>run=!run;$('re').onclick=()=>{t=0;dead=upg=-1};$('di').onclick=()=>{dead=0;run=true};$('up').onclick=()=>{if(lv<3){upg=0;run=true}};
+$('tm').oninput=e=>{run=false;t=+e.target.value;if(dead>=0)dead=t;if(upg>=0)upg=Math.min(t,C.p.upgradeS)};
+const handles=()=>[...Object.entries(C.pt).map(([k,p])=>[k,p,'#ff0',null]),...C.fx[lv].map(e=>[e.k+' '+['100','60','25'][e.s],[e.x,e.y],'#0f8',e])];
+let drag;const pos=e=>{const r=$('c').getBoundingClientRect();return[Math.round((e.clientX-r.left)*1254/r.width),Math.round((e.clientY-r.top)*1254/r.height)]};
+const hit=e=>{const[a,b]=pos(e);return handles().reverse().find(h=>Math.hypot(h[1][0]-a,h[1][1]-b)<28)};
+$('c').onpointerdown=e=>{if(C.show.handles)drag=hit(e)};
+$('c').ondblclick=e=>{const h=hit(e);if(h&&h[3]){C.fx[lv].splice(C.fx[lv].indexOf(h[3]),1);save()}};
+onpointermove=e=>{if(!drag)return;const p=pos(e);if(drag[3]){[drag[3].x,drag[3].y]=p}else[drag[1][0],drag[1][1]]=p};onpointerup=()=>{drag=null;save()};
+for(const b of document.querySelectorAll('[data-add]'))b.onclick=()=>{C.fx[lv].push(P0(b.dataset.add,627,300,st));C.show.handles=1;save();ui()};
+const json=()=>JSON.stringify({version:1,sprites:Object.fromEntries([1,2,3].map(l=>[l,['100','60','25'].map(s=>`research_l${l}_${s}.png`)])),sprite_size:[1254,1254],frame_offsets:[0,0],building_game_width_px:C.p.gameW,game_scale:+(C.p.gameW/1160).toFixed(4),units:'точки и радиусы: px спрайта; время: с',params:C.p,layers:C.show,anchors:C.pt,emitters:C.fx,emitter_fields:'s/m: первое/последнее состояние 0=100,1=60,2=25'},null,1);
+$('ex').onclick=()=>$('js').value=json();$('cp').onclick=()=>{$('js').value=json();$('js').select();document.execCommand('copy')};
+$('rs').onclick=()=>{C=JSON.parse(JSON.stringify(D));save();ui()};
+function loop(n){const d=Math.min((n-last)/1000,.1);last=n;fade=Math.min(1,fade+d/(fdur||.01));if(run){const s=d*+$('sp').value;t+=s;if(dead>=0)dead+=s;if(upg>=0){const b=upg;upg+=s;const h=C.p.upgradeS/2;if(b<h&&upg>=h&&lv<3)change(lv+1,st,C.p.levelFade);if(upg>C.p.upgradeS)upg=-1}$('tm').value=t%10}draw();requestAnimationFrame(loop)}
+ui();Promise.all(Object.entries(IMG).map(([k,v])=>new Promise(r=>{const i=new Image;i.onload=()=>{I[k]=i;L[k]=lamps(i);TL[k]=tanks(i,+k[0]);r()};i.src=v}))).then(()=>requestAnimationFrame(loop));

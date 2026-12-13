@@ -1,0 +1,435 @@
+{
+ "sprite_size": [
+  638,
+  595
+ ],
+ "base_width_px": 638,
+ "game_width_px": 144,
+ "params": {
+  "lamp": 0.555,
+  "lampHz": 1.065,
+  "tank": 0.6,
+  "chamber": 0.405,
+  "chamberHz": 0.8,
+  "chamberR": 105.6,
+  "sweep": 0.6,
+  "sweepS": 2.5,
+  "scrR": 27.5,
+  "scrTilt": 0.5,
+  "led": 0.9,
+  "steam": 1,
+  "smoke": 0.85,
+  "fire": 0.92,
+  "spark": 0.8,
+  "mul60": 0.75,
+  "mul25": 0.45,
+  "levelFade": 0.6,
+  "dmgFade": 0.33,
+  "upgradeS": 1.2,
+  "deathS": 3
+ },
+ "anchors": {
+  "screen1": [
+   115.0,
+   393.3
+  ],
+  "screen2": [
+   255.8,
+   450.5
+  ],
+  "chamber": [
+   320.1,
+   220.6
+  ],
+  "leds": [
+   185.4,
+   409.8
+  ],
+  "hatch": [
+   183.7,
+   470.8
+  ]
+ },
+ "tank_windows": {
+  "1": [
+   [
+    468.6,
+    389.4,
+    22,
+    73.2
+   ]
+  ],
+  "2_3": [
+   [
+    468.6,
+    389.4,
+    22,
+    73.2
+   ],
+   [
+    523.6,
+    403.7,
+    18.7,
+    41.8
+   ]
+  ]
+ },
+ "emitters": {
+  "1": [
+   {
+    "kind": "steam",
+    "pos": [
+     525.8,
+     421.9
+    ],
+    "from_state": 0,
+    "to_state": 1,
+    "count": 1
+   },
+   {
+    "kind": "smoke",
+    "pos": [
+     365.2,
+     75.9
+    ],
+    "from_state": 1,
+    "to_state": 2,
+    "count": 1
+   },
+   {
+    "kind": "spark",
+    "pos": [
+     127.1,
+     276.7
+    ],
+    "from_state": 1,
+    "to_state": 2,
+    "count": 1
+   },
+   {
+    "kind": "fire",
+    "pos": [
+     379.8,
+     118.3
+    ],
+    "from_state": 2,
+    "to_state": 2,
+    "count": 2
+   },
+   {
+    "kind": "fire",
+    "pos": [
+     330.3,
+     495.3
+    ],
+    "from_state": 2,
+    "to_state": 2,
+    "count": 2
+   },
+   {
+    "kind": "steam",
+    "pos": [
+     124.5,
+     287.5
+    ],
+    "from_state": 0,
+    "to_state": 2,
+    "count": 3
+   },
+   {
+    "kind": "steam",
+    "pos": [
+     532.8,
+     405.7
+    ],
+    "from_state": 0,
+    "to_state": 2,
+    "count": 3
+   },
+   {
+    "kind": "smoke",
+    "pos": [
+     374.7,
+     383.4
+    ],
+    "from_state": 1,
+    "to_state": 2,
+    "count": 3
+   },
+   {
+    "kind": "smoke",
+    "pos": [
+     470.3,
+     324.0
+    ],
+    "from_state": 1,
+    "to_state": 2,
+    "count": 1
+   },
+   {
+    "kind": "spark",
+    "pos": [
+     319.0,
+     203.5
+    ],
+    "from_state": 2,
+    "to_state": 2,
+    "count": 1
+   },
+   {
+    "kind": "smoke",
+    "pos": [
+     330.0,
+     469.7
+    ],
+    "from_state": 2,
+    "to_state": 2,
+    "count": 1
+   }
+  ],
+  "2": [
+   {
+    "kind": "steam",
+    "pos": [
+     111.1,
+     283.2
+    ],
+    "from_state": 0,
+    "to_state": 1,
+    "count": 1
+   },
+   {
+    "kind": "smoke",
+    "pos": [
+     388.9,
+     107.8
+    ],
+    "from_state": 1,
+    "to_state": 2,
+    "count": 2
+   },
+   {
+    "kind": "spark",
+    "pos": [
+     370.2,
+     118.3
+    ],
+    "from_state": 1,
+    "to_state": 2,
+    "count": 1
+   },
+   {
+    "kind": "fire",
+    "pos": [
+     470.3,
+     388.5
+    ],
+    "from_state": 2,
+    "to_state": 2,
+    "count": 3
+   },
+   {
+    "kind": "steam",
+    "pos": [
+     148.5,
+     282.7
+    ],
+    "from_state": 0,
+    "to_state": 1,
+    "count": 1
+   },
+   {
+    "kind": "steam",
+    "pos": [
+     129.5,
+     285.2
+    ],
+    "from_state": 0,
+    "to_state": 2,
+    "count": 2
+   },
+   {
+    "kind": "smoke",
+    "pos": [
+     471.4,
+     341.2
+    ],
+    "from_state": 2,
+    "to_state": 2,
+    "count": 3
+   },
+   {
+    "kind": "smoke",
+    "pos": [
+     390.0,
+     385.8
+    ],
+    "from_state": 2,
+    "to_state": 2,
+    "count": 2
+   },
+   {
+    "kind": "smoke",
+    "pos": [
+     231.8,
+     348.7
+    ],
+    "from_state": 2,
+    "to_state": 2,
+    "count": 2
+   },
+   {
+    "kind": "fire",
+    "pos": [
+     356.4,
+     437.8
+    ],
+    "from_state": 2,
+    "to_state": 2,
+    "count": 1
+   },
+   {
+    "kind": "fire",
+    "pos": [
+     348.7,
+     225.9
+    ],
+    "from_state": 2,
+    "to_state": 2,
+    "count": 3
+   },
+   {
+    "kind": "smoke",
+    "pos": [
+     403.2,
+     95.2
+    ],
+    "from_state": 2,
+    "to_state": 2,
+    "count": 1
+   }
+  ],
+  "3": [
+   {
+    "kind": "steam",
+    "pos": [
+     118.3,
+     280.5
+    ],
+    "from_state": 0,
+    "to_state": 1,
+    "count": 2
+   },
+   {
+    "kind": "smoke",
+    "pos": [
+     227.3,
+     109.5
+    ],
+    "from_state": 1,
+    "to_state": 2,
+    "count": 3
+   },
+   {
+    "kind": "fire",
+    "pos": [
+     387.9,
+     207.2
+    ],
+    "from_state": 2,
+    "to_state": 2,
+    "count": 3
+   },
+   {
+    "kind": "fire",
+    "pos": [
+     473.8,
+     356.7
+    ],
+    "from_state": 2,
+    "to_state": 2,
+    "count": 2
+   },
+   {
+    "kind": "steam",
+    "pos": [
+     145.8,
+     283.2
+    ],
+    "from_state": 0,
+    "to_state": 1,
+    "count": 1
+   },
+   {
+    "kind": "steam",
+    "pos": [
+     127.1,
+     290.4
+    ],
+    "from_state": 0,
+    "to_state": 2,
+    "count": 1
+   },
+   {
+    "kind": "smoke",
+    "pos": [
+     352.7,
+     444.6
+    ],
+    "from_state": 1,
+    "to_state": 2,
+    "count": 3
+   },
+   {
+    "kind": "smoke",
+    "pos": [
+     451.4,
+     263.6
+    ],
+    "from_state": 2,
+    "to_state": 2,
+    "count": 3
+   },
+   {
+    "kind": "fire",
+    "pos": [
+     243.5,
+     248.2
+    ],
+    "from_state": 2,
+    "to_state": 2,
+    "count": 4
+   },
+   {
+    "kind": "smoke",
+    "pos": [
+     310.0,
+     53.7
+    ],
+    "from_state": 2,
+    "to_state": 2,
+    "count": 3
+   },
+   {
+    "kind": "smoke",
+    "pos": [
+     243.4,
+     443.0
+    ],
+    "from_state": 2,
+    "to_state": 2,
+    "count": 2
+   },
+   {
+    "kind": "smoke",
+    "pos": [
+     115.0,
+     380.6
+    ],
+    "from_state": 2,
+    "to_state": 2,
+    "count": 1
+   }
+  ]
+ }
+}

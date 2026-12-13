@@ -9,8 +9,11 @@ const GRABBER_PATH: String = "res://assets/ui/kit/ui_kit/scroll_grabber.png"
 const BAR_WIDTH: float = 14.0
 const DRAW_SCALE: float = 0.203
 
+static var _h_track: Texture2D
+static var _h_grabber: Texture2D
 
-static func apply(bar: VScrollBar) -> void:
+
+static func apply(bar: ScrollBar) -> void:
 	if bar == null:
 		return
 	bar.custom_minimum_size = Vector2(BAR_WIDTH, 0.0)
@@ -31,3 +34,42 @@ static func apply(bar: VScrollBar) -> void:
 	bar.add_theme_stylebox_override("grabber", grabber)
 	bar.add_theme_stylebox_override("grabber_highlight", grabber)
 	bar.add_theme_stylebox_override("grabber_pressed", grabber)
+
+
+## Горизонтальная полоса: те же ассеты кита, повёрнутые на 90 градусов (торцы слева/справа).
+static func apply_h(bar: ScrollBar) -> void:
+	if bar == null:
+		return
+	bar.custom_minimum_size = Vector2(0.0, BAR_WIDTH)
+	if _h_track == null:
+		_h_track = _rotated_90(TRACK_PATH)
+	if _h_grabber == null:
+		_h_grabber = _rotated_90(GRABBER_PATH)
+	if _h_track == null or _h_grabber == null:
+		return
+	var track: NinePatchScaled = NinePatchScaled.new()
+	track.texture = _h_track
+	track.slice = Vector4i(48, 20, 48, 20)
+	track.draw_scale = DRAW_SCALE
+	var grabber: NinePatchScaled = NinePatchScaled.new()
+	grabber.texture = _h_grabber
+	grabber.slice = Vector4i(34, 30, 34, 30)
+	grabber.draw_scale = DRAW_SCALE
+	bar.add_theme_stylebox_override("scroll", track)
+	bar.add_theme_stylebox_override("scroll_focus", track)
+	bar.add_theme_stylebox_override("grabber", grabber)
+	bar.add_theme_stylebox_override("grabber_highlight", grabber)
+	bar.add_theme_stylebox_override("grabber_pressed", grabber)
+
+
+static func _rotated_90(path: String) -> Texture2D:
+	var tex: Texture2D = load(path) as Texture2D
+	if tex == null:
+		return null
+	var img: Image = tex.get_image()
+	if img == null:
+		return null
+	if img.is_compressed():
+		img.decompress()
+	img.rotate_90(ClockDirection.CLOCKWISE)
+	return ImageTexture.create_from_image(img)

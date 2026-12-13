@@ -29,6 +29,8 @@ const PAD_SIDE: float = 28.0
 const PAD_BOTTOM: float = 40.0
 const CARD_SIZE: Vector2 = Vector2(112.0, 178.0)
 const ICON_BOX: float = 80.0
+## Высота окна карточек: карточка + горизонтальная полоса и запас.
+const SCROLL_HEIGHT: float = 198.0
 const ANIM_IN: float = 0.2
 const ANIM_OUT: float = 0.14
 const SLIDE_PX: float = 14.0
@@ -55,6 +57,8 @@ var _vbox: VBoxContainer
 var _money_plate: PanelContainer
 var _money_label: Label
 var _card_row: HBoxContainer
+var _cards_scroll: ScrollContainer
+var _touch_scroll: UiTouchScroll
 var _stat_boxes: Dictionary = {}
 var _stat_labels: Dictionary = {}
 var _cost_row: HBoxContainer
@@ -111,6 +115,7 @@ func open(entries: Array[Dictionary], money: int) -> void:
 	_select_default()
 	_refresh_money_state()
 	visible = true
+	call_deferred("_scroll_to_selected")
 
 
 func refresh_money(money: int) -> void:
@@ -172,7 +177,18 @@ func _build_ui() -> void:
 	_card_row = HBoxContainer.new()
 	_card_row.add_theme_constant_override("separation", 8)
 	_card_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	_vbox.add_child(_card_row)
+	_card_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_cards_scroll = ScrollContainer.new()
+	_cards_scroll.name = "CardsScroll"
+	_cards_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_cards_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	UiScrollStyle.apply_h(_cards_scroll.get_h_scroll_bar())
+	_touch_scroll = UiTouchScroll.new()
+	_touch_scroll.name = "CardsTouch"
+	_vbox.add_child(_touch_scroll)
+	_touch_scroll.setup_horizontal(_cards_scroll, SCROLL_HEIGHT)
+	_touch_scroll.tapped.connect(_on_cards_tapped)
+	_cards_scroll.add_child(_card_row)
 
 	var stats_row: HBoxContainer = HBoxContainer.new()
 	stats_row.add_theme_constant_override("separation", 18)
@@ -383,16 +399,39 @@ func _select_default() -> void:
 		_set_selected(pick)
 
 
+## Короткое касание списка карточек: выбрать карточку под пальцем (протяжку обрабатывает UiTouchScroll).
+## Повторное нажатие на выбранную карточку закрывает подсказку требований.
+func _on_cards_tapped(global_point: Vector2) -> void:
+	for entry: Dictionary in _entries:
+		var card: BuildCard = _cards.get(int(entry.get("id", -1))) as BuildCard
+		if card == null:
+			continue
+		if not card.get_global_rect().has_point(global_point):
+			continue
+		if card.building_id == selected_id:
+			card.set_pressed_no_signal(true)
+			if _hint_visible:
+				_hide_hint()
+			elif card.locked and not card.requirements.is_empty():
+				_show_hint(card)
+			return
+		card.button_pressed = true
+		return
+
+
+## Прокрутить к карточке, выбранной по умолчанию.
+func _scroll_to_selected() -> void:
+	if _cards_scroll == null or not is_instance_valid(_cards_scroll):
+		return
+	var card: BuildCard = _cards.get(selected_id) as BuildCard
+	if card != null:
+		_cards_scroll.ensure_control_visible(card)
+
+
 func _on_card_toggled(pressed: bool, building_id: int) -> void:
-	var card: BuildCard = _cards.get(building_id) as BuildCard
+	# Снятие с прошлой карточки делает ButtonGroup: обратно её не нажимаем, иначе подсветка залипает.
 	if pressed:
 		_set_selected(building_id)
-		return
-	# Повторное нажатие на уже выбранную карточку закрывает подсказку, но карточка остаётся выбранной.
-	if _hint_visible and building_id == selected_id:
-		_hide_hint()
-		if card != null:
-			card.set_pressed_no_signal(true)
 
 
 func _set_selected(building_id: int) -> void:

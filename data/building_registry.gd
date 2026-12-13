@@ -10,8 +10,8 @@ const USER_OBSERVED: String = "USER_OBSERVED"
 
 const INITIAL_IDS: Array[int] = [163, 151]
 ## Что показывает меню постройки по клику на карту. Здание с невыполненными "requires" недоступно, пока нужное не построено.
-const PALETTE_IDS: Array[int] = [163, 151, 157]
-const PLAYABLE_IDS: Array[int] = [151, 153, 163, 157, 167, 169, 159]
+const PALETTE_IDS: Array[int] = [163, 151, 157, 175]
+const PLAYABLE_IDS: Array[int] = [151, 153, 163, 157, 167, 169, 159, 175]
 
 ## Числа зданий: docs/original (mA из файла original-dec/a).
 const BUILDINGS: Dictionary = {
@@ -158,10 +158,11 @@ const BUILDINGS: Dictionary = {
 		"max_health": 500, "level_health": [500, 700, 900],
 		"cost": 2000, "prototype_cost": 2000,
 		"upgrade_cost": 6000, "upgrade_costs": [6000, 10000], "max_upgrade_level": 2,
-		"construction_time": 30.0, "upgrade_time": 40.0, "upgrade_times": [40.0, 60.0],
+		"construction_time": 30.0, "unique": true, "upgrade_time": 40.0, "upgrade_times": [40.0, 60.0],
 		"defense": 20, "vision": 4,
 		"footprint": Vector2i(2, 2), "base_clearance_radius": 110.0,
-		"combat_status": "NON_COMBAT", "status": ORIGINAL_CONFIRMED
+		"combat_status": "NON_COMBAT", "status": ORIGINAL_CONFIRMED,
+		"scene_path": "res://scenes/graybox/graybox_research_station.tscn"
 	},
 	177: {
 		"name": "tesla_tower", "display_name": "Башня Теслы", "help_name": "Башня Теслы",

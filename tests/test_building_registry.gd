@@ -112,6 +112,7 @@ func test_registry_new_profiles_175_177_179() -> void:
 	var research: Dictionary = REGISTRY.profile(175)
 	assert(research["display_name"] == "Станция исследования")
 	assert(research["level_health"] == [500, 700, 900])
+	assert(bool(research["unique"]))
 	assert(REGISTRY.footprint(175) == Vector2i(2, 2))
 	var tesla: Dictionary = REGISTRY.profile(177)
 	assert(tesla["level_health"] == [175, 250, 350])
@@ -122,7 +123,8 @@ func test_registry_new_profiles_175_177_179() -> void:
 	assert(uav["level_health"] == [150, 225, 300])
 	assert(uav["level_attack"] == [6, 9, 12])
 	assert(REGISTRY.footprint(179) == Vector2i(1, 1))
-	assert(not REGISTRY.PALETTE_IDS.has(175))
+	assert(REGISTRY.PALETTE_IDS.has(175))
+	assert(REGISTRY.PLAYABLE_IDS.has(175))
 	assert(not REGISTRY.PLAYABLE_IDS.has(177))
 	assert(not REGISTRY.INITIAL_IDS.has(179))
 

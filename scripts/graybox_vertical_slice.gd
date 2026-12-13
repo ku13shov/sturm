@@ -22,6 +22,9 @@ const FIRE_TOWER_ID: int = 153
 const ENERGY_STATION_ID: int = 151
 ## Центр ромба основания энергостанции в кадре выше центра занятой зоны (у платформы солдат совпадает), поэтому узел опущен.
 const ENERGY_STATION_DROP_PX: float = 18.0
+const RESEARCH_STATION_ID: int = 175
+## Как у энергостанции: основание арта ниже центра занятых клеток 2x2.
+const RESEARCH_STATION_DROP_PX: float = 18.0
 ## Лазерная башня 1x1, как солдаты: узел стоит в центре клетки. Сдвиг вида и пятна земли вниз задан в GrayboxLaserTower (VISUAL_DROP_PX, DECAL_DROP_PX).
 const LASER_TOWER_ID: int = 157
 const LASER_TOWER_DROP_PX: float = 0.0
@@ -714,6 +717,61 @@ func _setup_debug_controls() -> void:
 	debug_base_attack_button = _add_debug_base_button("БАЗА: АТАКУЮТ: ВЫКЛ", 248.0, _on_debug_base_attack_pressed)
 	debug_base_view_button = _add_debug_base_button("БАЗА: ВИД УРОВНЯ 1", 298.0, _on_debug_base_view_pressed)
 	_add_debug_base_button("‹  НАЗАД", 455.0, _on_debug_base_menu_toggled.bind(false))
+	_setup_debug_buildings_menu()
+
+var debug_fast_build: bool = false
+var debug_buildings_menu: Panel
+
+## Подменю «ПОСТРОЙКИ»: действия над выбранной постройкой через обычные игровые пути.
+func _setup_debug_buildings_menu() -> void:
+	debug_menu.size = Vector2(300.0, 560.0)
+	debug_base_menu.size = debug_menu.size
+	debug_close_button.position = Vector2(14.0, 505.0)
+	var open_button: Button = Button.new()
+	open_button.position = Vector2(14.0, 455.0)
+	open_button.size = Vector2(270.0, 42.0)
+	open_button.text = "ПОСТРОЙКИ  ›"
+	debug_menu.add_child(open_button)
+	debug_buildings_menu = Panel.new()
+	debug_buildings_menu.size = debug_menu.size
+	debug_buildings_menu.visible = false
+	debug_menu.add_child(debug_buildings_menu)
+	open_button.pressed.connect(debug_buildings_menu.show)
+	# Подменю базы держим поверх кнопки «ПОСТРОЙКИ», иначе она перекрывает его «НАЗАД».
+	debug_menu.move_child(debug_base_menu, -1)
+	var labels: Array[String] = ["БЫСТРАЯ СТРОЙКА: ВЫКЛ", "МОДЕРНИЗАЦИЯ (беспл.)", "HP: 100 / 60 / 25%", "РАЗРУШИТЬ", "‹  НАЗАД"]
+	for i: int in labels.size():
+		var button: Button = Button.new()
+		button.position = Vector2(14.0, 48.0 + 50.0 * i)
+		button.size = Vector2(270.0, 42.0)
+		button.text = labels[i]
+		button.pressed.connect(_on_debug_building_action.bind(i, button))
+		debug_buildings_menu.add_child(button)
+
+func _on_debug_building_action(action: int, button: Button) -> void:
+	if action == 4:
+		debug_buildings_menu.hide()
+		return
+	if action == 0:
+		debug_fast_build = not debug_fast_build
+		button.text = "БЫСТРАЯ СТРОЙКА: " + ("ВКЛ" if debug_fast_build else "ВЫКЛ")
+		return
+	if not is_instance_valid(selected_tower):
+		_update_hud("Дебаг: сначала выберите постройку")
+		return
+	match action:
+		1:
+			if not construction_states.has(selected_tower) and selected_tower.upgrade_level < selected_tower.max_upgrade_level:
+				_start_construction(selected_tower, true)
+		2:
+			var ratio: float = selected_tower.health / maxf(selected_tower.max_health, 1.0)
+			var next: float = 0.6 if ratio > 0.6 else (0.25 if ratio > 0.25 else 1.0)
+			selected_tower.health = selected_tower.max_health * next
+			selected_tower.health_changed.emit(selected_tower.health, selected_tower.max_health)
+		3:
+			selected_tower.take_damage(selected_tower.max_health + 100000.0)
+	_update_tower_info()
+
 	
 var debug_hidden_nodes: Array[CanvasItem] = []
 
@@ -1614,7 +1672,7 @@ func _update_minimap() -> void:
 	minimap_base_marker.size = marker_size
 
 func _start_construction(tower: GrayboxTower, is_upgrade: bool = false, duration_override: float = -1.0, target_level: int = -1) -> void:
-	var large_building: bool = tower.building_id == ENERGY_STATION_ID or tower.building_id == LASER_TOWER_ID
+	var large_building: bool = tower.building_id == ENERGY_STATION_ID or tower.building_id == LASER_TOWER_ID or tower.building_id == RESEARCH_STATION_ID
 	tower.combat_enabled = false
 	if tower is GrayboxEnergyStation:
 		(tower as GrayboxEnergyStation).first_build_pending = not is_upgrade
@@ -1648,6 +1706,8 @@ func _start_construction(tower: GrayboxTower, is_upgrade: bool = false, duration
 		var site_width_px: float = 0.0
 		if tower is GrayboxEnergyStation:
 			site_width_px = GrayboxEnergyStation.BUILDING_WIDTH_PX
+		elif tower is GrayboxResearchStation:
+			site_width_px = GrayboxResearchStation.BUILDING_WIDTH_PX
 		var chevrons: int = target_level if target_level > 0 else tower.upgrade_level + 2
 		site.setup(BUILDING_REGISTRY.footprint(tower.building_id).x, duration, is_upgrade, chevrons, site_width_px)
 		for child: Node in tower.get_children():
@@ -1715,7 +1775,7 @@ func _process_construction(delta: float) -> void:
 			continue
 		var tower: GrayboxTower = tower_key as GrayboxTower
 		var state: Dictionary = construction_states[tower]
-		state["elapsed"] = float(state["elapsed"]) + delta
+		state["elapsed"] = float(state["elapsed"]) + delta * (20.0 if debug_fast_build else 1.0)
 		var progress: float = clampf(float(state["elapsed"]) / float(state["duration"]), 0.0, 1.0)
 		var site_node: ConstructionSiteV2 = state.get("site") as ConstructionSiteV2
 		if is_instance_valid(site_node):
@@ -2012,15 +2072,18 @@ func _select_building_from_palette(building_id: int) -> void:
 func _update_building_picker_unlocks() -> void:
 	for index: int in range(building_picker.item_count):
 		var building_id: int = building_picker.get_item_id(index)
-		var unique_already_built: bool = building_id == ENERGY_STATION_ID and _has_energy_station()
+		var unique_already_built: bool = bool(BUILDING_REGISTRY.profile(building_id).get("unique", false)) and _has_building(building_id)
 		building_picker.set_item_disabled(index, not _building_requirement_met(building_id) or unique_already_built)
 
-func _has_energy_station() -> bool:
+func _has_building(building_id: int) -> bool:
 	for tower_node: Node in towers.get_children():
 		var tower: GrayboxTower = tower_node as GrayboxTower
-		if is_instance_valid(tower) and not tower.is_queued_for_deletion() and tower.building_id == ENERGY_STATION_ID:
+		if is_instance_valid(tower) and not tower.is_queued_for_deletion() and tower.building_id == building_id:
 			return true
 	return false
+
+func _has_energy_station() -> bool:
+	return _has_building(ENERGY_STATION_ID)
 
 ## Статус уникального здания: первая стройка ещё идёт — «строится», идёт модернизация —
 ## «улучшается», иначе «уже построена». Понятия те же, что в _current_building_level.
@@ -2428,12 +2491,18 @@ func _building_footprint(building_id: int) -> Vector2i:
 ## основания, иначе здание выглядит смещённым относительно занятых клеток и зазора.
 func _building_world_position(cell: Vector2i, building_id: int) -> Vector2:
 	var position_in_world: Vector2 = _slice_world_from_cell(cell)
-	if building_id != ENERGY_STATION_ID and building_id != LASER_TOWER_ID:
+	if building_id != ENERGY_STATION_ID and building_id != LASER_TOWER_ID and building_id != RESEARCH_STATION_ID:
 		return position_in_world
 	var footprint: Vector2i = _building_footprint(building_id)
 	var half_x: float = float(footprint.x - 1) * 0.5
 	var half_y: float = float(footprint.y - 1) * 0.5
-	var drop_px: float = ENERGY_STATION_DROP_PX if building_id == ENERGY_STATION_ID else LASER_TOWER_DROP_PX
+	var drop_px: float = 0.0
+	if building_id == ENERGY_STATION_ID:
+		drop_px = ENERGY_STATION_DROP_PX
+	elif building_id == RESEARCH_STATION_ID:
+		drop_px = RESEARCH_STATION_DROP_PX
+	else:
+		drop_px = LASER_TOWER_DROP_PX
 	return position_in_world + Vector2(half_x - floorf(half_x), half_y - floorf(half_y)) * MapGrid.CELL_SIZE + Vector2(0.0, drop_px)
 
 func _footprint_cells(anchor: Vector2i, building_id: int) -> Array[Vector2i]:
@@ -2481,7 +2550,7 @@ func _can_build_at(local_position: Vector2, cell: Vector2i) -> bool:
 	if not SUPPORTED_BUILDING_IDS.has(selected_building_id) or credits < _build_cost_at(selected_building_id, selected_build_level):
 		return false
 	var selected_profile: Dictionary = BUILDING_REGISTRY.profile(selected_building_id)
-	if bool(selected_profile.get("unique", false)) and _has_energy_station():
+	if bool(selected_profile.get("unique", false)) and _has_building(selected_building_id):
 		return false
 	if not _building_requirement_met(selected_building_id):
 		return false
@@ -2831,7 +2900,10 @@ func _update_hover_selection(screen_position: Vector2) -> void:
 		selected_tower = hovered_tower
 		var physical_radius: float = _collision_radius(hovered_tower)
 		if physical_radius <= 0.0:
-			physical_radius = 64.0 if hovered_tower.building_id == ENERGY_STATION_ID else 48.0
+			if hovered_tower.building_id == ENERGY_STATION_ID or hovered_tower.building_id == RESEARCH_STATION_ID:
+				physical_radius = 64.0
+			else:
+				physical_radius = 48.0
 		hover_debug_radii.show_radii(hovered_tower.position, physical_radius, physical_radius, hovered_tower.attack_range if hovered_tower.combat_enabled else 0.0)
 		_update_tower_info()
 		return
@@ -2892,7 +2964,7 @@ func _palette_entries() -> Array[Dictionary]:
 		var registry_profile: Dictionary = BUILDING_REGISTRY.profile(building_id)
 		var balance_profile: Dictionary = GameBalance.BUILDINGS.get(building_id, {})
 		var unmet: Array[Dictionary] = _unmet_requirements(building_id)
-		var unique_built: bool = bool(registry_profile.get("unique", false)) and _has_energy_station()
+		var unique_built: bool = bool(registry_profile.get("unique", false)) and _has_building(building_id)
 		var locked: bool = not unmet.is_empty() or unique_built
 		var status: String = ""
 		if unique_built:
@@ -3530,6 +3602,8 @@ func _building_icon(building_id: int, level: int) -> Texture2D:
 		file_name = "energy_station_l%d" % clampi(level + 1, 1, 3)
 	elif building_id == LASER_TOWER_ID:
 		file_name = "laser_tower_l%d" % clampi(level + 1, 1, 3)
+	elif building_id == RESEARCH_STATION_ID:
+		return _load_icon_texture("res://assets/sprites/buildings/research/research_l%d_100.webp" % clampi(level + 1, 1, 3))
 	else:
 		file_name = str(BUILDING_ICON_FILES.get(building_id, "fire_tower"))
 	return _load_icon_texture(BUILDING_ICON_DIR + file_name + ".png")
