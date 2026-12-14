@@ -633,6 +633,35 @@ func _build_emitters() -> void:
 		})
 
 
+## Второй слой огня: ярче и мельче основного (жёлтый, 8..24 px текстуры).
+func _make_fire_inner(count: int) -> CPUParticles2D:
+	var p := CPUParticles2D.new()
+	p.local_coords = true
+	p.emitting = false
+	p.one_shot = false
+	p.emission_shape = CPUParticles2D.EMISSION_SHAPE_POINTS
+	p.emission_points = PackedVector2Array([Vector2.ZERO])
+	p.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	p.texture = _soft_tex()
+	p.material = _add_mat
+	p.amount = 8 * count
+	p.lifetime = 0.5
+	p.lifetime_randomness = 0.3
+	p.direction = Vector2.UP
+	p.spread = 20.0
+	p.gravity = Vector2(0.0, -30.0)
+	p.initial_velocity_min = 30.0
+	p.initial_velocity_max = 60.0
+	p.damping_min = 10.0
+	p.damping_max = 24.0
+	p.scale_amount_min = 24.0 / SOFT_SIZE
+	p.scale_amount_max = 24.0 / SOFT_SIZE
+	p.scale_amount_curve = _grow_curve(8.0, 24.0)
+	p.color = Color(1.0, 0.9, 0.35, 1.0)
+	p.color_ramp = _ramp(Color(1.0, 0.95, 0.5, 0.0), Color(1.0, 0.82, 0.15, 0.95), Color(1.0, 0.5, 0.1, 0.0))
+	return p
+
+
 func _make_particle_kind(kind: String, count: int) -> CPUParticles2D:
 	var p := CPUParticles2D.new()
 	p.local_coords = true
@@ -689,11 +718,14 @@ func _make_particle_kind(kind: String, count: int) -> CPUParticles2D:
 			p.initial_velocity_max = 65.0
 			p.damping_min = 10.0
 			p.damping_max = 24.0
-			p.scale_amount_min = 58.0 / SOFT_SIZE
-			p.scale_amount_max = 58.0 / SOFT_SIZE
-			p.scale_amount_curve = _grow_curve(12.0, 40.0)
+			p.scale_amount_min = 48.0 / SOFT_SIZE
+			p.scale_amount_max = 48.0 / SOFT_SIZE
+			p.scale_amount_curve = _grow_curve(16.0, 48.0)
 			p.color = Color(1.0, 0.95, 0.75, 1.0)
 			p.color_ramp = _ramp(Color(1.0, 0.95, 0.6, 0.0), Color(1.0, 0.62, 0.12, 0.95), Color(1.0, 0.25, 0.05, 0.0))
+			var inner: CPUParticles2D = _make_fire_inner(count)
+			if inner != null:
+				p.add_child(inner)
 		"spark":
 			p.texture = _square_tex()
 			p.material = _add_mat
@@ -752,6 +784,9 @@ func _refresh_particles() -> void:
 		var on: bool = alive and _fx_stage >= int(item["from"]) and _fx_stage <= int(item["to"])
 		p.emitting = on
 		p.modulate = Color(1, 1, 1, clampf(float(item.get("intensity", 1.0)), 0.0, 1.0))
+		for sub: Node in p.get_children():
+			if sub is CPUParticles2D:
+				(sub as CPUParticles2D).emitting = on
 
 
 func _make_dust() -> CPUParticles2D:

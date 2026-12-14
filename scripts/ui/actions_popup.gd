@@ -11,7 +11,22 @@ signal apply_pressed(action_id: int)
 signal close_requested
 
 const UI_THEME: Theme = preload("res://assets/ui/ui_kit_theme.tres")
-const TEX_ACTION: Texture2D = preload("res://assets/ui/kit/ui_kit/ic_actions.png")
+## Иконка действия по id (assets/sprites/ui/actions, 256 px с mipmaps); общая ic_actions — запасная.
+const ACTION_ICONS: Dictionary = {
+	1: preload("res://assets/sprites/ui/actions/action_recon.png"),
+	2: preload("res://assets/sprites/ui/actions/action_repair.png"),
+	3: preload("res://assets/sprites/ui/actions/action_bomb.png"),
+	4: preload("res://assets/sprites/ui/actions/action_instant_death.png"),
+	5: preload("res://assets/sprites/ui/actions/action_paralyze.png"),
+	6: preload("res://assets/sprites/ui/actions/action_poison_gas.png"),
+	7: preload("res://assets/sprites/ui/actions/action_super_shield.png"),
+	8: preload("res://assets/sprites/ui/actions/action_invulnerability.png"),
+	9: preload("res://assets/sprites/ui/actions/action_radius_bonus.png"),
+	10: preload("res://assets/sprites/ui/actions/action_extreme_damage.png"),
+	11: preload("res://assets/sprites/ui/actions/action_stun.png"),
+	12: preload("res://assets/sprites/ui/actions/action_smart_bomb.png"),
+}
+const TEX_ACTION_FALLBACK: Texture2D = preload("res://assets/ui/kit/ui_kit/ic_actions.png")
 const TEX_LOCK: Texture2D = preload("res://assets/ui/kit/ui_kit/ic_lock.png")
 const TEX_CLOSE: Texture2D = preload("res://assets/ui/kit/ui_kit/ic_close.png")
 
@@ -19,8 +34,9 @@ const PANEL_WIDTH: float = 408.0
 const PAD_TOP: float = 56.0
 const PAD_SIDE: float = 28.0
 const PAD_BOTTOM: float = 40.0
-const CARD_SIZE: Vector2 = Vector2(112.0, 124.0)
-const SCROLL_HEIGHT: float = 256.0
+const CARD_SIZE: Vector2 = Vector2(112.0, 136.0)
+const ICON_SIZE: float = 56.0
+const SCROLL_HEIGHT: float = 284.0
 const BOTTOM_GAP: float = 92.0
 const ANIM_IN: float = 0.2
 const ANIM_OUT: float = 0.14
@@ -35,6 +51,7 @@ var selected_id: int = -1
 
 var _entries: Array[Dictionary] = []
 var _cards: Dictionary = {}
+var _icons: Dictionary = {}
 var _group: ButtonGroup = ButtonGroup.new()
 var _frame: Panel
 var _vbox: VBoxContainer
@@ -59,13 +76,14 @@ class ActionCard extends Button:
 		toggle_mode = true
 		focus_mode = Control.FOCUS_NONE
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		custom_minimum_size = Vector2(108.0, 124.0)
+		custom_minimum_size = Vector2(108.0, 136.0)
 
 
 func _ready() -> void:
 	theme = UI_THEME
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visible = false
+	_prepare_icons()
 	_build_ui()
 	get_viewport().size_changed.connect(_center_frame)
 
@@ -228,17 +246,22 @@ func _make_card(entry: Dictionary) -> ActionCard:
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(box)
 
-	var icon: TextureRect = _make_icon(TEX_ACTION, 30.0)
+	var icon_texture: Texture2D = _icons.get(card.action_id, TEX_ACTION_FALLBACK) as Texture2D
+	var icon: TextureRect = _make_icon(icon_texture, ICON_SIZE)
+	icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	box.add_child(icon)
 	var action_name: String = str(entry.get("name", ""))
-	var longest_word: int = 0
+	var longest_word: String = ""
 	for word: String in action_name.split(" "):
-		longest_word = maxi(longest_word, word.length())
-	var name_label: Label = _make_label(action_name, 12 if longest_word >= 13 else 14, COLOR_SAND)
+		if word.length() > longest_word.length():
+			longest_word = word
+	# Самое длинное слово не должно ломаться посреди строки: подбираем кегль по ширине карточки.
+	var name_size: int = _fit_font_size(longest_word, 14, 92.0, 10)
+	var name_label: Label = _make_label(action_name, name_size, COLOR_SAND)
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	name_label.custom_minimum_size = Vector2(0.0, 34.0)
+	name_label.custom_minimum_size = Vector2(0.0, 30.0)
 	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	box.add_child(name_label)
 
@@ -330,6 +353,33 @@ func _make_label(text: String, font_size: int, color: Color) -> Label:
 	label.add_theme_color_override("font_color", color)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return label
+
+
+## Иконки с mipmaps: в импорте они уже включены, а если кэш ещё старый — догенерируем на месте,
+## чтобы уменьшенные до 56 px иконки не рябили.
+func _prepare_icons() -> void:
+	_icons.clear()
+	for action_id: Variant in ACTION_ICONS.keys():
+		var tex: Texture2D = ACTION_ICONS[action_id] as Texture2D
+		if tex == null:
+			continue
+		var img: Image = tex.get_image()
+		if img == null or img.is_compressed() or img.has_mipmaps():
+			_icons[action_id] = tex
+			continue
+		img.generate_mipmaps()
+		_icons[action_id] = ImageTexture.create_from_image(img)
+
+
+## Наибольший кегль из max_size..min_size, при котором строка влезает в width.
+func _fit_font_size(text: String, max_size: int, width: float, min_size: int) -> int:
+	var font: Font = get_theme_font("font")
+	if font == null:
+		font = ThemeDB.fallback_font
+	for font_size: int in range(max_size, min_size - 1, -1):
+		if font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x <= width:
+			return font_size
+	return min_size
 
 
 func _make_icon(texture: Texture2D, side: float) -> TextureRect:

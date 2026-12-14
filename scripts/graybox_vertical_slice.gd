@@ -739,12 +739,13 @@ func _setup_debug_buildings_menu() -> void:
 	open_button.pressed.connect(debug_buildings_menu.show)
 	# Подменю базы держим поверх кнопки «ПОСТРОЙКИ», иначе она перекрывает его «НАЗАД».
 	debug_menu.move_child(debug_base_menu, -1)
-	var labels: Array[String] = ["БЫСТРАЯ СТРОЙКА: ВЫКЛ", "МОДЕРНИЗАЦИЯ (беспл.)", "HP: 100 / 60 / 25%", "РАЗРУШИТЬ", "‹  НАЗАД"]
+	var labels: Array[String] = ["МГНОВЕННАЯ СТРОЙКА: ВЫКЛ", "МОДЕРНИЗАЦИЯ (беспл.)", "HP: 100 / 60 / 25%", "РАЗРУШИТЬ", "‹  НАЗАД"]
 	for i: int in labels.size():
 		var button: Button = Button.new()
 		button.position = Vector2(14.0, 48.0 + 50.0 * i)
 		button.size = Vector2(270.0, 42.0)
 		button.text = labels[i]
+		button.set_meta("base_text", labels[i])
 		button.pressed.connect(_on_debug_building_action.bind(i, button))
 		debug_buildings_menu.add_child(button)
 
@@ -754,10 +755,15 @@ func _on_debug_building_action(action: int, button: Button) -> void:
 		return
 	if action == 0:
 		debug_fast_build = not debug_fast_build
-		button.text = "БЫСТРАЯ СТРОЙКА: " + ("ВКЛ" if debug_fast_build else "ВЫКЛ")
+		button.text = "МГНОВЕННАЯ СТРОЙКА: " + ("ВКЛ" if debug_fast_build else "ВЫКЛ")
+		button.set_meta("base_text", button.text)
 		return
 	if not is_instance_valid(selected_tower):
-		_update_hud("Дебаг: сначала выберите постройку")
+		var base_text: String = String(button.get_meta("base_text", button.text))
+		button.text = "НЕТ ВЫБОРА"
+		get_tree().create_timer(1.2).timeout.connect(func() -> void:
+			if is_instance_valid(button):
+				button.text = base_text)
 		return
 	match action:
 		1:
@@ -1389,7 +1395,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_save_game()
 		elif test_hud_panel.visible and key_event.pressed and key_event.keycode == KEY_F7:
 			_load_game()
-		elif test_hud_panel.visible and key_event.pressed and key_event.keycode == KEY_F5:
+		elif key_event.pressed and (test_hud_panel.visible or OS.is_debug_build()) and key_event.keycode == KEY_F5:
 			for action_id: int in range(1, 13):
 				if not unlocked_action_ids.has(action_id):
 					unlocked_action_ids.append(action_id)
@@ -1775,7 +1781,7 @@ func _process_construction(delta: float) -> void:
 			continue
 		var tower: GrayboxTower = tower_key as GrayboxTower
 		var state: Dictionary = construction_states[tower]
-		state["elapsed"] = float(state["elapsed"]) + delta * (20.0 if debug_fast_build else 1.0)
+		state["elapsed"] = float(state["duration"]) if debug_fast_build else float(state["elapsed"]) + delta
 		var progress: float = clampf(float(state["elapsed"]) / float(state["duration"]), 0.0, 1.0)
 		var site_node: ConstructionSiteV2 = state.get("site") as ConstructionSiteV2
 		if is_instance_valid(site_node):
