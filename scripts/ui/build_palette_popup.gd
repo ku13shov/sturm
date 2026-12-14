@@ -16,6 +16,7 @@ signal insufficient_funds
 
 const UI_THEME: Theme = preload("res://assets/ui/ui_kit_theme.tres")
 const MARQUEE_LABEL: Script = preload("res://scripts/ui/marquee_label.gd")
+const STAT_TOOLTIP: Script = preload("res://scripts/ui/stat_tooltip.gd")
 const TEX_MONEY: Texture2D = preload("res://assets/ui/kit/ui_kit/ic_money.png")
 const TEX_LOCK: Texture2D = preload("res://assets/ui/kit/ui_kit/ic_lock.png")
 const TEX_HEALTH: Texture2D = preload("res://assets/ui/kit/ui_kit/ic_health.png")
@@ -72,6 +73,7 @@ var _tween: Tween
 var _hint_panel: PanelContainer
 var _hint_box: VBoxContainer
 var _hint_visible: bool = false
+var _stat_tooltip
 
 
 ## Карточка постройки: кнопка с выбором (toggle) и содержимым из обычных узлов.
@@ -110,6 +112,8 @@ func open(entries: Array[Dictionary], money: int) -> void:
 	_closing = false
 	selected_level = 1
 	_hide_hint()
+	if _stat_tooltip != null:
+		_stat_tooltip.hide_tooltip()
 	_rebuild_level_row(null)
 	_rebuild_cards()
 	_select_default()
@@ -139,6 +143,10 @@ func _build_ui() -> void:
 	add_child(_frame)
 	_frame.gui_input.connect(_on_frame_input)
 
+	_stat_tooltip = STAT_TOOLTIP.new()
+	_frame.add_child(_stat_tooltip)
+	_stat_tooltip.shown.connect(_hide_hint)
+
 	var title: Label = _make_label("ВЫБОР ПОСТРОЙКИ", 17, COLOR_SAND)
 	title.name = "Title"
 	title.position = Vector2(84.0, 0.0)
@@ -156,6 +164,7 @@ func _build_ui() -> void:
 	_vbox.position = Vector2(PAD_SIDE, PAD_TOP)
 	_vbox.size = Vector2(PANEL_WIDTH - PAD_SIDE * 2.0, 10.0)
 	_vbox.add_theme_constant_override("separation", 8)
+	_vbox.mouse_filter = Control.MOUSE_FILTER_PASS
 	_frame.add_child(_vbox)
 	_vbox.minimum_size_changed.connect(_fit_frame)
 
@@ -193,6 +202,7 @@ func _build_ui() -> void:
 	var stats_row: HBoxContainer = HBoxContainer.new()
 	stats_row.add_theme_constant_override("separation", 18)
 	stats_row.custom_minimum_size = Vector2(0.0, 30.0)
+	stats_row.mouse_filter = Control.MOUSE_FILTER_PASS
 	_vbox.add_child(stats_row)
 	var stat_icons: Dictionary = {"health": TEX_HEALTH, "armor": TEX_ARMOR, "attack": TEX_ATTACK, "range": TEX_RANGE}
 	for key: String in STAT_KEYS:
@@ -204,6 +214,7 @@ func _build_ui() -> void:
 		stats_row.add_child(box)
 		_stat_boxes[key] = box
 		_stat_labels[key] = value_label
+		_stat_tooltip.bind(box, key)
 
 	_level_row = HBoxContainer.new()
 	_level_row.name = "LevelRow"
@@ -437,6 +448,8 @@ func _on_card_toggled(pressed: bool, building_id: int) -> void:
 func _set_selected(building_id: int) -> void:
 	selected_id = building_id
 	selected_level = 1
+	if _stat_tooltip != null:
+		_stat_tooltip.hide_tooltip()
 	var selected_card: BuildCard = _cards.get(building_id) as BuildCard
 	_rebuild_level_row(selected_card)
 	for card_value: Variant in _cards.values():
@@ -560,6 +573,9 @@ func _shake(node: Control) -> void:
 func _on_dim_input(event: InputEvent) -> void:
 	if not _is_tap(event):
 		return
+	if _stat_tooltip != null and _stat_tooltip.is_showing():
+		_stat_tooltip.hide_tooltip()
+		return
 	if _hint_visible:
 		_hide_hint()
 		return
@@ -567,16 +583,26 @@ func _on_dim_input(event: InputEvent) -> void:
 
 
 func _on_frame_input(event: InputEvent) -> void:
-	if not _hint_visible or not _is_tap(event):
+	if not _is_tap(event):
 		return
-	var local_point: Vector2 = Vector2.ZERO
-	if event is InputEventMouseButton:
-		local_point = (event as InputEventMouseButton).position
-	elif event is InputEventScreenTouch:
-		local_point = (event as InputEventScreenTouch).position
+	var local_point: Vector2 = _event_position(event)
+	if _stat_tooltip != null and _stat_tooltip.is_showing():
+		if not _stat_tooltip.get_rect().has_point(local_point):
+			_stat_tooltip.hide_tooltip()
+		return
+	if not _hint_visible:
+		return
 	if _hint_panel.get_rect().has_point(local_point):
 		return
 	_hide_hint()
+
+
+func _event_position(event: InputEvent) -> Vector2:
+	if event is InputEventMouseButton:
+		return (event as InputEventMouseButton).position
+	if event is InputEventScreenTouch:
+		return (event as InputEventScreenTouch).position
+	return Vector2.ZERO
 
 
 func _is_tap(event: InputEvent) -> bool:
@@ -591,6 +617,8 @@ func _is_tap(event: InputEvent) -> bool:
 ## Подсказка требований: заголовок и по строке на каждую пару [id, уровень].
 ## Невыполненные красные, выполненные приглушены. Никаких значков и эмодзи.
 func _show_hint(card: BuildCard) -> void:
+	if _stat_tooltip != null:
+		_stat_tooltip.hide_tooltip()
 	for child: Node in _hint_box.get_children():
 		_hint_box.remove_child(child)
 		child.queue_free()
@@ -629,6 +657,8 @@ func close_animated() -> void:
 		return
 	_closing = true
 	_hide_hint()
+	if _stat_tooltip != null:
+		_stat_tooltip.hide_tooltip()
 	_kill_tween()
 	_tween = create_tween().set_parallel(true)
 	_tween.tween_property(_frame, "modulate:a", 0.0, ANIM_OUT)
@@ -649,7 +679,11 @@ func _kill_tween() -> void:
 
 
 func _on_visibility_changed() -> void:
-	if not visible or _frame == null:
+	if not visible:
+		if _stat_tooltip != null:
+			_stat_tooltip.hide_tooltip()
+		return
+	if _frame == null:
 		return
 	_closing = false
 	_fit_frame()

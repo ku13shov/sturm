@@ -18,6 +18,7 @@ signal close_requested
 signal insufficient_funds
 
 const UI_THEME: Theme = preload("res://assets/ui/ui_kit_theme.tres")
+const STAT_TOOLTIP: Script = preload("res://scripts/ui/stat_tooltip.gd")
 const TEX_MONEY: Texture2D = preload("res://assets/ui/kit/ui_kit/ic_money.png")
 const TEX_HEALTH: Texture2D = preload("res://assets/ui/kit/ui_kit/ic_health.png")
 const TEX_ARMOR: Texture2D = preload("res://assets/ui/kit/ui_kit/ic_armor.png")
@@ -84,6 +85,8 @@ var _upgrade_hard_disabled: bool = false
 var _frame_base: Vector2 = Vector2.ZERO
 var _tween: Tween
 var _closing: bool = false
+var _stat_tooltip
+var _last_title: String = ""
 
 
 func _ready() -> void:
@@ -101,6 +104,8 @@ func open() -> void:
 	is_open = true
 	_closing = false
 	visible = true
+	if _stat_tooltip != null:
+		_stat_tooltip.hide_tooltip()
 	_fit_frame()
 	_kill_tween()
 	_frame.modulate.a = 0.0
@@ -115,6 +120,8 @@ func close() -> void:
 	if not is_open or _closing:
 		return
 	_closing = true
+	if _stat_tooltip != null:
+		_stat_tooltip.hide_tooltip()
 	_kill_tween()
 	_tween = create_tween().set_parallel(true)
 	_tween.tween_property(_frame, "modulate:a", 0.0, ANIM_OUT)
@@ -128,6 +135,8 @@ func close_now() -> void:
 	is_open = false
 	_closing = false
 	visible = false
+	if _stat_tooltip != null:
+		_stat_tooltip.hide_tooltip()
 
 
 func contains_point(point: Vector2) -> bool:
@@ -141,7 +150,12 @@ func contains_point(point: Vector2) -> bool:
 func update_data(data: Dictionary) -> void:
 	if _frame == null:
 		return
-	_title.text = str(data.get("title", ""))
+	var title: String = str(data.get("title", ""))
+	if title != _last_title:
+		_last_title = title
+		if _stat_tooltip != null:
+			_stat_tooltip.hide_tooltip()
+	_title.text = title
 	_icon.texture = data.get("icon") as Texture2D
 	_update_level(int(data.get("level", 0)), int(data.get("max_level", 0)))
 	_update_health(float(data.get("health", 0.0)), float(data.get("max_health", 1.0)))
@@ -161,6 +175,10 @@ func _build_ui() -> void:
 	_frame.mouse_filter = Control.MOUSE_FILTER_STOP
 	_frame.size = Vector2(PANEL_WIDTH, 400.0)
 	add_child(_frame)
+	_frame.gui_input.connect(_on_frame_input)
+
+	_stat_tooltip = STAT_TOOLTIP.new()
+	_frame.add_child(_stat_tooltip)
 
 	_title = _make_label("", 17, COLOR_SAND)
 	_title.name = "Title"
@@ -181,6 +199,7 @@ func _build_ui() -> void:
 	_vbox.position = Vector2(PAD_SIDE, PAD_TOP)
 	_vbox.size = Vector2(PANEL_WIDTH - PAD_SIDE * 2.0, 10.0)
 	_vbox.add_theme_constant_override("separation", 8)
+	_vbox.mouse_filter = Control.MOUSE_FILTER_PASS
 	_frame.add_child(_vbox)
 	_vbox.minimum_size_changed.connect(_fit_frame)
 
@@ -193,6 +212,7 @@ func _build_ui() -> void:
 func _build_header() -> void:
 	var header: HBoxContainer = HBoxContainer.new()
 	header.add_theme_constant_override("separation", 12)
+	header.mouse_filter = Control.MOUSE_FILTER_PASS
 	_vbox.add_child(header)
 
 	var back: StyleBoxFlat = StyleBoxFlat.new()
@@ -219,6 +239,7 @@ func _build_header() -> void:
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	info.alignment = BoxContainer.ALIGNMENT_CENTER
 	info.add_theme_constant_override("separation", 6)
+	info.mouse_filter = Control.MOUSE_FILTER_PASS
 	header.add_child(info)
 
 	_level_label = _make_label("", 16, COLOR_COPPER)
@@ -228,11 +249,16 @@ func _build_header() -> void:
 	info.add_child(_pip_row)
 
 	var hp_row: HBoxContainer = HBoxContainer.new()
-	hp_row.add_theme_constant_override("separation", 6)
+	hp_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	info.add_child(hp_row)
-	hp_row.add_child(_make_icon(TEX_HEALTH, 22.0))
+	var hp_hit: HBoxContainer = HBoxContainer.new()
+	hp_hit.name = "HealthHit"
+	hp_hit.add_theme_constant_override("separation", 6)
+	hp_row.add_child(hp_hit)
+	hp_hit.add_child(_make_icon(TEX_HEALTH, 22.0))
 	_hp_label = _make_label("", 18, COLOR_SAND)
-	hp_row.add_child(_hp_label)
+	hp_hit.add_child(_hp_label)
+	_stat_tooltip.bind(hp_hit, "health")
 
 	_hp_bar = UiBar.new()
 	_hp_bar.kind = UiBar.Kind.HP
@@ -245,24 +271,30 @@ func _build_stats() -> void:
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 4)
+	grid.mouse_filter = Control.MOUSE_FILTER_PASS
 	_vbox.add_child(grid)
 	var icons: Dictionary = {"health": TEX_HEALTH, "armor": TEX_ARMOR, "attack": TEX_ATTACK, "range": TEX_RANGE}
 	for key: String in STAT_KEYS:
 		var box: HBoxContainer = HBoxContainer.new()
 		box.custom_minimum_size = Vector2(172.0, 30.0)
-		box.add_theme_constant_override("separation", 6)
-		box.add_child(_make_icon(icons[key] as Texture2D, 24.0))
+		box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var hit: HBoxContainer = HBoxContainer.new()
+		hit.name = "Stat_" + key
+		hit.add_theme_constant_override("separation", 6)
+		box.add_child(hit)
+		hit.add_child(_make_icon(icons[key] as Texture2D, 24.0))
 		var value: Label = _make_label("0", 20, COLOR_SAND)
-		box.add_child(value)
+		hit.add_child(value)
 		var arrow: TextureRect = _make_icon(TEX_ARROW, 16.0)
-		box.add_child(arrow)
+		hit.add_child(arrow)
 		var next: Label = _make_label("0", 20, COLOR_GREEN)
-		box.add_child(next)
+		hit.add_child(next)
 		grid.add_child(box)
 		_stat_boxes[key] = box
 		_stat_value[key] = value
 		_stat_arrow[key] = arrow
 		_stat_next[key] = next
+		_stat_tooltip.bind(hit, key)
 
 
 func _build_progress() -> void:
@@ -374,6 +406,8 @@ func _update_stats(stats: Array) -> void:
 			(_stat_next[key] as Label).text = "%.0f" % float(entry["next"])
 	for key: String in STAT_KEYS:
 		(_stat_boxes[key] as Control).visible = present.has(key)
+	if _stat_tooltip != null and _stat_tooltip.is_showing() and not present.has(_stat_tooltip.current_key()):
+		_stat_tooltip.hide_tooltip()
 
 
 func _update_buttons(data: Dictionary) -> void:
@@ -475,6 +509,32 @@ func _finish_close() -> void:
 	is_open = false
 	_closing = false
 	visible = false
+
+
+## Тап мимо тултипа внутри карточки скрывает его; кнопки и характеристики гасят тап сами.
+func _on_frame_input(event: InputEvent) -> void:
+	if not _is_tap(event) or _stat_tooltip == null or not _stat_tooltip.is_showing():
+		return
+	if _stat_tooltip.get_rect().has_point(_event_position(event)):
+		return
+	_stat_tooltip.hide_tooltip()
+
+
+func _event_position(event: InputEvent) -> Vector2:
+	if event is InputEventMouseButton:
+		return (event as InputEventMouseButton).position
+	if event is InputEventScreenTouch:
+		return (event as InputEventScreenTouch).position
+	return Vector2.ZERO
+
+
+func _is_tap(event: InputEvent) -> bool:
+	if event is InputEventMouseButton:
+		var mouse_event: InputEventMouseButton = event as InputEventMouseButton
+		return mouse_event.pressed and mouse_event.button_index == MOUSE_BUTTON_LEFT
+	if event is InputEventScreenTouch:
+		return (event as InputEventScreenTouch).pressed
+	return false
 
 
 func _kill_tween() -> void:
