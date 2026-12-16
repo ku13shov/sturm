@@ -44,6 +44,8 @@ func setup(font_size: int, color: Color, alignment: HorizontalAlignment = HORIZO
 
 
 func set_text(value: String) -> void:
+	if value == _text:
+		return
 	_text = value
 	if _label != null:
 		_label.text = value

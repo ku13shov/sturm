@@ -25,6 +25,8 @@ var profile: Dictionary = {}
 var health: float = 0.0
 var building_state: String = GrayboxBuildingState.BUILT
 var shield_points: float = 0.0
+## Бонус защиты от исследования «Вооружение» (не накапливается, задаётся сверху).
+var research_armor_bonus: float = 0.0
 var invulnerability_until: float = 0.0
 ## Вид базы (основание + модуль). Если арта нет, в сцене остаётся только тень ContactShadow.
 var base_visual: BaseVisual
@@ -91,7 +93,7 @@ func take_damage(amount: float) -> void:
 		return
 	if Time.get_ticks_msec() / 1000.0 < invulnerability_until:
 		return
-	var mitigated_damage: float = maxf(amount - defense, 1.0)
+	var mitigated_damage: float = maxf(amount - defense - research_armor_bonus, 1.0)
 	if shield_points > 0.0:
 		var absorbed: float = minf(shield_points, mitigated_damage)
 		shield_points -= absorbed

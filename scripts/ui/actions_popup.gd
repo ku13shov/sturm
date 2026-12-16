@@ -11,6 +11,7 @@ signal apply_pressed(action_id: int)
 signal close_requested
 
 const UI_THEME: Theme = preload("res://assets/ui/ui_kit_theme.tres")
+const MARQUEE_LABEL: Script = preload("res://scripts/ui/marquee_label.gd")
 ## Иконка действия по id (assets/sprites/ui/actions, 256 px с mipmaps); общая ic_actions — запасная.
 const ACTION_ICONS: Dictionary = {
 	1: preload("res://assets/sprites/ui/actions/action_recon.png"),
@@ -62,6 +63,7 @@ var _apply_button: Button
 var _frame_base: Vector2 = Vector2.ZERO
 var _tween: Tween
 var _closing: bool = false
+var _tight_font: Font
 
 
 ## Карточка действия: кнопка с выбором (toggle) и содержимым из обычных узлов.
@@ -70,6 +72,7 @@ class ActionCard extends Button:
 	var locked: bool = false
 	var charges: int = 0
 	var charges_label: Label
+	var name_label
 
 	func _init() -> void:
 		theme_type_variation = &"CardButton"
@@ -81,6 +84,7 @@ class ActionCard extends Button:
 
 func _ready() -> void:
 	theme = UI_THEME
+	_tight_font = _make_tight_font()
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visible = false
 	_prepare_icons()
@@ -252,18 +256,14 @@ func _make_card(entry: Dictionary) -> ActionCard:
 	icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	box.add_child(icon)
 	var action_name: String = str(entry.get("name", ""))
-	var longest_word: String = ""
-	for word: String in action_name.split(" "):
-		if word.length() > longest_word.length():
-			longest_word = word
-	# Самое длинное слово не должно ломаться посреди строки: подбираем кегль по ширине карточки.
-	var name_size: int = _fit_font_size(longest_word, 14, 92.0, 10)
-	var name_label: Label = _make_label(action_name, name_size, COLOR_SAND)
-	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	name_label.custom_minimum_size = Vector2(0.0, 30.0)
-	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	# Как в палитре построек: один кегль у всех, влезает — статично, не влезает — троеточие,
+	# у выбранной карточки название едет бегущей строкой.
+	var name_label = MARQUEE_LABEL.new()
+	name_label.setup(15, COLOR_SAND, HORIZONTAL_ALIGNMENT_CENTER)
+	name_label.set_text(action_name)
+	name_label.custom_minimum_size = Vector2(0.0, 20.0)
 	box.add_child(name_label)
+	card.name_label = name_label
 
 	if card.locked:
 		icon.modulate.a = 0.35
@@ -272,6 +272,7 @@ func _make_card(entry: Dictionary) -> ActionCard:
 		reason_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		reason_label.custom_minimum_size = Vector2(0.0, 28.0)
 		reason_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+		_use_tight_font(reason_label)
 		box.add_child(reason_label)
 		var lock: TextureRect = _make_icon(TEX_LOCK, 20.0)
 		lock.set_anchors_preset(Control.PRESET_TOP_RIGHT)
@@ -286,6 +287,7 @@ func _make_card(entry: Dictionary) -> ActionCard:
 		card.charges_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		card.charges_label.custom_minimum_size = Vector2(0.0, 28.0)
 		card.charges_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+		_use_tight_font(card.charges_label)
 		box.add_child(card.charges_label)
 		card.toggled.connect(_on_card_toggled.bind(card.action_id))
 		if card.charges <= 0:
@@ -312,14 +314,25 @@ func _select_keep(action_id: int) -> void:
 	var card: ActionCard = _cards.get(action_id) as ActionCard
 	if card == null or card.locked:
 		selected_id = -1
+		_update_name_selection()
 		return
 	card.set_pressed_no_signal(true)
 	selected_id = action_id
+	_update_name_selection()
+
+
+## Бегущая строка названия только у выбранной карточки (как в палитре построек).
+func _update_name_selection() -> void:
+	for card_value: Variant in _cards.values():
+		var card: ActionCard = card_value as ActionCard
+		if card != null and card.name_label != null:
+			card.name_label.set_selected_state(card.action_id == selected_id)
 
 
 func _on_card_toggled(pressed: bool, action_id: int) -> void:
 	if pressed:
 		selected_id = action_id
+		_update_name_selection()
 		_update_apply_state()
 
 
@@ -371,15 +384,20 @@ func _prepare_icons() -> void:
 		_icons[action_id] = ImageTexture.create_from_image(img)
 
 
-## Наибольший кегль из max_size..min_size, при котором строка влезает в width.
-func _fit_font_size(text: String, max_size: int, width: float, min_size: int) -> int:
-	var font: Font = get_theme_font("font")
-	if font == null:
-		font = ThemeDB.fallback_font
-	for font_size: int in range(max_size, min_size - 1, -1):
-		if font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x <= width:
-			return font_size
-	return min_size
+## Шрифт темы без разрядки между буквами: мелкие подписи карточек не упираются в край.
+func _make_tight_font() -> Font:
+	var base: Font = get_theme_font("font")
+	if base == null:
+		return null
+	var tight: FontVariation = FontVariation.new()
+	tight.base_font = base
+	tight.spacing_glyph = 0
+	return tight
+
+
+func _use_tight_font(label: Label) -> void:
+	if _tight_font != null:
+		label.add_theme_font_override("font", _tight_font)
 
 
 func _make_icon(texture: Texture2D, side: float) -> TextureRect:

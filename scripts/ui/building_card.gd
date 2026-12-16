@@ -12,6 +12,8 @@ signal upgrade_pressed
 ## Нажали «ДО УР. N»: прыжок модернизации сразу на открытый уровень.
 signal jump_upgrade_pressed
 signal repair_pressed
+## Нажали «ИССЛЕДОВАНИЯ» (станция 175): игра открывает меню исследований.
+signal research_pressed
 signal sell_pressed
 signal close_requested
 ## Нажали «МОДЕРНИЗИРОВАТЬ» без денег: игра трясёт плашку денег в HUD.
@@ -79,6 +81,7 @@ var _can_afford_jump: bool = true
 var _jump_hard_disabled: bool = true
 var _jump_level: int = 3
 var _repair_button: Button
+var _research_button: Button
 var _sell_button: Button
 var _can_afford_upgrade: bool = true
 var _upgrade_hard_disabled: bool = false
@@ -348,6 +351,15 @@ func _build_buttons() -> void:
 	_jump_short_label = _make_label("", 14, COLOR_SHORT)
 	_jump_cost_row.add_child(_jump_short_label)
 
+	_research_button = Button.new()
+	_research_button.theme_type_variation = &"SecondaryButton"
+	_research_button.focus_mode = Control.FOCUS_NONE
+	_research_button.custom_minimum_size = Vector2(0.0, 52.0)
+	_research_button.add_theme_font_size_override("font_size", 17)
+	_research_button.visible = false
+	_research_button.pressed.connect(func() -> void: research_pressed.emit())
+	_vbox.add_child(_research_button)
+
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	_vbox.add_child(row)
@@ -449,6 +461,10 @@ func _update_buttons(data: Dictionary) -> void:
 			_jump_cost_label.add_theme_color_override("font_color", jump_color)
 		_jump_short_label.text = "не хватает %d" % jump_shortage if jump_shortage > 0 else ""
 	_jump_button.modulate = Color(0.8, 0.74, 0.7, 1.0) if (show_jump and not _can_afford_jump) else Color.WHITE
+	var research: Dictionary = data.get("research", {}) as Dictionary
+	_research_button.visible = bool(research.get("visible", false))
+	_research_button.disabled = not bool(research.get("enabled", false))
+	_research_button.text = str(research.get("text", "ИССЛЕДОВАНИЯ"))
 	_repair_button.visible = bool(repair.get("visible", false))
 	_repair_button.disabled = not bool(repair.get("enabled", false))
 	_repair_button.text = str(repair.get("text", "РЕМОНТ"))

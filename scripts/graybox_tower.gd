@@ -31,6 +31,30 @@ var health: float = 0.0
 var building_state: String = GrayboxBuildingState.BUILT
 var cooldown: float = 0.0
 var shot_timer: float = 0.0
+## Бонусы исследований лежат отдельно от базовых характеристик и не накапливаются.
+var research_radius_bonus: float = 0.0
+var research_attack_bonus: float = 0.0
+var research_armor_bonus: float = 0.0
+
+func set_research_bonus(radius: float, attack: float, armor: float) -> void:
+	var radius_changed: bool = radius != research_radius_bonus
+	research_radius_bonus = radius
+	research_attack_bonus = attack
+	research_armor_bonus = armor
+	if radius_changed and range_visible:
+		set_range_visible(true)
+
+func attack_value() -> float:
+	return damage + research_attack_bonus
+
+func range_px() -> float:
+	if research_radius_bonus <= 0.0:
+		return attack_range
+	return attack_range + BuildingRegistry.attack_range_for_radius(radius_value + research_radius_bonus) - BuildingRegistry.attack_range_for_radius(radius_value)
+
+## Урон после исследованной защиты (без исследования не меняется).
+func incoming_damage(amount: float) -> float:
+	return amount if research_armor_bonus <= 0.0 else maxf(amount - research_armor_bonus, 1.0)
 
 const RANGE_FILL_COLOR: Color = Color(0.25, 0.85, 1.0, 0.2)
 var range_visible: bool = false
@@ -104,7 +128,7 @@ func set_range_visible(shown: bool) -> void:
 	var points: PackedVector2Array = PackedVector2Array()
 	for index: int in range(64):
 		var angle: float = TAU * float(index) / 64.0
-		points.append(Vector2(cos(angle), sin(angle)) * attack_range)
+		points.append(Vector2(cos(angle), sin(angle)) * range_px())
 	range_indicator.polygon = points
 	range_indicator.color = Color.WHITE
 	range_indicator.modulate = RANGE_FILL_COLOR
@@ -139,7 +163,7 @@ func _process(delta: float) -> void:
 		return
 	if use_new_soldier_visual and is_instance_valid(new_soldier_visual):
 		new_soldier_visual.call("set_target", target.global_position)
-	target.take_typed_damage(damage, damage_channel)
+	target.take_typed_damage(attack_value(), damage_channel)
 	cooldown = fire_interval
 	shot_timer = 0.08
 	if use_new_soldier_visual and not use_legacy_tracer and is_instance_valid(new_soldier_visual):
@@ -151,7 +175,7 @@ func _process(delta: float) -> void:
 func take_damage(amount: float) -> void:
 	if amount <= 0.0 or health <= 0.0:
 		return
-	health = maxf(health - amount, 0.0)
+	health = maxf(health - incoming_damage(amount), 0.0)
 	health_changed.emit(health, max_health)
 	if health <= 0.0:
 		_set_state(GrayboxBuildingState.DESTROYED)
@@ -241,7 +265,7 @@ func upgrade(animate_visual: bool = true) -> bool:
 
 func _find_target() -> GrayboxBug:
 	var best_target: GrayboxBug
-	var best_distance: float = attack_range
+	var best_distance: float = range_px()
 	var parent_node: Node2D = get_parent() as Node2D
 	var map_scale: float = maxf(absf(parent_node.global_scale.x), 0.01) if is_instance_valid(parent_node) else 1.0
 	for candidate_node: Node in get_tree().get_nodes_in_group("graybox_enemies"):

@@ -1,21 +1,29 @@
-[gd_resource type="Theme" format=3]
+[gd_resource type="Theme" format=3 uid="uid://dgt8gs83wj1tu"]
 
-[ext_resource type="Script" path="res://scripts/ui/nine_patch_scaled.gd" id="1_n41c0"]
-[ext_resource type="Texture2D" path="res://assets/ui/kit/ui_kit/btn_secondary_disabled.png" id="2_67li7"]
-[ext_resource type="Texture2D" path="res://assets/ui/kit/ui_kit/btn_secondary_hover.png" id="3_7vrjh"]
-[ext_resource type="Texture2D" path="res://assets/ui/kit/ui_kit/btn_secondary_pressed.png" id="4_ksrpx"]
-[ext_resource type="Texture2D" path="res://assets/ui/kit/ui_kit/btn_secondary_normal.png" id="5_1xvmo"]
-[ext_resource type="Texture2D" path="res://assets/ui/kit/ui_kit/btn_danger_disabled.png" id="6_5slwo"]
-[ext_resource type="Texture2D" path="res://assets/ui/kit/ui_kit/btn_danger_hover.png" id="7_jvdmr"]
-[ext_resource type="Texture2D" path="res://assets/ui/kit/ui_kit/btn_danger_pressed.png" id="8_1jqfk"]
-[ext_resource type="Texture2D" path="res://assets/ui/kit/ui_kit/btn_danger_normal.png" id="9_dhg8l"]
-[ext_resource type="Texture2D" path="res://assets/ui/kit/ui_kit/btn_primary_disabled.png" id="10_kge61"]
-[ext_resource type="Texture2D" path="res://assets/ui/kit/ui_kit/btn_primary_hover.png" id="11_fmp4u"]
-[ext_resource type="Texture2D" path="res://assets/ui/kit/ui_kit/btn_primary_pressed.png" id="12_dqndb"]
-[ext_resource type="Texture2D" path="res://assets/ui/kit/ui_kit/btn_primary_normal.png" id="13_17weo"]
-[ext_resource type="FontFile" path="res://assets/ui/fonts/Oswald.ttf" id="14_qpa62"]
-[ext_resource type="Texture2D" path="res://assets/ui/kit/ui_kit/plate_info.png" id="15_plate"]
-[ext_resource type="Texture2D" path="res://assets/ui/kit/ui_kit/panel_medium.png" id="16_panel_medium"]
+[ext_resource type="Script" uid="uid://6uufwsjiko3x" path="res://scripts/ui/nine_patch_scaled.gd" id="1_n41c0"]
+[ext_resource type="Texture2D" uid="uid://c1aq1jjbyp03h" path="res://assets/ui/kit/ui_kit/btn_secondary_disabled.png" id="2_67li7"]
+[ext_resource type="Texture2D" uid="uid://dpbgcf7rjng81" path="res://assets/ui/kit/ui_kit/btn_secondary_hover.png" id="3_7vrjh"]
+[ext_resource type="Texture2D" uid="uid://bcxi0j70ihn18" path="res://assets/ui/kit/ui_kit/btn_secondary_pressed.png" id="4_ksrpx"]
+[ext_resource type="Texture2D" uid="uid://6fueihef1lmf" path="res://assets/ui/kit/ui_kit/btn_secondary_normal.png" id="5_1xvmo"]
+[ext_resource type="Texture2D" uid="uid://bdggnc0tervxy" path="res://assets/ui/kit/ui_kit/btn_danger_disabled.png" id="6_5slwo"]
+[ext_resource type="Texture2D" uid="uid://dei08bnojwybv" path="res://assets/ui/kit/ui_kit/btn_danger_hover.png" id="7_jvdmr"]
+[ext_resource type="Texture2D" uid="uid://cgq6qjq2xmypc" path="res://assets/ui/kit/ui_kit/btn_danger_pressed.png" id="8_1jqfk"]
+[ext_resource type="Texture2D" uid="uid://cnq4d0xei6l26" path="res://assets/ui/kit/ui_kit/btn_danger_normal.png" id="9_dhg8l"]
+[ext_resource type="Texture2D" uid="uid://bmmjpkja1w1ot" path="res://assets/ui/kit/ui_kit/btn_primary_disabled.png" id="10_kge61"]
+[ext_resource type="Texture2D" uid="uid://c8sln03bfs1df" path="res://assets/ui/kit/ui_kit/btn_primary_hover.png" id="11_fmp4u"]
+[ext_resource type="Texture2D" uid="uid://cgc3qkxjpw43a" path="res://assets/ui/kit/ui_kit/btn_primary_pressed.png" id="12_dqndb"]
+[ext_resource type="Texture2D" uid="uid://cbwd23i7fr41x" path="res://assets/ui/kit/ui_kit/btn_primary_normal.png" id="13_17weo"]
+[ext_resource type="FontFile" uid="uid://uudl8j20cbid" path="res://assets/ui/fonts/Oswald.ttf" id="14_qpa62"]
+[ext_resource type="Texture2D" uid="uid://c25gwscvwaebg" path="res://assets/ui/kit/ui_kit/plate_info.png" id="15_plate"]
+[ext_resource type="Texture2D" uid="uid://bmfmtivrh1vas" path="res://assets/ui/kit/ui_kit/panel_medium.png" id="16_panel_medium"]
+
+[sub_resource type="FontVariation" id="FontVariation_big_btn"]
+base_font = ExtResource("14_qpa62")
+variation_opentype = {
+2003265652: 500.0
+}
+spacing_glyph = 1
+spacing_bottom = 4
 
 [sub_resource type="StyleBox" id="StyleBox_grlgu"]
 resource_local_to_scene = false
@@ -59,6 +67,63 @@ content_margin_bottom = 4.0
 script = ExtResource("1_n41c0")
 texture = ExtResource("5_1xvmo")
 
+[sub_resource type="StyleBox" id="StyleBox_card_disabled"]
+resource_local_to_scene = false
+resource_name = ""
+content_margin_left = -1.0
+content_margin_top = -1.0
+content_margin_right = -1.0
+content_margin_bottom = -1.0
+script = ExtResource("1_n41c0")
+texture = ExtResource("2_67li7")
+draw_scale = 0.4
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_small"]
+
+[sub_resource type="StyleBox" id="StyleBox_card_hover"]
+resource_local_to_scene = false
+resource_name = ""
+content_margin_left = -1.0
+content_margin_top = -1.0
+content_margin_right = -1.0
+content_margin_bottom = -1.0
+script = ExtResource("1_n41c0")
+texture = ExtResource("3_7vrjh")
+draw_scale = 0.4
+
+[sub_resource type="StyleBox" id="StyleBox_card_sel_hover"]
+resource_local_to_scene = false
+resource_name = ""
+content_margin_left = -1.0
+content_margin_top = -1.0
+content_margin_right = -1.0
+content_margin_bottom = -1.0
+script = ExtResource("1_n41c0")
+texture = ExtResource("11_fmp4u")
+draw_scale = 0.4
+
+[sub_resource type="StyleBox" id="StyleBox_card_normal"]
+resource_local_to_scene = false
+resource_name = ""
+content_margin_left = -1.0
+content_margin_top = -1.0
+content_margin_right = -1.0
+content_margin_bottom = -1.0
+script = ExtResource("1_n41c0")
+texture = ExtResource("5_1xvmo")
+draw_scale = 0.4
+
+[sub_resource type="StyleBox" id="StyleBox_card_sel"]
+resource_local_to_scene = false
+resource_name = ""
+content_margin_left = -1.0
+content_margin_top = -1.0
+content_margin_right = -1.0
+content_margin_bottom = -1.0
+script = ExtResource("1_n41c0")
+texture = ExtResource("13_17weo")
+draw_scale = 0.4
+
 [sub_resource type="StyleBox" id="StyleBox_toeg3"]
 resource_local_to_scene = false
 resource_name = ""
@@ -100,6 +165,30 @@ content_margin_right = 20.0
 content_margin_bottom = 4.0
 script = ExtResource("1_n41c0")
 texture = ExtResource("9_dhg8l")
+
+[sub_resource type="StyleBox" id="StyleBox_plate_info"]
+resource_local_to_scene = false
+resource_name = ""
+content_margin_left = 20.0
+content_margin_top = 8.0
+content_margin_right = 20.0
+content_margin_bottom = 8.0
+script = ExtResource("1_n41c0")
+texture = ExtResource("15_plate")
+slice = Vector4i(60, 60, 60, 60)
+draw_scale = 0.28
+
+[sub_resource type="StyleBox" id="StyleBox_panel_medium"]
+resource_local_to_scene = false
+resource_name = ""
+content_margin_left = -1.0
+content_margin_top = -1.0
+content_margin_right = -1.0
+content_margin_bottom = -1.0
+script = ExtResource("1_n41c0")
+texture = ExtResource("16_panel_medium")
+slice = Vector4i(135, 72, 135, 72)
+draw_scale = 0.5
 
 [sub_resource type="StyleBox" id="StyleBox_4x2u3"]
 resource_local_to_scene = false
@@ -185,59 +274,28 @@ content_margin_bottom = 4.0
 script = ExtResource("1_n41c0")
 texture = ExtResource("5_1xvmo")
 
-[sub_resource type="StyleBox" id="StyleBox_plate_info"]
-content_margin_left = 20.0
-content_margin_top = 8.0
-content_margin_right = 20.0
-content_margin_bottom = 8.0
-script = ExtResource("1_n41c0")
-texture = ExtResource("15_plate")
-slice = Vector4i(60, 60, 60, 60)
-draw_scale = 0.28
+[sub_resource type="FontVariation" id="FontVariation_small_btn"]
+base_font = ExtResource("14_qpa62")
+variation_opentype = {
+2003265652: 500.0
+}
+spacing_glyph = 1
+spacing_bottom = 3
 
-[sub_resource type="StyleBox" id="StyleBox_panel_medium"]
-script = ExtResource("1_n41c0")
-texture = ExtResource("16_panel_medium")
-slice = Vector4i(135, 72, 135, 72)
-draw_scale = 0.5
-
-[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_small"]
-
-[sub_resource type="StyleBox" id="StyleBox_card_normal"]
-script = ExtResource("1_n41c0")
-texture = ExtResource("5_1xvmo")
-draw_scale = 0.4
-
-[sub_resource type="StyleBox" id="StyleBox_card_hover"]
-script = ExtResource("1_n41c0")
-texture = ExtResource("3_7vrjh")
-draw_scale = 0.4
-
-[sub_resource type="StyleBox" id="StyleBox_card_sel"]
-script = ExtResource("1_n41c0")
-texture = ExtResource("13_17weo")
-draw_scale = 0.4
-
-[sub_resource type="StyleBox" id="StyleBox_card_sel_hover"]
-script = ExtResource("1_n41c0")
-texture = ExtResource("11_fmp4u")
-draw_scale = 0.4
-
-[sub_resource type="StyleBox" id="StyleBox_card_disabled"]
-script = ExtResource("1_n41c0")
-texture = ExtResource("2_67li7")
-draw_scale = 0.4
-
-[sub_resource type="StyleBox" id="StyleBox_sm_normal"]
+[sub_resource type="StyleBox" id="StyleBox_sm_disabled"]
+resource_local_to_scene = false
+resource_name = ""
 content_margin_left = 14.0
 content_margin_top = 3.0
 content_margin_right = 14.0
 content_margin_bottom = 3.0
 script = ExtResource("1_n41c0")
-texture = ExtResource("5_1xvmo")
+texture = ExtResource("2_67li7")
 draw_scale = 0.43
 
 [sub_resource type="StyleBox" id="StyleBox_sm_hover"]
+resource_local_to_scene = false
+resource_name = ""
 content_margin_left = 14.0
 content_margin_top = 3.0
 content_margin_right = 14.0
@@ -247,6 +305,8 @@ texture = ExtResource("3_7vrjh")
 draw_scale = 0.43
 
 [sub_resource type="StyleBox" id="StyleBox_sm_pressed"]
+resource_local_to_scene = false
+resource_name = ""
 content_margin_left = 14.0
 content_margin_top = 5.0
 content_margin_right = 14.0
@@ -255,25 +315,31 @@ script = ExtResource("1_n41c0")
 texture = ExtResource("4_ksrpx")
 draw_scale = 0.43
 
-[sub_resource type="StyleBox" id="StyleBox_sm_disabled"]
+[sub_resource type="StyleBox" id="StyleBox_sm_normal"]
+resource_local_to_scene = false
+resource_name = ""
 content_margin_left = 14.0
 content_margin_top = 3.0
 content_margin_right = 14.0
 content_margin_bottom = 3.0
 script = ExtResource("1_n41c0")
-texture = ExtResource("2_67li7")
+texture = ExtResource("5_1xvmo")
 draw_scale = 0.43
 
-[sub_resource type="StyleBox" id="StyleBox_smp_normal"]
+[sub_resource type="StyleBox" id="StyleBox_smp_disabled"]
+resource_local_to_scene = false
+resource_name = ""
 content_margin_left = 14.0
 content_margin_top = 3.0
 content_margin_right = 14.0
 content_margin_bottom = 3.0
 script = ExtResource("1_n41c0")
-texture = ExtResource("13_17weo")
+texture = ExtResource("10_kge61")
 draw_scale = 0.43
 
 [sub_resource type="StyleBox" id="StyleBox_smp_hover"]
+resource_local_to_scene = false
+resource_name = ""
 content_margin_left = 14.0
 content_margin_top = 3.0
 content_margin_right = 14.0
@@ -283,6 +349,8 @@ texture = ExtResource("11_fmp4u")
 draw_scale = 0.43
 
 [sub_resource type="StyleBox" id="StyleBox_smp_pressed"]
+resource_local_to_scene = false
+resource_name = ""
 content_margin_left = 14.0
 content_margin_top = 5.0
 content_margin_right = 14.0
@@ -291,13 +359,15 @@ script = ExtResource("1_n41c0")
 texture = ExtResource("12_dqndb")
 draw_scale = 0.43
 
-[sub_resource type="StyleBox" id="StyleBox_smp_disabled"]
+[sub_resource type="StyleBox" id="StyleBox_smp_normal"]
+resource_local_to_scene = false
+resource_name = ""
 content_margin_left = 14.0
 content_margin_top = 3.0
 content_margin_right = 14.0
 content_margin_bottom = 3.0
 script = ExtResource("1_n41c0")
-texture = ExtResource("10_kge61")
+texture = ExtResource("13_17weo")
 draw_scale = 0.43
 
 [sub_resource type="FontVariation" id="FontVariation_pt28c"]
@@ -306,22 +376,6 @@ variation_opentype = {
 2003265652: 500.0
 }
 spacing_glyph = 1
-
-[sub_resource type="FontVariation" id="FontVariation_small_btn"]
-base_font = ExtResource("14_qpa62")
-variation_opentype = {
-2003265652: 500.0
-}
-spacing_glyph = 1
-spacing_bottom = 3
-
-[sub_resource type="FontVariation" id="FontVariation_big_btn"]
-base_font = ExtResource("14_qpa62")
-variation_opentype = {
-2003265652: 500.0
-}
-spacing_glyph = 1
-spacing_bottom = 4
 
 [resource]
 default_font = SubResource("FontVariation_pt28c")
@@ -335,21 +389,14 @@ Button/colors/font_shadow_color = Color(0, 0, 0, 0.8)
 Button/constants/shadow_offset_y = 1
 Button/font_sizes/font_size = 23
 Button/fonts/font = SubResource("FontVariation_big_btn")
-ButtonLabel/base_type = &"Label"
-ButtonLabel/fonts/font = SubResource("FontVariation_big_btn")
 Button/styles/disabled = SubResource("StyleBox_grlgu")
 Button/styles/focus = SubResource("StyleBoxEmpty_xtx06")
 Button/styles/hover = SubResource("StyleBox_u2pq2")
 Button/styles/hover_pressed = SubResource("StyleBox_oljgk")
 Button/styles/normal = SubResource("StyleBox_st4pi")
 Button/styles/pressed = SubResource("StyleBox_oljgk")
-DangerButton/base_type = &"Button"
-DangerButton/styles/disabled = SubResource("StyleBox_toeg3")
-DangerButton/styles/focus = SubResource("StyleBoxEmpty_d5jmu")
-DangerButton/styles/hover = SubResource("StyleBox_goq6q")
-DangerButton/styles/hover_pressed = SubResource("StyleBox_isa3m")
-DangerButton/styles/normal = SubResource("StyleBox_8xis1")
-DangerButton/styles/pressed = SubResource("StyleBox_isa3m")
+ButtonLabel/base_type = &"Label"
+ButtonLabel/fonts/font = SubResource("FontVariation_big_btn")
 CardButton/base_type = &"Button"
 CardButton/styles/disabled = SubResource("StyleBox_card_disabled")
 CardButton/styles/focus = SubResource("StyleBoxEmpty_small")
@@ -357,10 +404,32 @@ CardButton/styles/hover = SubResource("StyleBox_card_hover")
 CardButton/styles/hover_pressed = SubResource("StyleBox_card_sel_hover")
 CardButton/styles/normal = SubResource("StyleBox_card_normal")
 CardButton/styles/pressed = SubResource("StyleBox_card_sel")
-PanelFrame/base_type = &"Panel"
-PanelFrame/styles/panel = SubResource("StyleBox_panel_medium")
+DangerButton/base_type = &"Button"
+DangerButton/styles/disabled = SubResource("StyleBox_toeg3")
+DangerButton/styles/focus = SubResource("StyleBoxEmpty_d5jmu")
+DangerButton/styles/hover = SubResource("StyleBox_goq6q")
+DangerButton/styles/hover_pressed = SubResource("StyleBox_isa3m")
+DangerButton/styles/normal = SubResource("StyleBox_8xis1")
+DangerButton/styles/pressed = SubResource("StyleBox_isa3m")
 InfoPlate/base_type = &"Panel"
 InfoPlate/styles/panel = SubResource("StyleBox_plate_info")
+Label/colors/font_color = Color(0.9608, 0.851, 0.6902, 1)
+PanelFrame/base_type = &"Panel"
+PanelFrame/styles/panel = SubResource("StyleBox_panel_medium")
+PrimaryButton/base_type = &"Button"
+PrimaryButton/styles/disabled = SubResource("StyleBox_4x2u3")
+PrimaryButton/styles/focus = SubResource("StyleBoxEmpty_1wagw")
+PrimaryButton/styles/hover = SubResource("StyleBox_j6pfv")
+PrimaryButton/styles/hover_pressed = SubResource("StyleBox_d06g5")
+PrimaryButton/styles/normal = SubResource("StyleBox_cb3en")
+PrimaryButton/styles/pressed = SubResource("StyleBox_d06g5")
+SecondaryButton/base_type = &"Button"
+SecondaryButton/styles/disabled = SubResource("StyleBox_3kgv2")
+SecondaryButton/styles/focus = SubResource("StyleBoxEmpty_xgdat")
+SecondaryButton/styles/hover = SubResource("StyleBox_v2g0g")
+SecondaryButton/styles/hover_pressed = SubResource("StyleBox_vtcj3")
+SecondaryButton/styles/normal = SubResource("StyleBox_dhn1y")
+SecondaryButton/styles/pressed = SubResource("StyleBox_vtcj3")
 SmallButton/base_type = &"Button"
 SmallButton/constants/icon_max_width = 20
 SmallButton/font_sizes/font_size = 16
@@ -381,18 +450,3 @@ SmallPrimaryButton/styles/hover = SubResource("StyleBox_smp_hover")
 SmallPrimaryButton/styles/hover_pressed = SubResource("StyleBox_smp_pressed")
 SmallPrimaryButton/styles/normal = SubResource("StyleBox_smp_normal")
 SmallPrimaryButton/styles/pressed = SubResource("StyleBox_smp_pressed")
-Label/colors/font_color = Color(0.9608, 0.851, 0.6902, 1)
-PrimaryButton/base_type = &"Button"
-PrimaryButton/styles/disabled = SubResource("StyleBox_4x2u3")
-PrimaryButton/styles/focus = SubResource("StyleBoxEmpty_1wagw")
-PrimaryButton/styles/hover = SubResource("StyleBox_j6pfv")
-PrimaryButton/styles/hover_pressed = SubResource("StyleBox_d06g5")
-PrimaryButton/styles/normal = SubResource("StyleBox_cb3en")
-PrimaryButton/styles/pressed = SubResource("StyleBox_d06g5")
-SecondaryButton/base_type = &"Button"
-SecondaryButton/styles/disabled = SubResource("StyleBox_3kgv2")
-SecondaryButton/styles/focus = SubResource("StyleBoxEmpty_xgdat")
-SecondaryButton/styles/hover = SubResource("StyleBox_v2g0g")
-SecondaryButton/styles/hover_pressed = SubResource("StyleBox_vtcj3")
-SecondaryButton/styles/normal = SubResource("StyleBox_dhn1y")
-SecondaryButton/styles/pressed = SubResource("StyleBox_vtcj3")

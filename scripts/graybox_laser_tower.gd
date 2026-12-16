@@ -159,7 +159,7 @@ func take_damage(amount: float) -> void:
 	if amount <= 0.0 or health <= 0.0:
 		return
 	if _visual_active():
-		if health - amount <= 0.0 and is_instance_valid(get_parent()):
+		if health - incoming_damage(amount) <= 0.0 and is_instance_valid(get_parent()):
 			# Визуал переезжает в родителя башни и рассыпается на осколки; саму башню удалит базовый класс.
 			laser_visual.detach_and_destroy(get_parent())
 		else:

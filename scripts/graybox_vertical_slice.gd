@@ -204,7 +204,6 @@ const EDGE_INDICATOR_MARGIN: float = 18.0
 const FOG_BASE_RADIUS_PIXELS: float = 340.0
 const FOG_BUILDING_RADIUS_PIXELS: float = 300.0
 var selected_action: String = "1"
-var selected_research: String = "1"
 ## Дополнительные действия в порядке карточек (id → название); раньше брались из скрытого ActionPicker.
 const ACTION_NAMES: Dictionary = {
 	1: "Разведывательный полёт",
@@ -220,8 +219,12 @@ const ACTION_NAMES: Dictionary = {
 	11: "Оглушительные лучи",
 	12: "Интеллигентная бомба",
 }
-## Исследования (id → название). Сейчас без интерфейса: _on_research_pressed ждёт кнопку Исследовательской станции, selected_research задаст её выбор.
-const RESEARCH_NAMES: Dictionary = {1: "Радиус поражения", 2: "Вооружение", 3: "Интенсивность атаки", 4: "Щитовое прикрытие"}
+## Исследования станции 175 (018): логика в ResearchSystem, меню ResearchPopup. Бонусы лежат в башнях/базе отдельно от базовых характеристик.
+var research: ResearchSystem = ResearchSystem.new()
+var research_popup: ResearchPopup
+var research_speed: float = 1.0
+const RESEARCH_POPUP_REFRESH_INTERVAL: float = 0.2
+var _research_popup_refresh_accum: float = 0.0
 var action_active_until: float = 0.0
 var experience: int = 0
 var rank: int = 0
@@ -237,7 +240,6 @@ var debug_base_attack_button: Button
 var debug_base_view_button: Button
 var action_charges: Dictionary = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0, 10: 0, 11: 0, 12: 0}
 var unlocked_action_ids: Array[int] = []
-var researched: Dictionary = {}
 var unlocked_building_ids: Array[int] = BUILDING_REGISTRY.INITIAL_IDS.duplicate()
 ## Достигнутый уровень по каждому типу здания (building_id -> 1..3). Сбрасывается в начале партии.
 var max_level_reached: Dictionary = {}
@@ -330,7 +332,7 @@ func _capture_save_data() -> Dictionary:
 		"fog_reveal_remaining": maxf(action_active_until - Time.get_ticks_msec() / 1000.0, 0.0),
 		"unlocked_action_ids": unlocked_action_ids,
 		"action_charges": charge_data,
-		"researched": researched,
+		"researched": research.done,
 		"unlocked_building_ids": unlocked_building_ids,
 		"buildings": tower_data,
 		"enemies": enemy_data,
@@ -516,7 +518,7 @@ func _apply_save_data(save_data: Dictionary) -> void:
 			if charge_id >= 1 and charge_id <= 12:
 				action_charges[charge_id] = clampi(int((saved_charges as Dictionary)[action_key]), 0, 999)
 	var saved_research: Variant = save_data.get("researched", {})
-	researched = saved_research as Dictionary if saved_research is Dictionary else {}
+	research.restore(saved_research)
 	unlocked_building_ids.clear()
 	var saved_building_unlocks: Variant = save_data.get("unlocked_building_ids", BUILDING_REGISTRY.INITIAL_IDS)
 	if saved_building_unlocks is Array:
@@ -532,6 +534,7 @@ func _apply_save_data(save_data: Dictionary) -> void:
 		for building_value: Variant in saved_buildings as Array:
 			if building_value is Dictionary:
 				_restore_building(building_value as Dictionary)
+	_apply_research_bonuses()
 	var restored_wave_enemy_count: int = 0
 	var saved_enemies: Variant = save_data.get("enemies", [])
 	if saved_enemies is Array:
@@ -581,6 +584,7 @@ func _restore_building(building_data: Dictionary) -> void:
 	tower_cells[tower] = cell
 	grid.set_occupied(cell, true)
 	tower.restore_saved_state(float(building_data.get("health", tower.max_health)), int(building_data.get("upgrade_level", 0)))
+	_apply_research_bonus_to_tower(tower)
 
 func _restore_enemy(enemy_data: Dictionary) -> bool:
 	var enemy_id: int = int(enemy_data.get("enemy_id", 70))
@@ -637,7 +641,7 @@ func _setup_debug_controls() -> void:
 	debug_money_button = Button.new()
 	debug_money_button.position = Vector2(14.0, 48.0)
 	debug_money_button.size = Vector2(270.0, 42.0)
-	debug_money_button.text = "+1000 ДЕНЕГ"
+	debug_money_button.text = "+5000 ДЕНЕГ"
 	debug_money_button.pressed.connect(_on_debug_add_money_pressed)
 	debug_menu.add_child(debug_money_button)
 
@@ -739,7 +743,7 @@ func _setup_debug_buildings_menu() -> void:
 	open_button.pressed.connect(debug_buildings_menu.show)
 	# Подменю базы держим поверх кнопки «ПОСТРОЙКИ», иначе она перекрывает его «НАЗАД».
 	debug_menu.move_child(debug_base_menu, -1)
-	var labels: Array[String] = ["МГНОВЕННАЯ СТРОЙКА: ВЫКЛ", "МОДЕРНИЗАЦИЯ (беспл.)", "HP: 100 / 60 / 25%", "РАЗРУШИТЬ", "‹  НАЗАД"]
+	var labels: Array[String] = ["МГНОВЕННАЯ СТРОЙКА: ВЫКЛ", "МОДЕРНИЗАЦИЯ (беспл.)", "HP: 100 / 60 / 25%", "РАЗРУШИТЬ", "ИССЛЕДОВАНИЕ x20: ВЫКЛ", "‹  НАЗАД"]
 	for i: int in labels.size():
 		var button: Button = Button.new()
 		button.position = Vector2(14.0, 48.0 + 50.0 * i)
@@ -750,8 +754,13 @@ func _setup_debug_buildings_menu() -> void:
 		debug_buildings_menu.add_child(button)
 
 func _on_debug_building_action(action: int, button: Button) -> void:
-	if action == 4:
+	if action == 5:
 		debug_buildings_menu.hide()
+		return
+	if action == 4:
+		research_speed = 1.0 if research_speed > 1.0 else 20.0
+		button.text = "ИССЛЕДОВАНИЕ x20: " + ("ВКЛ" if research_speed > 1.0 else "ВЫКЛ")
+		button.set_meta("base_text", button.text)
 		return
 	if action == 0:
 		debug_fast_build = not debug_fast_build
@@ -995,8 +1004,8 @@ func _on_debug_button_pressed() -> void:
 	debug_menu.visible = not debug_menu.visible
 
 func _on_debug_add_money_pressed() -> void:
-	credits += 1000
-	_update_hud("Дебаг: добавлено 1000 ресурсов")
+	credits += 5000
+	_update_hud("Дебаг: добавлено 5000 ресурсов")
 
 func _on_debug_fog_pressed() -> void:
 	fog_reveal_infinite = true
@@ -1161,12 +1170,19 @@ func _ready() -> void:
 	building_card.sell_pressed.connect(_on_sell_button_pressed)
 	building_card.close_requested.connect(_close_building_action_panel)
 	building_card.insufficient_funds.connect(_on_hud_money_short)
+	building_card.research_pressed.connect(_on_research_pressed)
 	actions_popup = ActionsPopup.new()
 	actions_popup.name = "ActionsPopup"
 	actions_popup.z_index = 900
 	add_child(actions_popup)
 	actions_popup.apply_pressed.connect(_on_actions_popup_apply)
 	actions_popup.close_requested.connect(actions_popup.close)
+	research_popup = ResearchPopup.new()
+	research_popup.name = "ResearchPopup"
+	research_popup.z_index = 900
+	add_child(research_popup)
+	research_popup.branch_pressed.connect(_on_research_branch_pressed)
+	research_popup.close_requested.connect(_close_research_popup)
 	grid = MAP_GRID_TYPE.new()
 	navigation = NAVIGATION_SYSTEM_TYPE.new(grid)
 	_add_contact_shadow(base, Vector2(1.35, 0.72), 0.30)
@@ -1369,6 +1385,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey:
 		var escape_event: InputEventKey = event as InputEventKey
 		if escape_event.pressed and not escape_event.echo and escape_event.keycode == KEY_ESCAPE and not game_over:
+			if is_instance_valid(research_popup) and research_popup.is_open:
+				_close_research_popup()
+				return
 			if build_mode:
 				_on_cancel_build_button_pressed()
 			elif game_paused:
@@ -1501,6 +1520,8 @@ func _pointer_end(pointer_position: Vector2) -> void:
 func _input(event: InputEvent) -> void:
 	if game_paused or intro_pending or game_over or build_picker_open:
 		return
+	if is_instance_valid(research_popup) and research_popup.is_open:
+		return
 	if pointer_swallow:
 		var swallow_release: bool = false
 		var swallow_pointer_event: bool = false
@@ -1623,6 +1644,8 @@ func _close_building_action_panel() -> void:
 	_update_tower_info()
 
 func _screen_point_hits_ui(pointer_position: Vector2) -> bool:
+	if is_instance_valid(research_popup) and research_popup.is_open:
+		return true
 	var ui_roots: Array[Control] = [pause_button, actions_button, cancel_build_button, debug_button, debug_menu]
 	var overlay_names: Array[String] = ["CommanderIntro", "BuildPalettePopup", "ProgressionNotice", "PauseMenu"]
 	for overlay_name: String in overlay_names:
@@ -2038,6 +2061,7 @@ func _process(_delta: float) -> void:
 	_tick_debug_hide(_delta)
 	if not game_over and not game_paused and not intro_pending:
 		play_time += _delta
+		_process_research(_delta)
 	_process_construction(_delta)
 	_process_base_upgrade(_delta)
 	_update_bug_depth_vs_base()
@@ -2060,6 +2084,7 @@ func _process(_delta: float) -> void:
 	wave_label.text = "Атака  %d / %d" % [wave_manager.wave_number, wave_manager.wave_counts.size()]
 	base_bar.value = base.health
 	_update_action_buttons()
+	_process_research_popup_refresh(_delta)
 	_update_building_palette()
 	build_button.disabled = (not build_mode and (not SUPPORTED_BUILDING_IDS.has(selected_building_id) or credits < _build_cost_at(selected_building_id, selected_build_level) or base_selected))
 	_update_build_preview()
@@ -2283,30 +2308,204 @@ func _on_use_action_pressed() -> void:
 			_update_hud("Интеллигентная бомба применена")
 	_refresh_progression_ui()
 
+func _research_station_node() -> GrayboxResearchStation:
+	for tower_node: Node in towers.get_children():
+		var station: GrayboxResearchStation = tower_node as GrayboxResearchStation
+		if is_instance_valid(station) and not station.is_queued_for_deletion() and station.health > 0.0:
+			return station
+	return null
+
+func _research_level_of(building_id: int) -> int:
+	if building_id == ResearchSystem.STATION_ID:
+		var station: GrayboxResearchStation = _research_station_node()
+		return station.upgrade_level + 1 if is_instance_valid(station) else 0
+	return _current_building_level(building_id)
+
+func _research_station_busy_reason() -> String:
+	var station: GrayboxResearchStation = _research_station_node()
+	if not is_instance_valid(station):
+		return "Нужна станция исследования"
+	if construction_states.has(station):
+		var state: Dictionary = construction_states[station] as Dictionary
+		if bool(state.get("is_upgrade", false)):
+			return "Идёт модернизация станции исследования"
+		return "Станция исследования ещё строится"
+	return ""
+
+func _research_requirements_text(unmet: Array) -> String:
+	var parts: Array[String] = []
+	for requirement: Variant in unmet:
+		if requirement is Array and (requirement as Array).size() >= 2:
+			var pair: Array = requirement as Array
+			parts.append("%s ур.%d" % [BUILDING_REGISTRY.display_name(int(pair[0])), int(pair[1])])
+	return "нужно: " + ", ".join(parts)
+
+func _capitalize_effect(text: String) -> String:
+	if text.is_empty():
+		return text
+	return text.substr(0, 1).to_upper() + text.substr(1)
+
+
+func _research_entries() -> Array[Dictionary]:
+	var entries: Array[Dictionary] = []
+	var level_of: Callable = Callable(self, "_research_level_of")
+	var busy_reason: String = _research_station_busy_reason()
+	for branch: String in ResearchSystem.ORDER:
+		var branch_data: Dictionary = ResearchSystem.BRANCHES[branch] as Dictionary
+		var branch_level: int = research.level(branch)
+		var complete: bool = research.is_complete(branch)
+		var active_here: bool = research.active == branch
+		var values: Array = branch_data["values"] as Array
+		var unmet: Array = research.unmet(branch, level_of)
+		var info_text: String = ""
+		if complete:
+			info_text = "Ур. %d/3 • %s" % [branch_level, _capitalize_effect(research.effect_text(branch))]
+		elif branch_level == 0:
+			info_text = _capitalize_effect(research.effect_text(branch, int(values[0])))
+		else:
+			info_text = "Ур. %d/3 • %s → %s" % [branch_level, _capitalize_effect(research.effect_text(branch)), research.effect_short_text(branch, int(values[branch_level]))]
+		var cost: int = research.next_cost(branch)
+		var meta_text: String = "Максимум" if complete else "%d $ • %d с" % [cost, int(research.next_time(branch))]
+		var reason: String = ""
+		if not complete and not unmet.is_empty():
+			reason = _research_requirements_text(unmet)
+		elif not complete and not active_here and not busy_reason.is_empty():
+			reason = busy_reason
+		var button_text: String = "НАЧАТЬ"
+		var enabled: bool = false
+		if active_here:
+			button_text = "ОТМЕНИТЬ"
+			enabled = true
+		elif complete:
+			button_text = "ГОТОВО"
+		elif not reason.is_empty():
+			button_text = "ЗАКРЫТО"
+			enabled = true
+		elif not research.active.is_empty():
+			button_text = "ЗАНЯТО"
+			meta_text += " • идёт другое исследование"
+		elif credits < cost:
+			meta_text += " • не хватает %d $" % (cost - credits)
+		else:
+			enabled = true
+		entries.append({
+			"id": branch,
+			"name": str(branch_data["name"]),
+			"info": info_text,
+			"meta": meta_text,
+			"button": button_text,
+			"enabled": enabled,
+			"locked_reason": reason,
+			"progress": research.progress() if active_here else -1.0,
+			"active": active_here,
+		})
+	return entries
+
+
+func _process_research_popup_refresh(delta: float) -> void:
+	if not is_instance_valid(research_popup) or not research_popup.is_open:
+		_research_popup_refresh_accum = 0.0
+		return
+	_research_popup_refresh_accum += delta
+	if _research_popup_refresh_accum < RESEARCH_POPUP_REFRESH_INTERVAL:
+		return
+	_research_popup_refresh_accum = 0.0
+	if is_instance_valid(research_popup) and research_popup.is_open:
+		research_popup.refresh(_research_entries())
+
+func _refresh_research_popup() -> void:
+	_research_popup_refresh_accum = 0.0
+	if is_instance_valid(research_popup) and research_popup.is_open:
+		research_popup.refresh(_research_entries())
+
+func _close_research_popup() -> void:
+	if is_instance_valid(research_popup) and research_popup.is_open:
+		research_popup.close()
+
 func _on_research_pressed() -> void:
-	if not _has_energy_station():
-		_update_hud("Для исследования нужна действующая энергостанция")
+	if intro_pending or game_paused or game_over:
 		return
-	if researched.has(selected_research):
-		_update_hud("Это исследование уже выполнено")
+	var station: GrayboxResearchStation = _research_station_node()
+	if not is_instance_valid(station):
+		_update_hud("Для исследования нужна действующая станция исследования")
 		return
-	if selected_research == "1":
-		for tower_node: Node in towers.get_children():
-			var tower: GrayboxTower = tower_node as GrayboxTower
-			if is_instance_valid(tower):
-				tower.attack_range *= 1.15
-	elif selected_research == "2":
-		base.defense += 5.0
-	elif selected_research == "3":
-		for tower_node: Node in towers.get_children():
-			var tower: GrayboxTower = tower_node as GrayboxTower
-			if is_instance_valid(tower):
-				tower.damage *= 1.15
-	elif selected_research == "4":
-		base.set_shield(150.0)
-	researched[selected_research] = true
-	_refresh_progression_ui()
-	_update_hud("Исследование завершено")
+	_close_building_action_panel()
+	_research_popup_refresh_accum = 0.0
+	research_popup.open(_research_entries())
+
+func _on_research_branch_pressed(branch: String) -> void:
+	if not ResearchSystem.BRANCHES.has(branch):
+		return
+	if research.active == branch:
+		var refund: int = research.cancel()
+		credits += refund
+		_update_hud("Исследование отменено, возвращено %d $" % refund)
+		_refresh_research_popup()
+		return
+	if not research.active.is_empty():
+		return
+	var busy_reason: String = _research_station_busy_reason()
+	if not busy_reason.is_empty():
+		_update_hud(busy_reason)
+		_refresh_research_popup()
+		return
+	var level_of: Callable = Callable(self, "_research_level_of")
+	var unmet: Array = research.unmet(branch, level_of)
+	if not unmet.is_empty():
+		_update_hud("Не выполнены требования — " + _research_requirements_text(unmet))
+		_refresh_research_popup()
+		return
+	var cost: int = research.next_cost(branch)
+	if credits < cost:
+		_on_hud_money_short()
+		_update_hud("Недостаточно ресурсов для исследования")
+		_refresh_research_popup()
+		return
+	var paid: int = research.start(branch, credits, level_of)
+	if paid <= 0:
+		return
+	credits -= paid
+	_hud_spend(paid)
+	var branch_name: String = str((ResearchSystem.BRANCHES[branch] as Dictionary)["name"])
+	_update_hud("Исследование началось: %s" % branch_name)
+	_refresh_research_popup()
+
+func _process_research(delta: float) -> void:
+	if research.active.is_empty():
+		return
+	if not is_instance_valid(_research_station_node()):
+		research.interrupt()
+		_update_hud("Станция исследования потеряна: исследование прервано")
+		_refresh_research_popup()
+		return
+	var completed_branch: String = research.tick(delta * maxf(research_speed, 0.0))
+	if completed_branch.is_empty():
+		return
+	_apply_research_bonuses()
+	var completed_name: String = str((ResearchSystem.BRANCHES[completed_branch] as Dictionary)["name"])
+	_update_hud("Исследование завершено: %s ур.%d" % [completed_name, research.level(completed_branch)])
+	_refresh_research_popup()
+
+func _stop_research_on_station_loss() -> void:
+	if research.active.is_empty():
+		return
+	if is_instance_valid(_research_station_node()):
+		return
+	research.interrupt()
+	_update_hud("Станция исследования потеряна: исследование прервано")
+	_refresh_research_popup()
+
+func _apply_research_bonus_to_tower(tower: GrayboxTower) -> void:
+	if not is_instance_valid(tower):
+		return
+	tower.set_research_bonus(float(research.value("radius")), float(research.value("attack")), float(research.value("armor")))
+
+func _apply_research_bonuses() -> void:
+	base.research_armor_bonus = float(research.value("armor"))
+	for tower_node: Node in towers.get_children():
+		var tower: GrayboxTower = tower_node as GrayboxTower
+		if is_instance_valid(tower):
+			_apply_research_bonus_to_tower(tower)
 
 func _on_actions_button_pressed() -> void:
 	if intro_pending or game_paused or game_over:
@@ -2382,6 +2581,8 @@ func _set_game_paused(value: bool) -> void:
 	if not value and is_instance_valid(settings_popup):
 		settings_popup.visible = false
 	if value:
+		if is_instance_valid(research_popup):
+			research_popup.close_now()
 		_save_game()
 		pause_stats.text = "Время игры: %s\nОчки: %d   Уровень игрока: %d\nЧин: %s" % [_format_duration(play_time), score, rank + 1, _rank_name()]
 		pause_menu_status.text = "Игра приостановлена"
@@ -2614,6 +2815,8 @@ func _update_action_buttons() -> void:
 	sell_button.text = "Снести (+%d)" % selected_sell_refund
 	if (game_paused or game_over or intro_pending) and is_instance_valid(actions_popup) and actions_popup.is_open:
 		actions_popup.close()
+	if (game_paused or game_over or intro_pending) and is_instance_valid(research_popup) and research_popup.is_open:
+		research_popup.close_now()
 	if building_action_panel_active:
 		_refresh_building_card(has_tower, has_base, selected_sell_refund, selected_repair_cost, tower_repairing or base_repairing, tower_constructing)
 	else:
@@ -2644,7 +2847,7 @@ func _refresh_building_card(has_tower: bool, has_base: bool, sell_refund: int, r
 		data["health"] = base.health
 		data["max_health"] = base.max_health
 		stats.append({"key": "health", "value": base.max_health})
-		stats.append({"key": "armor", "value": base.defense})
+		stats.append({"key": "armor", "value": base.defense + base.research_armor_bonus})
 		upgrade_cost = _base_upgrade_cost()
 		if base_upgrade_level >= 3:
 			upgrade_text = "МАКСИМАЛЬНЫЙ УРОВЕНЬ"
@@ -2671,21 +2874,22 @@ func _refresh_building_card(has_tower: bool, has_base: bool, sell_refund: int, r
 			health_stat["next"] = tower.max_health + float(profile.get("upgrade_health_bonus", 0.0))
 		stats.append(health_stat)
 		if profile.has("defense"):
-			var defense_stat: Dictionary = {"key": "armor", "value": tower.defense_value}
+			var defense_stat: Dictionary = {"key": "armor", "value": tower.defense_value + tower.research_armor_bonus}
 			if can_upgrade and float(profile.get("upgrade_defense_bonus", 0.0)) > 0.0:
-				defense_stat["next"] = tower.defense_value + float(profile.get("upgrade_defense_bonus", 0.0))
+				defense_stat["next"] = tower.defense_value + float(profile.get("upgrade_defense_bonus", 0.0)) + tower.research_armor_bonus
 			stats.append(defense_stat)
 		if profile.has("attack"):
-			var attack_stat: Dictionary = {"key": "attack", "value": tower.damage}
+			var attack_stat: Dictionary = {"key": "attack", "value": tower.attack_value()}
 			var attack_levels: Variant = profile.get("level_attack", [])
 			if can_upgrade and attack_levels is Array and (attack_levels as Array).size() > tower.upgrade_level + 1:
-				attack_stat["next"] = float((attack_levels as Array)[tower.upgrade_level + 1])
+				attack_stat["next"] = float((attack_levels as Array)[tower.upgrade_level + 1]) + tower.research_attack_bonus
 			elif can_upgrade:
 				var attack_bonus: float = float(profile.get("upgrade_attack_bonus", 0.0))
-				attack_stat["next"] = tower.damage + attack_bonus if attack_bonus > 0.0 else tower.damage * 1.5
+				var attack_next_base: float = tower.damage + attack_bonus if attack_bonus > 0.0 else tower.damage * 1.5
+				attack_stat["next"] = attack_next_base + tower.research_attack_bonus
 			stats.append(attack_stat)
 		if profile.has("radius"):
-			stats.append({"key": "range", "value": tower.radius_value})
+			stats.append({"key": "range", "value": tower.radius_value + tower.research_radius_bonus})
 		upgrade_cost = tower.upgrade_cost
 		upgrade_enabled = can_upgrade
 		var current_level: int = tower.upgrade_level + 1
@@ -2712,6 +2916,8 @@ func _refresh_building_card(has_tower: bool, has_base: bool, sell_refund: int, r
 		"text": "СТОП РЕМОНТ" if repairing else "РЕМОНТ %d $" % repair_cost,
 	}
 	data["sell"] = {"visible": has_tower, "enabled": not sell_button.disabled, "text": "СНЕСТИ +%d $" % sell_refund}
+	var research_selected: bool = has_tower and is_instance_valid(selected_tower) and selected_tower is GrayboxResearchStation
+	data["research"] = {"visible": research_selected, "enabled": research_selected, "text": "ИССЛЕДОВАНИЯ"}
 	building_card.update_data(data)
 	building_card.open()
 
@@ -2762,7 +2968,7 @@ func _process_base_upgrade(delta: float) -> void:
 		_cancel_base_upgrade()
 		return
 	var st: Dictionary = base_upgrade_state
-	st["elapsed"] = float(st["elapsed"]) + delta
+	st["elapsed"] = float(st["duration"]) if debug_fast_build else float(st["elapsed"]) + delta
 	var duration: float = float(st["duration"])
 	var p: float = clampf(float(st["elapsed"]) / duration, 0.0, 1.0)
 	var grow: float = 1.0
@@ -2852,6 +3058,7 @@ func _sell_selected_tower() -> void:
 	selected_tower = null
 	var sold_station: bool = tower_to_sell is GrayboxEnergyStation
 	tower_to_sell.queue_free()
+	_stop_research_on_station_loss()
 	credits += refund
 	_update_building_picker_unlocks()
 	_update_building_palette()
@@ -2910,7 +3117,7 @@ func _update_hover_selection(screen_position: Vector2) -> void:
 				physical_radius = 64.0
 			else:
 				physical_radius = 48.0
-		hover_debug_radii.show_radii(hovered_tower.position, physical_radius, physical_radius, hovered_tower.attack_range if hovered_tower.combat_enabled else 0.0)
+		hover_debug_radii.show_radii(hovered_tower.position, physical_radius, physical_radius, hovered_tower.range_px() if hovered_tower.combat_enabled else 0.0)
 		_update_tower_info()
 		return
 	base_selected = false
@@ -2981,11 +3188,11 @@ func _palette_entries() -> Array[Dictionary]:
 		if registry_profile.has("max_health"):
 			stats["health"] = float(registry_profile["max_health"])
 		if registry_profile.has("defense"):
-			stats["armor"] = float(registry_profile["defense"])
+			stats["armor"] = float(registry_profile["defense"]) + float(research.value("armor"))
 		if registry_profile.has("attack"):
-			stats["attack"] = float(registry_profile["attack"])
+			stats["attack"] = float(registry_profile["attack"]) + float(research.value("attack"))
 		if registry_profile.has("radius"):
-			stats["range"] = float(registry_profile["radius"])
+			stats["range"] = float(registry_profile["radius"]) + float(research.value("radius"))
 		var available_levels: int = unlocked_level(building_id)
 		var level_costs: Array[int] = []
 		for level: int in range(1, available_levels + 1):
@@ -3073,6 +3280,7 @@ func _try_build_tower(screen_position: Vector2) -> void:
 	tower.position = _building_world_position(cell, selected_building_id)
 	tower.z_index = 5
 	towers.add_child(tower)
+	_apply_research_bonus_to_tower(tower)
 	var ground_wear: GroundWear = GroundWear.new()
 	ground_wear.name = "GroundWear"
 	tower.add_child(ground_wear)
@@ -3311,6 +3519,8 @@ func _begin_end_sequence(victory: bool) -> void:
 		_on_cancel_build_button_pressed()
 	_close_build_palette()
 	_close_building_action_panel()
+	if is_instance_valid(research_popup):
+		research_popup.close_now()
 	for control: Control in [next_wave_button, pause_button, actions_button, cancel_build_button, debug_button, debug_menu]:
 		if is_instance_valid(control):
 			control.visible = false
@@ -3542,6 +3752,7 @@ func _on_tower_destroyed(tower: GrayboxTower) -> void:
 			grid.set_occupied(cell_variant as Vector2i, false)
 	tower_footprints.erase(tower)
 	tower_cells.erase(tower)
+	_stop_research_on_station_loss()
 	_refresh_progression_ui()
 	if tower is GrayboxEnergyStation:
 		_update_building_palette()
@@ -3633,7 +3844,7 @@ func _load_icon_texture(path: String) -> Texture2D:
 func _update_tower_info() -> void:
 	_sync_range_display()
 	if base_selected and is_instance_valid(base):
-		tower_info_label.text = "Центральная база\nОЖ: %.0f / %.0f   О: %.0f" % [base.health, base.max_health, base.defense]
+		tower_info_label.text = "Центральная база\nОЖ: %.0f / %.0f   О: %.0f" % [base.health, base.max_health, base.defense + base.research_armor_bonus]
 		return
 	if not is_instance_valid(selected_tower):
 		tower_info_label.text = "Здание не выбрано"
@@ -3642,11 +3853,11 @@ func _update_tower_info() -> void:
 	var profile: Dictionary = GameBalance.BUILDINGS.get(selected_tower.building_id, {})
 	var stats_text: String = "ОЖ: %.0f" % selected_tower.health
 	if profile.has("defense"):
-		stats_text += "   О: %.0f" % selected_tower.defense_value
+		stats_text += "   О: %.0f" % (selected_tower.defense_value + selected_tower.research_armor_bonus)
 	if profile.has("attack"):
-		stats_text += "   А: %.0f" % selected_tower.damage
+		stats_text += "   А: %.0f" % selected_tower.attack_value()
 	if profile.has("radius"):
-		stats_text += "   Р: %.0f" % selected_tower.radius_value
+		stats_text += "   Р: %.0f" % (selected_tower.radius_value + selected_tower.research_radius_bonus)
 	tower_info_label.text = "%s\nУровень: %d\n%s / %.0f" % [tower_name, selected_tower.upgrade_level + 1, stats_text, selected_tower.max_health]
 
 func _update_building_palette() -> void:

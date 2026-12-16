@@ -87,7 +87,7 @@ func take_damage(amount: float) -> void:
 	if amount <= 0.0 or health <= 0.0:
 		return
 	if _visual_active():
-		if health - amount <= 0.0 and is_instance_valid(get_parent()):
+		if health - incoming_damage(amount) <= 0.0 and is_instance_valid(get_parent()):
 			research_visual.detach_and_destroy(get_parent())
 		else:
 			research_visual.on_hit()
