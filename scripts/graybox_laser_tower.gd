@@ -158,13 +158,15 @@ func _set_state(next_state: String) -> void:
 func take_damage(amount: float) -> void:
 	if amount <= 0.0 or health <= 0.0:
 		return
-	if _visual_active():
-		if health - incoming_damage(amount) <= 0.0 and is_instance_valid(get_parent()):
-			# Визуал переезжает в родителя башни и рассыпается на осколки; саму башню удалит базовый класс.
-			laser_visual.detach_and_destroy(get_parent())
-		else:
-			laser_visual.on_hit()
+	var health_before: float = health
 	super.take_damage(amount)
+	if health >= health_before or not _visual_active():
+		return
+	if health <= 0.0 and is_instance_valid(get_parent()):
+		# Визуал переезжает в родителя башни и рассыпается на осколки; саму башню удаляет базовый класс.
+		laser_visual.detach_and_destroy(get_parent())
+	else:
+		laser_visual.on_hit()
 
 
 func repair_by(amount: float) -> void:

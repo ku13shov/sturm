@@ -14,6 +14,8 @@ signal jump_upgrade_pressed
 signal repair_pressed
 ## Нажали «ИССЛЕДОВАНИЯ» (станция 175): игра открывает меню исследований.
 signal research_pressed
+## Нажали «ЩИТ +N • 1000 $»: игра начинает монтаж щита здания (019).
+signal shield_pressed
 signal sell_pressed
 signal close_requested
 ## Нажали «МОДЕРНИЗИРОВАТЬ» без денег: игра трясёт плашку денег в HUD.
@@ -30,6 +32,7 @@ const TEX_ARROW: Texture2D = preload("res://assets/ui/kit/ui_kit/ic_arrow_right.
 const TEX_CLOSE: Texture2D = preload("res://assets/ui/kit/ui_kit/ic_close.png")
 const TEX_PIP_FULL: Texture2D = preload("res://assets/ui/kit/ui_kit/pip_full.png")
 const TEX_PIP_EMPTY: Texture2D = preload("res://assets/ui/kit/ui_kit/pip_empty.png")
+const TEX_SHIELD: Texture2D = preload("res://assets/sprites/ui/actions/action_super_shield.png")
 
 const PANEL_WIDTH: float = 408.0
 const PAD_TOP: float = 56.0
@@ -47,6 +50,7 @@ const COLOR_COPPER: Color = Color(0.9098, 0.5725, 0.2275, 1.0)
 const COLOR_RED: Color = Color(1.0, 0.353, 0.235, 1.0)
 const COLOR_SHORT: Color = Color(1.0, 0.541, 0.424, 1.0)
 const COLOR_GREEN: Color = Color(0.498, 0.827, 0.353, 1.0)
+const COLOR_SHIELD: Color = Color(0.42, 0.72, 1.0, 1.0)
 const STAT_KEYS: Array[String] = ["health", "armor", "attack", "range"]
 
 var is_open: bool = false
@@ -62,6 +66,9 @@ var _pip_count: int = -1
 var _pip_filled: int = -1
 var _hp_label: Label
 var _hp_bar: UiBar
+var _shield_box: VBoxContainer
+var _shield_bar: UiBar
+var _shield_label: Label
 var _stat_boxes: Dictionary = {}
 var _stat_value: Dictionary = {}
 var _stat_arrow: Dictionary = {}
@@ -82,6 +89,7 @@ var _jump_hard_disabled: bool = true
 var _jump_level: int = 3
 var _repair_button: Button
 var _research_button: Button
+var _shield_button: Button
 var _sell_button: Button
 var _can_afford_upgrade: bool = true
 var _upgrade_hard_disabled: bool = false
@@ -162,6 +170,7 @@ func update_data(data: Dictionary) -> void:
 	_icon.texture = data.get("icon") as Texture2D
 	_update_level(int(data.get("level", 0)), int(data.get("max_level", 0)))
 	_update_health(float(data.get("health", 0.0)), float(data.get("max_health", 1.0)))
+	_update_shield_bar(data)
 	_update_stats(data.get("stats", []) as Array)
 	var progress_text: String = str(data.get("progress_label", ""))
 	_progress_box.visible = not progress_text.is_empty()
@@ -268,6 +277,18 @@ func _build_header() -> void:
 	_hp_bar.custom_minimum_size = Vector2(0.0, 20.0)
 	info.add_child(_hp_bar)
 
+	_shield_box = VBoxContainer.new()
+	_shield_box.add_theme_constant_override("separation", 3)
+	_shield_box.visible = false
+	info.add_child(_shield_box)
+	_shield_bar = UiBar.new()
+	_shield_bar.kind = UiBar.Kind.SHIELD
+	_shield_bar.custom_minimum_size = Vector2(0.0, 16.0)
+	_shield_box.add_child(_shield_bar)
+	_shield_label = _make_label("", 14, COLOR_SHIELD)
+	_shield_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_shield_box.add_child(_shield_label)
+
 
 func _build_stats() -> void:
 	var grid: GridContainer = GridContainer.new()
@@ -360,6 +381,17 @@ func _build_buttons() -> void:
 	_research_button.pressed.connect(func() -> void: research_pressed.emit())
 	_vbox.add_child(_research_button)
 
+	_shield_button = Button.new()
+	_shield_button.theme_type_variation = &"SecondaryButton"
+	_shield_button.focus_mode = Control.FOCUS_NONE
+	_shield_button.custom_minimum_size = Vector2(0.0, 48.0)
+	_shield_button.add_theme_font_size_override("font_size", 17)
+	_shield_button.icon = TEX_SHIELD
+	_shield_button.add_theme_constant_override("icon_max_width", 26)
+	_shield_button.visible = false
+	_shield_button.pressed.connect(func() -> void: shield_pressed.emit())
+	_vbox.add_child(_shield_button)
+
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	_vbox.add_child(row)
@@ -399,6 +431,19 @@ func _update_level(level: int, max_level: int) -> void:
 func _update_health(health: float, max_health: float) -> void:
 	_hp_label.text = "%.0f / %.0f" % [maxf(health, 0.0), max_health]
 	_hp_bar.ratio = clampf(health / maxf(max_health, 1.0), 0.0, 1.0)
+
+
+## Вторая полоска под ОЖ: только у установленного щита. Без питания энергостанции — тусклая.
+func _update_shield_bar(data: Dictionary) -> void:
+	var installed: bool = bool(data.get("shield_installed", false))
+	_shield_box.visible = installed
+	if not installed:
+		return
+	var points: float = maxf(float(data.get("shield_points", 0.0)), 0.0)
+	var capacity: float = maxf(float(data.get("shield_capacity", 0.0)), 1.0)
+	_shield_bar.ratio = clampf(points / capacity, 0.0, 1.0)
+	_shield_label.text = "ЩИТ  %.0f / %.0f" % [points, capacity]
+	_shield_box.modulate = Color.WHITE if bool(data.get("shield_powered", false)) else Color(1.0, 1.0, 1.0, 0.55)
 
 
 func _update_stats(stats: Array) -> void:
@@ -465,6 +510,10 @@ func _update_buttons(data: Dictionary) -> void:
 	_research_button.visible = bool(research.get("visible", false))
 	_research_button.disabled = not bool(research.get("enabled", false))
 	_research_button.text = str(research.get("text", "ИССЛЕДОВАНИЯ"))
+	var shield: Dictionary = data.get("shield", {}) as Dictionary
+	_shield_button.visible = bool(shield.get("visible", false))
+	_shield_button.disabled = not bool(shield.get("enabled", false))
+	_shield_button.text = str(shield.get("text", "ЩИТ"))
 	_repair_button.visible = bool(repair.get("visible", false))
 	_repair_button.disabled = not bool(repair.get("enabled", false))
 	_repair_button.text = str(repair.get("text", "РЕМОНТ"))

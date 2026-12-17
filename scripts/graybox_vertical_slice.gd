@@ -251,6 +251,10 @@ var tower_cells: Dictionary = {}
 var tower_footprints: Dictionary = {}
 var construction_states: Dictionary = {}
 var repair_states: Dictionary = {}
+## Площадки монтажа щитов: цель (башня/база) -> ConstructionSiteV2.
+var shield_sites: Dictionary = {}
+## Снимок видимости здания на время монтажа щита: здание скрыто под площадкой, башня не стреляет.
+var shield_mount_visuals: Dictionary = {}
 var spawn_points: Array[Vector2] = []
 var active_spawn_position: Vector2 = Vector2.ZERO
 const SPAWN_MARGIN: float = 48.0
@@ -558,8 +562,12 @@ func _clear_saved_buildings() -> void:
 	for tower_node: Node in towers.get_children():
 		var tower: GrayboxTower = tower_node as GrayboxTower
 		if is_instance_valid(tower):
+			_cancel_shield_mount(tower)
 			towers.remove_child(tower)
 			tower.queue_free()
+	_cancel_shield_mount(base)
+	shield_sites.clear()
+	shield_mount_visuals.clear()
 	selected_tower = null
 	base_selected = false
 	tower_cells.clear()
@@ -1171,6 +1179,7 @@ func _ready() -> void:
 	building_card.close_requested.connect(_close_building_action_panel)
 	building_card.insufficient_funds.connect(_on_hud_money_short)
 	building_card.research_pressed.connect(_on_research_pressed)
+	building_card.shield_pressed.connect(_on_shield_button_pressed)
 	actions_popup = ActionsPopup.new()
 	actions_popup.name = "ActionsPopup"
 	actions_popup.z_index = 900
@@ -1701,6 +1710,9 @@ func _update_minimap() -> void:
 	minimap_base_marker.size = marker_size
 
 func _start_construction(tower: GrayboxTower, is_upgrade: bool = false, duration_override: float = -1.0, target_level: int = -1) -> void:
+	if tower.shield != null and tower.shield.is_mounting():
+		_update_hud("Нельзя модернизировать здание во время монтажа щита")
+		return
 	var large_building: bool = tower.building_id == ENERGY_STATION_ID or tower.building_id == LASER_TOWER_ID or tower.building_id == RESEARCH_STATION_ID
 	tower.combat_enabled = false
 	if tower is GrayboxEnergyStation:
@@ -1708,6 +1720,8 @@ func _start_construction(tower: GrayboxTower, is_upgrade: bool = false, duration
 	repair_states.erase(tower)
 	var original_visibility: Dictionary = {}
 	for child: Node in tower.get_children():
+		if child == tower.shield_dome:
+			continue
 		if not child is GroundDecal and child is CanvasItem:
 			original_visibility[child.name] = (child as CanvasItem).visible
 			(child as CanvasItem).visible = false
@@ -2062,6 +2076,7 @@ func _process(_delta: float) -> void:
 	if not game_over and not game_paused and not intro_pending:
 		play_time += _delta
 		_process_research(_delta)
+		_process_building_shields(_delta)
 	_process_construction(_delta)
 	_process_base_upgrade(_delta)
 	_update_bug_depth_vs_base()
@@ -2506,6 +2521,195 @@ func _apply_research_bonuses() -> void:
 		var tower: GrayboxTower = tower_node as GrayboxTower
 		if is_instance_valid(tower):
 			_apply_research_bonus_to_tower(tower)
+	_apply_shield_research_level()
+
+func _apply_shield_research_level() -> void:
+	var shield_level: int = research.level("shield")
+	if is_instance_valid(base) and base.building_shield != null:
+		base.building_shield.set_research_level(shield_level)
+	for tower_node: Node in towers.get_children():
+		var tower: GrayboxTower = tower_node as GrayboxTower
+		if is_instance_valid(tower) and tower.shield != null:
+			tower.shield.set_research_level(shield_level)
+
+## Щит здания (019): монтаж за 1000 $, работа от живой энергостанции, восстановление 5/с после паузы 5 с.
+func _energy_station_powered() -> bool:
+	for node: Node in get_tree().get_nodes_in_group(GrayboxEnergyStation.POWER_GROUP):
+		var station: GrayboxEnergyStation = node as GrayboxEnergyStation
+		if station != null and station.is_powering():
+			return true
+	return false
+
+func _shield_of(target: Node) -> BuildingShield:
+	if target is GrayboxTower:
+		return (target as GrayboxTower).shield
+	if target is GrayboxBase:
+		return (target as GrayboxBase).building_shield
+	return null
+
+func _shield_dome_of(target: Node) -> ShieldDome:
+	if target is GrayboxTower:
+		return (target as GrayboxTower).shield_dome
+	if target is GrayboxBase:
+		return (target as GrayboxBase).shield_dome
+	return null
+
+func _process_building_shields(delta: float) -> void:
+	var powered: bool = _energy_station_powered()
+	if is_instance_valid(base):
+		_tick_building_shield(base, base.building_shield, base.shield_dome, delta, powered)
+	for tower_node: Node in towers.get_children():
+		var tower: GrayboxTower = tower_node as GrayboxTower
+		if is_instance_valid(tower) and not tower.is_queued_for_deletion():
+			_tick_building_shield(tower, tower.shield, tower.shield_dome, delta, powered)
+
+func _tick_building_shield(target: Node, shield: BuildingShield, dome: ShieldDome, delta: float, powered: bool) -> void:
+	if dome != null:
+		dome.powered = powered
+	if shield == null:
+		return
+	shield.tick(delta, powered, research.level("shield"))
+	var site: ConstructionSiteV2 = shield_sites.get(target) as ConstructionSiteV2 if is_instance_valid(shield_sites.get(target)) else null
+	if shield.mounted_now:
+		if site != null:
+			site.set_progress(1.0)
+		shield.mounted_now = false
+		var installed_capacity: int = int(round(shield.capacity))
+		_update_hud(("База: щит установлен (+%d)" if target == base else "Здание: щит установлен (+%d)") % installed_capacity)
+		_update_tower_info()
+	if shield.is_mounting():
+		if site != null:
+			var grow: float = site.set_progress(shield.mount_progress())
+			_fade_shield_mount_visual(target, grow)
+	elif site != null:
+		site.finish()
+		shield_sites.erase(target)
+	if not shield.is_mounting() and shield_mount_visuals.has(target):
+		_restore_shield_mount_visual(target)
+	if shield.broken_now:
+		shield.broken_now = false
+		_update_hud("Щит сорван: нужен новый монтаж за %d $" % BuildingShield.COST)
+		_update_tower_info()
+
+func _start_shield_mount(target: Node) -> bool:
+	if not is_instance_valid(target):
+		return false
+	var shield: BuildingShield = _shield_of(target)
+	if shield == null:
+		return false
+	var busy: bool = (target is GrayboxTower and construction_states.has(target)) or (target is GrayboxBase and not base_upgrade_state.is_empty())
+	if busy:
+		_update_hud("Нельзя монтировать щит во время стройки или модернизации")
+		return false
+	if shield.is_installed() or shield.is_mounting():
+		return false
+	if research.level("shield") <= 0:
+		_update_hud("Сначала исследуйте «Щитовое прикрытие»")
+		return false
+	if credits < BuildingShield.COST:
+		_on_hud_money_short()
+		_update_hud("Недостаточно средств для монтажа щита")
+		return false
+	credits -= BuildingShield.COST
+	_hud_spend(BuildingShield.COST)
+	shield.start_mount()
+	_create_shield_site(target, shield)
+	_update_hud("Монтаж щита начат")
+	_update_tower_info()
+	_refresh_progression_ui()
+	return true
+
+func _create_shield_site(target: Node, shield: BuildingShield) -> void:
+	if not ConstructionSiteV2.is_available():
+		return
+	var site: ConstructionSiteV2 = ConstructionSiteV2.new()
+	var footprint_cells: int = 1
+	var site_width_px: float = 0.0
+	if target is GrayboxTower:
+		var tower: GrayboxTower = target as GrayboxTower
+		footprint_cells = BUILDING_REGISTRY.footprint(tower.building_id).x
+		if tower is GrayboxLaserTower:
+			site.position = Vector2(0.0, GrayboxLaserTower.SITE_DROP_PX)
+		if tower is GrayboxEnergyStation:
+			site_width_px = GrayboxEnergyStation.BUILDING_WIDTH_PX
+		elif tower is GrayboxResearchStation:
+			site_width_px = GrayboxResearchStation.BUILDING_WIDTH_PX
+	else:
+		footprint_cells = BUILDING_REGISTRY.footprint(base.building_id).x
+		site.position = GrayboxBase.VISUAL_OFFSET
+		if is_instance_valid(base.base_visual) and base.base_visual.available:
+			# Та же ширина площадки, что при модернизации базы.
+			site_width_px = base.base_visual.game_width_px * 1010.0 / BaseVisual.SPR_W
+	site.setup(footprint_cells, shield.mount_duration, false, 1, site_width_px)
+	_begin_shield_mount_visual(target)
+	target.add_child(site)
+	shield_sites[target] = site
+
+## Скрывает здание под площадкой монтажа и выключает стрельбу. Энергостанция при этом продолжает питать:
+## first_build_pending не трогаем, is_powering() от combat_enabled не зависит.
+func _begin_shield_mount_visual(target: Node) -> void:
+	var original_visibility: Dictionary = {}
+	var fade_nodes: Array[CanvasItem] = []
+	var fade_base: Dictionary = {}
+	var combat_was: bool = true
+	var dome: ShieldDome = _shield_dome_of(target)
+	if target is GrayboxTower:
+		var tower: GrayboxTower = target as GrayboxTower
+		combat_was = tower.combat_enabled
+		tower.combat_enabled = false
+	for child: Node in target.get_children():
+		if child == dome or child is GroundDecal or not child is CanvasItem:
+			continue
+		if target is GrayboxTower and child == (target as GrayboxTower).range_indicator:
+			continue
+		original_visibility[child.name] = (child as CanvasItem).visible
+		fade_nodes.append(child as CanvasItem)
+		fade_base[child] = (child as CanvasItem).modulate
+		(child as CanvasItem).visible = false
+	shield_mount_visuals[target] = {"original_visibility": original_visibility, "fade_nodes": fade_nodes, "fade_base": fade_base, "combat_was": combat_was}
+
+func _fade_shield_mount_visual(target: Node, grow: float) -> void:
+	if not shield_mount_visuals.has(target):
+		return
+	var state: Dictionary = shield_mount_visuals[target] as Dictionary
+	var original_visibility: Dictionary = state["original_visibility"] as Dictionary
+	var fade_base: Dictionary = state["fade_base"] as Dictionary
+	for fade_node: CanvasItem in state["fade_nodes"] as Array[CanvasItem]:
+		if is_instance_valid(fade_node):
+			var base_color: Color = fade_base.get(fade_node, Color.WHITE)
+			fade_node.visible = grow > 0.01 and bool(original_visibility.get(fade_node.name, true))
+			fade_node.modulate = Color(base_color.r, base_color.g, base_color.b, base_color.a * grow)
+
+func _restore_shield_mount_visual(target: Node) -> void:
+	if not shield_mount_visuals.has(target):
+		return
+	var state: Dictionary = shield_mount_visuals[target] as Dictionary
+	var original_visibility: Dictionary = state["original_visibility"] as Dictionary
+	var fade_base: Dictionary = state["fade_base"] as Dictionary
+	for fade_node: CanvasItem in state["fade_nodes"] as Array[CanvasItem]:
+		if is_instance_valid(fade_node):
+			fade_node.visible = bool(original_visibility.get(fade_node.name, true))
+			fade_node.modulate = fade_base.get(fade_node, Color.WHITE)
+	if target is GrayboxTower:
+		(target as GrayboxTower).combat_enabled = bool(state.get("combat_was", true))
+	shield_mount_visuals.erase(target)
+
+func _cancel_shield_mount(target: Node) -> void:
+	if not is_instance_valid(target):
+		return
+	var shield: BuildingShield = _shield_of(target)
+	if shield != null and shield.is_mounting():
+		shield.cancel_mount()
+	var site: ConstructionSiteV2 = shield_sites.get(target) as ConstructionSiteV2 if is_instance_valid(shield_sites.get(target)) else null
+	if site != null:
+		site.finish()
+	shield_sites.erase(target)
+	_restore_shield_mount_visual(target)
+
+func _on_shield_button_pressed() -> void:
+	var target: Node = base if base_selected and is_instance_valid(base) else selected_tower
+	if _start_shield_mount(target):
+		_close_building_action_panel()
 
 func _on_actions_button_pressed() -> void:
 	if intro_pending or game_paused or game_over:
@@ -2799,10 +3003,11 @@ func _update_action_buttons() -> void:
 	var selected_repair_cost: int = tower_repair_cost if has_tower else base_repair_cost
 	var tower_repairing: bool = has_tower and repair_states.has(selected_tower)
 	var base_repairing: bool = has_base and repair_states.has(base)
+	var shield_mounting: bool = (has_tower and selected_tower.shield != null and selected_tower.shield.is_mounting()) or (has_base and base.building_shield != null and base.building_shield.is_mounting())
 	upgrade_button.visible = has_tower or has_base
 	repair_button.visible = (has_tower and selected_tower.health < selected_tower.max_health) or (has_base and base.health < base.max_health)
 	sell_button.visible = has_tower
-	upgrade_button.disabled = tower_constructing or (has_base and (base_upgrade_level >= 3 or credits < base_upgrade_cost or not base_upgrade_state.is_empty())) or (has_tower and (selected_tower.upgrade_level >= selected_tower.max_upgrade_level or credits < selected_tower.upgrade_cost)) or (not has_tower and not has_base)
+	upgrade_button.disabled = shield_mounting or tower_constructing or (has_base and (base_upgrade_level >= 3 or credits < base_upgrade_cost or not base_upgrade_state.is_empty())) or (has_tower and (selected_tower.upgrade_level >= selected_tower.max_upgrade_level or credits < selected_tower.upgrade_cost)) or (not has_tower and not has_base)
 	repair_button.disabled = tower_constructing or (not has_tower and not has_base) or (has_tower and (selected_tower.health >= selected_tower.max_health or (credits <= 0 and not tower_repairing))) or (has_base and (base.health >= base.max_health or (credits <= 0 and not base_repairing)))
 	sell_button.disabled = not has_tower or tower_constructing
 	if has_base:
@@ -2849,17 +3054,22 @@ func _refresh_building_card(has_tower: bool, has_base: bool, sell_refund: int, r
 		stats.append({"key": "health", "value": base.max_health})
 		stats.append({"key": "armor", "value": base.defense + base.research_armor_bonus})
 		upgrade_cost = _base_upgrade_cost()
+		var base_shield_mounting: bool = base.building_shield != null and base.building_shield.is_mounting()
 		if base_upgrade_level >= 3:
 			upgrade_text = "МАКСИМАЛЬНЫЙ УРОВЕНЬ"
 		else:
-			upgrade_enabled = base_upgrade_state.is_empty()
+			upgrade_enabled = base_upgrade_state.is_empty() and not base_shield_mounting
 		if not base_upgrade_state.is_empty():
 			progress_label = "МОДЕРНИЗАЦИЯ"
 			progress = clampf(float(base_upgrade_state.get("elapsed", 0.0)) / maxf(float(base_upgrade_state.get("duration", 1.0)), 0.01), 0.0, 1.0)
+		elif base_shield_mounting:
+			progress_label = "МОНТАЖ ЩИТА  %d с" % ceili((1.0 - base.building_shield.mount_progress()) * base.building_shield.mount_duration)
+			progress = base.building_shield.mount_progress()
 	else:
 		var tower: GrayboxTower = selected_tower
 		var profile: Dictionary = tower.profile
-		var can_upgrade: bool = tower.upgrade_level < tower.max_upgrade_level and not constructing
+		var tower_shield_mounting: bool = tower.shield != null and tower.shield.is_mounting()
+		var can_upgrade: bool = tower.upgrade_level < tower.max_upgrade_level and not constructing and not tower_shield_mounting
 		data["title"] = _display_building_name(tower.building_id, "Оборонительное сооружение").to_upper()
 		data["icon"] = _building_icon(tower.building_id, tower.upgrade_level)
 		data["level"] = tower.upgrade_level
@@ -2894,7 +3104,7 @@ func _refresh_building_card(has_tower: bool, has_base: bool, sell_refund: int, r
 		upgrade_enabled = can_upgrade
 		var current_level: int = tower.upgrade_level + 1
 		var highest_level: int = mini(3, unlocked_level(tower.building_id))
-		if not constructing and highest_level >= current_level + 2:
+		if not constructing and not tower_shield_mounting and highest_level >= current_level + 2:
 			data["can_jump"] = true
 			data["jump_level"] = highest_level
 			data["jump_cost"] = BUILDING_REGISTRY.jump_upgrade_cost(tower.building_id, current_level, highest_level)
@@ -2906,6 +3116,9 @@ func _refresh_building_card(has_tower: bool, has_base: bool, sell_refund: int, r
 			var left: float = maxf(float(site_state["duration"]) - float(site_state["elapsed"]), 0.0)
 			progress_label = ("МОДЕРНИЗАЦИЯ  %d с" if bool(site_state.get("is_upgrade", false)) else "СТРОИТЕЛЬСТВО  %d с") % ceili(left)
 			progress = clampf(float(site_state["elapsed"]) / maxf(float(site_state["duration"]), 0.01), 0.0, 1.0)
+		elif tower_shield_mounting:
+			progress_label = "МОНТАЖ ЩИТА  %d с" % ceili((1.0 - tower.shield.mount_progress()) * tower.shield.mount_duration)
+			progress = tower.shield.mount_progress()
 	data["stats"] = stats
 	data["progress_label"] = progress_label
 	data["progress"] = progress
@@ -2918,6 +3131,21 @@ func _refresh_building_card(has_tower: bool, has_base: bool, sell_refund: int, r
 	data["sell"] = {"visible": has_tower, "enabled": not sell_button.disabled, "text": "СНЕСТИ +%d $" % sell_refund}
 	var research_selected: bool = has_tower and is_instance_valid(selected_tower) and selected_tower is GrayboxResearchStation
 	data["research"] = {"visible": research_selected, "enabled": research_selected, "text": "ИССЛЕДОВАНИЯ"}
+	var shield_target: Node = base if has_base else (selected_tower as Node)
+	var card_shield: BuildingShield = _shield_of(shield_target) if is_instance_valid(shield_target) else null
+	var shield_level: int = research.level("shield")
+	var building_busy: bool = constructing or (has_base and not base_upgrade_state.is_empty())
+	var shield_visible: bool = shield_level > 0 and card_shield != null and not card_shield.is_installed() and not card_shield.is_mounting() and not building_busy
+	data["shield"] = {
+		"visible": shield_visible,
+		"enabled": shield_visible,
+		"text": "ЩИТ +%d • %d $" % [int(research.value("shield")), BuildingShield.COST],
+	}
+	data["shield_installed"] = card_shield != null and card_shield.is_installed()
+	if data["shield_installed"]:
+		data["shield_points"] = card_shield.points
+		data["shield_capacity"] = card_shield.capacity
+		data["shield_powered"] = _energy_station_powered()
 	building_card.update_data(data)
 	building_card.open()
 
@@ -2932,6 +3160,9 @@ func _base_upgrade_cost() -> int:
 	return BUILDING_REGISTRY.jump_upgrade_cost(base.building_id, base_upgrade_level, base_upgrade_level + 1)
 
 func _upgrade_base() -> void:
+	if base.building_shield != null and base.building_shield.is_mounting():
+		_update_hud("Нельзя модернизировать базу во время монтажа щита")
+		return
 	if base_upgrade_level >= 3 or not base_upgrade_state.is_empty():
 		_update_hud("База уже улучшена или недостаточно ресурсов")
 		return
@@ -3055,6 +3286,7 @@ func _sell_selected_tower() -> void:
 				grid.set_occupied(footprint_cell as Vector2i, false)
 	tower_footprints.erase(tower_to_sell)
 	tower_cells.erase(tower_to_sell)
+	_cancel_shield_mount(tower_to_sell)
 	selected_tower = null
 	var sold_station: bool = tower_to_sell is GrayboxEnergyStation
 	tower_to_sell.queue_free()
@@ -3692,6 +3924,9 @@ func _upgrade_first_tower() -> void:
 	if not is_instance_valid(selected_tower):
 		_update_hud("Select a tower before upgrading")
 		return
+	if selected_tower.shield != null and selected_tower.shield.is_mounting():
+		_update_hud("Нельзя модернизировать здание во время монтажа щита")
+		return
 	if construction_states.has(selected_tower):
 		_update_hud("Модернизация уже выполняется")
 		return
@@ -3715,6 +3950,9 @@ func _on_jump_upgrade_pressed() -> void:
 	if not is_instance_valid(selected_tower):
 		_update_hud("Select a tower before upgrading")
 		return
+	if selected_tower.shield != null and selected_tower.shield.is_mounting():
+		_update_hud("Нельзя модернизировать здание во время монтажа щита")
+		return
 	if construction_states.has(selected_tower):
 		_update_hud("Модернизация уже выполняется")
 		return
@@ -3737,6 +3975,7 @@ func _on_jump_upgrade_pressed() -> void:
 	_close_building_action_panel()
 
 func _on_tower_destroyed(tower: GrayboxTower) -> void:
+	_cancel_shield_mount(tower)
 	towers_lost += 1
 	if selected_tower == tower:
 		selected_tower = null
@@ -3779,6 +4018,7 @@ func _on_base_health_changed(current_health: float, maximum_health: float) -> vo
 		_update_tower_info()
 
 func _on_base_destroyed() -> void:
+	_cancel_shield_mount(base)
 	_begin_end_sequence(false)
 
 ## Оверлеи лежат под Node2D, поэтому якорям не от чего считаться: задаём размер экрана явно.

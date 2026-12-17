@@ -36,6 +36,10 @@ var research_radius_bonus: float = 0.0
 var research_attack_bonus: float = 0.0
 var research_armor_bonus: float = 0.0
 
+## Щит здания (действие «Щит») и его купол.
+var shield: BuildingShield
+var shield_dome: ShieldDome
+
 func set_research_bonus(radius: float, attack: float, armor: float) -> void:
 	var radius_changed: bool = radius != research_radius_bonus
 	research_radius_bonus = radius
@@ -116,8 +120,32 @@ func _ready() -> void:
 	range_indicator.visible = false
 	health = max_health
 	health_changed.connect(_forward_health_to_visual)
+	_setup_shield()
 	_set_state(GrayboxBuildingState.ACTIVE)
 	health_changed.emit(health, max_health)
+
+func _setup_shield() -> void:
+	shield = BuildingShield.new()
+	shield_dome = ShieldDome.new()
+	shield_dome.name = "ShieldDome"
+	var footprint_cells: Vector2i = BuildingRegistry.footprint(building_id)
+	var is_large: bool = maxi(footprint_cells.x, footprint_cells.y) >= 2
+	shield_dome.setup(
+		Vector2(0.0, -26.0 if is_large else -18.0),
+		Vector2(100.0, 92.0) if is_large else Vector2(64.0, 72.0),
+		shield
+	)
+	shield_dome.z_index = 3
+	add_child(shield_dome)
+
+## Есть ли живая энергостанция, питающая щит (станция на первой стройке ещё не питает).
+func _is_energy_powered() -> bool:
+	if not is_inside_tree():
+		return false
+	for node: Node in get_tree().get_nodes_in_group("energy_station"):
+		if node.has_method("is_powering") and bool(node.call("is_powering")):
+			return true
+	return false
 
 ## Радиус атаки виден только у выбранной башни: полупрозрачная заливка, пересчитанная по текущему attack_range.
 func set_range_visible(shown: bool) -> void:
@@ -175,7 +203,12 @@ func _process(delta: float) -> void:
 func take_damage(amount: float) -> void:
 	if amount <= 0.0 or health <= 0.0:
 		return
-	health = maxf(health - incoming_damage(amount), 0.0)
+	var damage: float = incoming_damage(amount)
+	if shield != null and shield.is_installed():
+		damage = shield.absorb(damage, _is_energy_powered())
+		if damage <= 0.0:
+			return
+	health = maxf(health - damage, 0.0)
 	health_changed.emit(health, max_health)
 	if health <= 0.0:
 		_set_state(GrayboxBuildingState.DESTROYED)

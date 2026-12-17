@@ -4,14 +4,16 @@ extends Control
 ## Kind.HP: градиентная заливка bar_fill_hp.png (зелёный слева, к красному справа): чем меньше здоровья,
 ## тем дальше по градиенту виден край, поэтому при полном ОЖ полоса зелёная, при малом красная.
 ## Kind.PROGRESS: оранжевая заливка bar_fill_orange.png, обрезается по доле.
+## Kind.SHIELD: синяя заливка bar_fill_shield.png (перекрашенная копия оранжевой), для щита здания.
 ## Рамка рисуется NinePatchScaled в полном разрешении (чёткая на телефоне), толщина рамки зависит от высоты полоски.
 
-enum Kind { HP, PROGRESS }
+enum Kind { HP, PROGRESS, SHIELD }
 
 const TEX_FRAME: Texture2D = preload("res://assets/ui/kit/ui_kit/bar_frame.png")
 ## Текстуры заливки вырезаны из bar_fill_gradient_src.png и bar_orange_src.png (внутренняя часть без рамки).
 var _tex_fill_hp: Texture2D = load("res://assets/ui/kit/ui_kit/bar_fill_hp.png") as Texture2D
 var _tex_fill_orange: Texture2D = load("res://assets/ui/kit/ui_kit/bar_fill_orange.png") as Texture2D
+var _tex_fill_shield: Texture2D = load("res://assets/ui/kit/ui_kit/bar_fill_shield.png") as Texture2D
 const FRAME_SOURCE_HEIGHT: float = 68.0
 const FRAME_SLICE: int = 14
 ## Во сколько раз внутренняя заливка отступает от внутреннего края рамки (в пикселях экрана).
@@ -59,6 +61,11 @@ func _draw() -> void:
 		var tex_size: Vector2 = _tex_fill_hp.get_size()
 		var window: float = clampf(1.0 - ratio, 0.06, 1.0)
 		draw_texture_rect_region(_tex_fill_hp, dest, Rect2(Vector2.ZERO, Vector2(tex_size.x * window, tex_size.y)))
+	elif kind == Kind.SHIELD:
+		if _tex_fill_shield == null:
+			return
+		var shield_size: Vector2 = _tex_fill_shield.get_size()
+		draw_texture_rect_region(_tex_fill_shield, dest, Rect2(Vector2.ZERO, Vector2(shield_size.x * ratio, shield_size.y)))
 	else:
 		if _tex_fill_orange == null:
 			return

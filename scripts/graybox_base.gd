@@ -30,6 +30,9 @@ var research_armor_bonus: float = 0.0
 var invulnerability_until: float = 0.0
 ## Вид базы (основание + модуль). Если арта нет, в сцене остаётся только тень ContactShadow.
 var base_visual: BaseVisual
+## Щит здания (действие «Щит»); не путать с shield_points — это «Суперщит» (действие 7).
+var building_shield: BuildingShield
+var shield_dome: ShieldDome
 
 ## Ширина и сдвиг вытоптанного пятна под базой, px.
 @export var ground_decal_width_px: float = 375.0
@@ -46,10 +49,28 @@ func _ready() -> void:
 	add_child(decal)
 	move_child(decal, 0)
 	add_to_group("graybox_base")
+	_setup_shield()
 	profile = GameBalance.BUILDINGS.get(building_id, GameBalance.BUILDINGS[155])
 	health = max_health
 	_set_state(GrayboxBuildingState.ACTIVE)
 	health_changed.emit(health, max_health)
+
+func _setup_shield() -> void:
+	building_shield = BuildingShield.new()
+	shield_dome = ShieldDome.new()
+	shield_dome.name = "ShieldDome"
+	shield_dome.setup(Vector2(0.0, -34.0), Vector2(168.0, 112.0), building_shield)
+	shield_dome.z_index = 5
+	add_child(shield_dome)
+
+## Есть ли живая энергостанция, питающая щит (станция на первой стройке ещё не питает).
+func _is_energy_powered() -> bool:
+	if not is_inside_tree():
+		return false
+	for node: Node in get_tree().get_nodes_in_group("energy_station"):
+		if node.has_method("is_powering") and bool(node.call("is_powering")):
+			return true
+	return false
 
 func _visual_active() -> bool:
 	return is_instance_valid(base_visual) and base_visual.available
@@ -94,6 +115,10 @@ func take_damage(amount: float) -> void:
 	if Time.get_ticks_msec() / 1000.0 < invulnerability_until:
 		return
 	var mitigated_damage: float = maxf(amount - defense - research_armor_bonus, 1.0)
+	if building_shield != null and building_shield.is_installed():
+		mitigated_damage = building_shield.absorb(mitigated_damage, _is_energy_powered())
+		if mitigated_damage <= 0.0:
+			return
 	if shield_points > 0.0:
 		var absorbed: float = minf(shield_points, mitigated_damage)
 		shield_points -= absorbed
