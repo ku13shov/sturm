@@ -59,7 +59,10 @@ func _setup_shield() -> void:
 	building_shield = BuildingShield.new()
 	shield_dome = ShieldDome.new()
 	shield_dome.name = "ShieldDome"
-	shield_dome.setup(Vector2(0.0, -34.0), Vector2(168.0, 112.0), building_shield)
+	var width_px: float = 138.0
+	if is_instance_valid(base_visual):
+		width_px = base_visual.game_width_px
+	shield_dome.setup(VISUAL_OFFSET, width_px, building_shield, "base")
 	shield_dome.z_index = 5
 	add_child(shield_dome)
 

@@ -124,17 +124,38 @@ func _ready() -> void:
 	_set_state(GrayboxBuildingState.ACTIVE)
 	health_changed.emit(health, max_health)
 
+func _shield_building_width() -> float:
+	match building_id:
+		151:
+			return 120.0
+		157:
+			return 88.0
+		175:
+			return 124.0
+	if is_instance_valid(new_soldier_visual):
+		var visual_width: Variant = new_soldier_visual.get("cell_diamond_width_px")
+		if visual_width is float:
+			return visual_width
+	return 96.0
+
 func _setup_shield() -> void:
 	shield = BuildingShield.new()
 	shield_dome = ShieldDome.new()
 	shield_dome.name = "ShieldDome"
-	var footprint_cells: Vector2i = BuildingRegistry.footprint(building_id)
-	var is_large: bool = maxi(footprint_cells.x, footprint_cells.y) >= 2
-	shield_dome.setup(
-		Vector2(0.0, -26.0 if is_large else -18.0),
-		Vector2(100.0, 92.0) if is_large else Vector2(64.0, 72.0),
-		shield
-	)
+	var center: Vector2 = Vector2.ZERO
+	var group: String = "tower"
+	match building_id:
+		151:
+			# Энергостанция: центр купола на 4 px выше основания.
+			center = Vector2(0.0, -4.0)
+			group = "large"
+		157:
+			# Лазерная башня: её вид опущен на 30 px от центра клетки.
+			center = Vector2(0.0, 30.0)
+			group = "laser"
+		175:
+			group = "large"
+	shield_dome.setup(center, _shield_building_width(), shield, group)
 	shield_dome.z_index = 3
 	add_child(shield_dome)
 

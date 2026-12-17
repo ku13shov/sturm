@@ -251,10 +251,6 @@ var tower_cells: Dictionary = {}
 var tower_footprints: Dictionary = {}
 var construction_states: Dictionary = {}
 var repair_states: Dictionary = {}
-## Площадки монтажа щитов: цель (башня/база) -> ConstructionSiteV2.
-var shield_sites: Dictionary = {}
-## Снимок видимости здания на время монтажа щита: здание скрыто под площадкой, башня не стреляет.
-var shield_mount_visuals: Dictionary = {}
 var spawn_points: Array[Vector2] = []
 var active_spawn_position: Vector2 = Vector2.ZERO
 const SPAWN_MARGIN: float = 48.0
@@ -566,8 +562,6 @@ func _clear_saved_buildings() -> void:
 			towers.remove_child(tower)
 			tower.queue_free()
 	_cancel_shield_mount(base)
-	shield_sites.clear()
-	shield_mount_visuals.clear()
 	selected_tower = null
 	base_selected = false
 	tower_cells.clear()
@@ -733,6 +727,7 @@ func _setup_debug_controls() -> void:
 
 var debug_fast_build: bool = false
 var debug_buildings_menu: Panel
+var debug_shield_menu: Panel
 
 ## Подменю «ПОСТРОЙКИ»: действия над выбранной постройкой через обычные игровые пути.
 func _setup_debug_buildings_menu() -> void:
@@ -751,7 +746,7 @@ func _setup_debug_buildings_menu() -> void:
 	open_button.pressed.connect(debug_buildings_menu.show)
 	# Подменю базы держим поверх кнопки «ПОСТРОЙКИ», иначе она перекрывает его «НАЗАД».
 	debug_menu.move_child(debug_base_menu, -1)
-	var labels: Array[String] = ["МГНОВЕННАЯ СТРОЙКА: ВЫКЛ", "МОДЕРНИЗАЦИЯ (беспл.)", "HP: 100 / 60 / 25%", "РАЗРУШИТЬ", "ИССЛЕДОВАНИЕ x20: ВЫКЛ", "‹  НАЗАД"]
+	var labels: Array[String] = ["МГНОВЕННАЯ СТРОЙКА: ВЫКЛ", "МОДЕРНИЗАЦИЯ (беспл.)", "HP: 100 / 60 / 25%", "РАЗРУШИТЬ", "ИССЛЕДОВАНИЕ x20: ВЫКЛ", "ЩИТ: РАЗМЕРЫ  ›", "‹  НАЗАД"]
 	for i: int in labels.size():
 		var button: Button = Button.new()
 		button.position = Vector2(14.0, 48.0 + 50.0 * i)
@@ -760,10 +755,91 @@ func _setup_debug_buildings_menu() -> void:
 		button.set_meta("base_text", labels[i])
 		button.pressed.connect(_on_debug_building_action.bind(i, button))
 		debug_buildings_menu.add_child(button)
+	_setup_debug_shield_menu()
+
+## Ползунки подбора размеров купола: отдельные наборы для 2x2, башен и базы.
+func _setup_debug_shield_menu() -> void:
+	debug_shield_menu = Panel.new()
+	debug_shield_menu.name = "DebugShieldMenu"
+	debug_shield_menu.size = debug_menu.size
+	debug_shield_menu.visible = false
+	debug_menu.add_child(debug_shield_menu)
+	var title: Label = Label.new()
+	title.position = Vector2(14.0, 10.0)
+	title.size = Vector2(270.0, 28.0)
+	title.text = "ДЕБАГ: ЩИТ (РАЗМЕРЫ)"
+	debug_shield_menu.add_child(title)
+	var group_titles: Dictionary = {"large": "2x2 (ЭНЕРГО / ИССЛЕД.)", "tower": "СОЛДАТЫ", "laser": "ЛАЗЕРНАЯ БАШНЯ", "base": "БАЗА"}
+	var rows: Array[Dictionary] = [
+		{"key": "width", "title": "ширина", "min": 0.5, "max": 2.0, "step": 0.01},
+		{"key": "height", "title": "высота", "min": 0.4, "max": 4.0, "step": 0.01},
+		{"key": "y", "title": "смещ. Y", "min": -150.0, "max": 150.0, "step": 1.0},
+	]
+	var y: float = 40.0
+	for group: String in ShieldDome.FIT_GROUPS:
+		var header: Label = Label.new()
+		header.position = Vector2(14.0, y)
+		header.size = Vector2(270.0, 22.0)
+		header.text = String(group_titles.get(group, group))
+		debug_shield_menu.add_child(header)
+		y += 24.0
+		var cfg: Dictionary = ShieldDome.get_fit(group)
+		for row: Dictionary in rows:
+			var key: String = String(row["key"])
+			var name_label: Label = Label.new()
+			name_label.position = Vector2(14.0, y)
+			name_label.size = Vector2(72.0, 24.0)
+			name_label.text = String(row["title"])
+			debug_shield_menu.add_child(name_label)
+			var slider: HSlider = HSlider.new()
+			slider.position = Vector2(90.0, y + 2.0)
+			slider.size = Vector2(150.0, 20.0)
+			slider.min_value = float(row["min"])
+			slider.max_value = float(row["max"])
+			slider.step = float(row["step"])
+			slider.value = float(cfg.get(key, 0.0))
+			debug_shield_menu.add_child(slider)
+			var value_label: Label = Label.new()
+			value_label.position = Vector2(244.0, y)
+			value_label.size = Vector2(48.0, 24.0)
+			value_label.text = ("%.2f" if key != "y" else "%.0f") % slider.value
+			debug_shield_menu.add_child(value_label)
+			slider.value_changed.connect(_on_shield_fit_changed.bind(group, key, value_label))
+			slider.drag_ended.connect(_on_shield_fit_drag_ended.bind(group))
+			y += 28.0
+		y += 8.0
+	var back: Button = Button.new()
+	back.position = Vector2(14.0, 512.0)
+	back.size = Vector2(270.0, 42.0)
+	back.text = "‹  НАЗАД"
+	back.pressed.connect(debug_shield_menu.hide)
+	debug_shield_menu.add_child(back)
+	debug_menu.move_child(debug_shield_menu, -1)
+
+func _on_shield_fit_changed(value: float, group: String, key: String, value_label: Label) -> void:
+	ShieldDome.set_fit_value(group, key, value)
+	if is_instance_valid(value_label):
+		value_label.text = ("%.2f" if key != "y" else "%.0f") % value
+	_apply_shield_fit_to_all()
+
+func _on_shield_fit_drag_ended(_value_changed: bool, group: String) -> void:
+	var cfg: Dictionary = ShieldDome.get_fit(group)
+	print("shield fit %s: width=%.2f height=%.2f y=%.1f" % [group, float(cfg.get("width", 0.0)), float(cfg.get("height", 0.0)), float(cfg.get("y", 0.0))])
+
+func _apply_shield_fit_to_all() -> void:
+	if is_instance_valid(base) and base.shield_dome != null:
+		base.shield_dome.refresh_fit()
+	for tower_node: Node in towers.get_children():
+		var tower: GrayboxTower = tower_node as GrayboxTower
+		if is_instance_valid(tower) and tower.shield_dome != null:
+			tower.shield_dome.refresh_fit()
 
 func _on_debug_building_action(action: int, button: Button) -> void:
-	if action == 5:
+	if action == 6:
 		debug_buildings_menu.hide()
+		return
+	if action == 5:
+		debug_shield_menu.show()
 		return
 	if action == 4:
 		research_speed = 1.0 if research_speed > 1.0 else 20.0
@@ -1010,6 +1086,13 @@ func _on_debug_button_pressed() -> void:
 	if not is_instance_valid(debug_menu):
 		return
 	debug_menu.visible = not debug_menu.visible
+	if not debug_menu.visible:
+		if is_instance_valid(debug_buildings_menu):
+			debug_buildings_menu.hide()
+		if is_instance_valid(debug_shield_menu):
+			debug_shield_menu.hide()
+		if is_instance_valid(debug_base_menu):
+			debug_base_menu.hide()
 
 func _on_debug_add_money_pressed() -> void:
 	credits += 5000
@@ -2569,23 +2652,11 @@ func _tick_building_shield(target: Node, shield: BuildingShield, dome: ShieldDom
 	if shield == null:
 		return
 	shield.tick(delta, powered, research.level("shield"))
-	var site: ConstructionSiteV2 = shield_sites.get(target) as ConstructionSiteV2 if is_instance_valid(shield_sites.get(target)) else null
 	if shield.mounted_now:
-		if site != null:
-			site.set_progress(1.0)
 		shield.mounted_now = false
 		var installed_capacity: int = int(round(shield.capacity))
 		_update_hud(("База: щит установлен (+%d)" if target == base else "Здание: щит установлен (+%d)") % installed_capacity)
 		_update_tower_info()
-	if shield.is_mounting():
-		if site != null:
-			var grow: float = site.set_progress(shield.mount_progress())
-			_fade_shield_mount_visual(target, grow)
-	elif site != null:
-		site.finish()
-		shield_sites.erase(target)
-	if not shield.is_mounting() and shield_mount_visuals.has(target):
-		_restore_shield_mount_visual(target)
 	if shield.broken_now:
 		shield.broken_now = false
 		_update_hud("Щит сорван: нужен новый монтаж за %d $" % BuildingShield.COST)
@@ -2613,98 +2684,18 @@ func _start_shield_mount(target: Node) -> bool:
 	credits -= BuildingShield.COST
 	_hud_spend(BuildingShield.COST)
 	shield.start_mount()
-	_create_shield_site(target, shield)
 	_update_hud("Монтаж щита начат")
 	_update_tower_info()
 	_refresh_progression_ui()
 	return true
 
-func _create_shield_site(target: Node, shield: BuildingShield) -> void:
-	if not ConstructionSiteV2.is_available():
-		return
-	var site: ConstructionSiteV2 = ConstructionSiteV2.new()
-	var footprint_cells: int = 1
-	var site_width_px: float = 0.0
-	if target is GrayboxTower:
-		var tower: GrayboxTower = target as GrayboxTower
-		footprint_cells = BUILDING_REGISTRY.footprint(tower.building_id).x
-		if tower is GrayboxLaserTower:
-			site.position = Vector2(0.0, GrayboxLaserTower.SITE_DROP_PX)
-		if tower is GrayboxEnergyStation:
-			site_width_px = GrayboxEnergyStation.BUILDING_WIDTH_PX
-		elif tower is GrayboxResearchStation:
-			site_width_px = GrayboxResearchStation.BUILDING_WIDTH_PX
-	else:
-		footprint_cells = BUILDING_REGISTRY.footprint(base.building_id).x
-		site.position = GrayboxBase.VISUAL_OFFSET
-		if is_instance_valid(base.base_visual) and base.base_visual.available:
-			# Та же ширина площадки, что при модернизации базы.
-			site_width_px = base.base_visual.game_width_px * 1010.0 / BaseVisual.SPR_W
-	site.setup(footprint_cells, shield.mount_duration, false, 1, site_width_px)
-	_begin_shield_mount_visual(target)
-	target.add_child(site)
-	shield_sites[target] = site
-
-## Скрывает здание под площадкой монтажа и выключает стрельбу. Энергостанция при этом продолжает питать:
-## first_build_pending не трогаем, is_powering() от combat_enabled не зависит.
-func _begin_shield_mount_visual(target: Node) -> void:
-	var original_visibility: Dictionary = {}
-	var fade_nodes: Array[CanvasItem] = []
-	var fade_base: Dictionary = {}
-	var combat_was: bool = true
-	var dome: ShieldDome = _shield_dome_of(target)
-	if target is GrayboxTower:
-		var tower: GrayboxTower = target as GrayboxTower
-		combat_was = tower.combat_enabled
-		tower.combat_enabled = false
-	for child: Node in target.get_children():
-		if child == dome or child is GroundDecal or not child is CanvasItem:
-			continue
-		if target is GrayboxTower and child == (target as GrayboxTower).range_indicator:
-			continue
-		original_visibility[child.name] = (child as CanvasItem).visible
-		fade_nodes.append(child as CanvasItem)
-		fade_base[child] = (child as CanvasItem).modulate
-		(child as CanvasItem).visible = false
-	shield_mount_visuals[target] = {"original_visibility": original_visibility, "fade_nodes": fade_nodes, "fade_base": fade_base, "combat_was": combat_was}
-
-func _fade_shield_mount_visual(target: Node, grow: float) -> void:
-	if not shield_mount_visuals.has(target):
-		return
-	var state: Dictionary = shield_mount_visuals[target] as Dictionary
-	var original_visibility: Dictionary = state["original_visibility"] as Dictionary
-	var fade_base: Dictionary = state["fade_base"] as Dictionary
-	for fade_node: CanvasItem in state["fade_nodes"] as Array[CanvasItem]:
-		if is_instance_valid(fade_node):
-			var base_color: Color = fade_base.get(fade_node, Color.WHITE)
-			fade_node.visible = grow > 0.01 and bool(original_visibility.get(fade_node.name, true))
-			fade_node.modulate = Color(base_color.r, base_color.g, base_color.b, base_color.a * grow)
-
-func _restore_shield_mount_visual(target: Node) -> void:
-	if not shield_mount_visuals.has(target):
-		return
-	var state: Dictionary = shield_mount_visuals[target] as Dictionary
-	var original_visibility: Dictionary = state["original_visibility"] as Dictionary
-	var fade_base: Dictionary = state["fade_base"] as Dictionary
-	for fade_node: CanvasItem in state["fade_nodes"] as Array[CanvasItem]:
-		if is_instance_valid(fade_node):
-			fade_node.visible = bool(original_visibility.get(fade_node.name, true))
-			fade_node.modulate = fade_base.get(fade_node, Color.WHITE)
-	if target is GrayboxTower:
-		(target as GrayboxTower).combat_enabled = bool(state.get("combat_was", true))
-	shield_mount_visuals.erase(target)
-
+## Монтаж не скрывает здание и не выключает стрельбу (решение 020): отменяем только таймер.
 func _cancel_shield_mount(target: Node) -> void:
 	if not is_instance_valid(target):
 		return
 	var shield: BuildingShield = _shield_of(target)
 	if shield != null and shield.is_mounting():
 		shield.cancel_mount()
-	var site: ConstructionSiteV2 = shield_sites.get(target) as ConstructionSiteV2 if is_instance_valid(shield_sites.get(target)) else null
-	if site != null:
-		site.finish()
-	shield_sites.erase(target)
-	_restore_shield_mount_visual(target)
 
 func _on_shield_button_pressed() -> void:
 	var target: Node = base if base_selected and is_instance_valid(base) else selected_tower

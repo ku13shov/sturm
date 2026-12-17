@@ -190,19 +190,19 @@ func test_slice_mount_site_blocking_research_and_sale() -> void:
 	assert(game._start_shield_mount(tower))
 	assert(game.credits == 1500)
 	assert(tower.shield.is_mounting())
-	assert(game.shield_sites.has(tower))
-	assert(game.shield_sites[tower] is ConstructionSiteV2)
 	assert(tower.shield.mount_progress() > 0.0 or tower.shield.mount_elapsed == 0.0)
-	assert(not tower.combat_enabled)
+	assert(not _has_site_child(tower))
+	assert(tower.combat_enabled)
 	game._process_building_shields(2.5)
 	assert(tower.shield.is_mounting())
 	assert(not tower.shield.is_installed())
+	assert(tower.combat_enabled)
+	assert(not _has_site_child(tower))
 	game._process_building_shields(2.6)
 	assert(tower.shield.is_installed())
 	assert(tower.combat_enabled)
 	assert(tower.shield.level == 1)
 	assert(is_equal_approx(tower.shield.points, 50.0))
-	assert(not game.shield_sites.has(tower))
 	game.research.done["shield"] = 2
 	game._apply_research_bonuses()
 	assert(tower.shield.level == 2)
@@ -230,14 +230,13 @@ func test_slice_mount_site_blocking_research_and_sale() -> void:
 	assert(not game.construction_states.has(tower2))
 	game._sell_selected_tower()
 	assert(game.credits == 150)
-	assert(not game.shield_sites.has(tower2))
 	assert(not tower2.shield.is_mounting())
 	game.queue_free()
 	station.queue_free()
 	await get_tree().process_frame
 
 
-func test_slice_mount_hides_tower_and_restores_combat() -> void:
+func test_slice_mount_keeps_tower_visible_and_shooting() -> void:
 	var game: GrayboxVerticalSlice = GAME_SCENE.instantiate() as GrayboxVerticalSlice
 	get_tree().root.add_child(game)
 	await get_tree().process_frame
@@ -252,12 +251,14 @@ func test_slice_mount_hides_tower_and_restores_combat() -> void:
 	var sprite: CanvasItem = tower.get_node_or_null("RetroSprite") as CanvasItem
 	var sprite_was_visible: bool = sprite != null and sprite.visible
 	assert(game._start_shield_mount(tower))
-	assert(not tower.combat_enabled)
+	assert(tower.combat_enabled)
+	assert(not _has_site_child(tower))
 	if sprite_was_visible:
-		assert(not sprite.visible)
+		assert(sprite.visible)
 	game._process_building_shields(2.5)
+	assert(tower.combat_enabled)
 	if sprite_was_visible:
-		assert(not sprite.visible)
+		assert(sprite.visible)
 	game._process_building_shields(2.6)
 	assert(tower.shield.is_installed())
 	assert(tower.combat_enabled)
@@ -280,15 +281,126 @@ func test_energy_station_keeps_powering_during_own_shield_mount() -> void:
 	game.research.done["shield"] = 1
 	game._apply_research_bonuses()
 	game.credits = 1000
+	var combat_before: bool = station.combat_enabled
 	assert(game._start_shield_mount(station))
 	assert(station.first_build_pending == false)
 	assert(station.is_powering())
-	assert(not station.combat_enabled)
+	assert(station.combat_enabled == combat_before)
+	assert(not _has_site_child(station))
 	game._process_building_shields(2.5)
 	assert(station.is_powering())
 	game._process_building_shields(2.6)
 	assert(station.shield.is_installed())
 	assert(station.is_powering())
-	assert(not station.combat_enabled)
+	assert(station.combat_enabled == combat_before)
 	game.queue_free()
+	await get_tree().process_frame
+
+
+func _has_site_child(target: Node) -> bool:
+	for child: Node in target.get_children():
+		if child is ConstructionSiteV2:
+			return true
+	return false
+
+
+func test_debug_shield_menu_sliders_update_domes() -> void:
+	ShieldDome.reset_fit()
+	var game: GrayboxVerticalSlice = GAME_SCENE.instantiate() as GrayboxVerticalSlice
+	get_tree().root.add_child(game)
+	await get_tree().process_frame
+	game.wave_manager.set_process(false)
+	assert(game.base != null and game.base.shield_dome != null)
+	game._on_debug_button_pressed()
+	var open_shield: Button = null
+	for child: Node in game.debug_buildings_menu.get_children():
+		if child is Button and (child as Button).text.begins_with("ЩИТ"):
+			open_shield = child as Button
+	assert(open_shield != null)
+	open_shield.pressed.emit()
+	var sliders: Array[HSlider] = []
+	for child: Node in game.debug_shield_menu.get_children():
+		if child is HSlider:
+			sliders.append(child as HSlider)
+	assert(sliders.size() == 12)
+	assert(game.debug_shield_menu.visible)
+	var tower: GrayboxTower = SOLDIER_SCENE.instantiate() as GrayboxTower
+	game.towers.add_child(tower)
+	await get_tree().process_frame
+	assert(tower.shield_dome.fit_group == "tower")
+	sliders[3].value = 1.4
+	assert(is_equal_approx(float(ShieldDome.get_fit("tower")["width"]), 1.4))
+	assert(is_equal_approx(tower.shield_dome.ellipse_width, tower.shield_dome.building_width * 1.4))
+	assert(is_equal_approx(game.base.shield_dome.ellipse_width, game.base.shield_dome.building_width * 1.35))
+	sliders[9].value = 1.2
+	assert(is_equal_approx(game.base.shield_dome.ellipse_width, game.base.shield_dome.building_width * 1.2))
+	assert(is_equal_approx(tower.shield_dome.ellipse_width, tower.shield_dome.building_width * 1.4))
+	ShieldDome.reset_fit()
+	tower.shield_dome.refresh_fit()
+	game.base.shield_dome.refresh_fit()
+	game.queue_free()
+	await get_tree().process_frame
+
+
+func test_shield_dome_stage_and_brightness() -> void:
+	assert(ShieldDome.stage_for_ratio(1.0) == ShieldDome.STAGE_FULL)
+	assert(ShieldDome.stage_for_ratio(0.61) == ShieldDome.STAGE_FULL)
+	assert(ShieldDome.stage_for_ratio(0.6) == ShieldDome.STAGE_60)
+	assert(ShieldDome.stage_for_ratio(0.26) == ShieldDome.STAGE_60)
+	assert(ShieldDome.stage_for_ratio(0.25) == ShieldDome.STAGE_25)
+	assert(ShieldDome.stage_for_ratio(0.0) == ShieldDome.STAGE_25)
+	assert(is_equal_approx(ShieldDome.compute_brightness(0.0, 0.0), 0.8 * 0.35))
+	assert(is_equal_approx(ShieldDome.compute_brightness(1.0, 0.0), 0.8))
+	assert(is_equal_approx(ShieldDome.compute_brightness(0.5, 0.0), 0.8 * (0.35 + 0.65 * 0.5)))
+
+
+func test_shield_dome_fit_defaults_and_hex_cells() -> void:
+	ShieldDome.reset_fit()
+	for group: String in ShieldDome.FIT_GROUPS:
+		var cfg: Dictionary = ShieldDome.get_fit(group)
+		var expected: Dictionary = ShieldDome.FIT_DEFAULTS[group] as Dictionary
+		assert(is_equal_approx(float(cfg["width"]), float(expected["width"])))
+		assert(is_equal_approx(float(cfg["height"]), float(expected["height"])))
+		assert(is_equal_approx(float(cfg["y"]), float(expected["y"])))
+	ShieldDome.set_fit_value("tower", "width", 1.3)
+	assert(is_equal_approx(float(ShieldDome.get_fit("tower")["width"]), 1.3))
+	assert(is_equal_approx(float(ShieldDome.get_fit("large")["width"]), 1.12))
+	ShieldDome.reset_fit()
+	var cells: Array[Dictionary] = ShieldDome.get_hex_cells()
+	assert(cells.size() > 5)
+	assert(cells.size() < 49)
+	for cell: Dictionary in cells:
+		var verts: PackedVector2Array = cell["vertices"] as PackedVector2Array
+		assert(verts.size() == 6)
+		var center: Vector2 = cell["center"] as Vector2
+		assert(is_equal_approx(verts[0].y, center.y))
+		assert(verts[5].y < center.y and is_equal_approx(verts[5].y, verts[4].y))
+		var order: float = float(cell["order"])
+		assert(order >= -0.2 and order <= 1.0)
+
+
+func test_shield_dome_uses_building_width_and_fit() -> void:
+	ShieldDome.reset_fit()
+	ShieldDome.set_fit_value("laser", "width", 1.2)
+	ShieldDome.set_fit_value("laser", "height", 1.1)
+	ShieldDome.set_fit_value("laser", "y", 5.0)
+	var station: FakeStation = _add_station(true)
+	var laser: GrayboxTower = LASER_SCENE.instantiate() as GrayboxTower
+	get_tree().root.add_child(laser)
+	await get_tree().process_frame
+	assert(laser.shield_dome.fit_group == "laser")
+	assert(is_equal_approx(laser.shield_dome.building_width, 88.0))
+	assert(is_equal_approx(laser.shield_dome.ellipse_width, 88.0 * 1.2))
+	assert(is_equal_approx(laser.shield_dome.position.y, 30.0 + 5.0))
+	laser.queue_free()
+	var energy: GrayboxTower = ENERGY_SCENE.instantiate() as GrayboxTower
+	get_tree().root.add_child(energy)
+	await get_tree().process_frame
+	assert(energy.shield_dome.fit_group == "large")
+	assert(is_equal_approx(energy.shield_dome.building_width, 120.0))
+	assert(is_equal_approx(energy.shield_dome.ellipse_width, 120.0 * 1.12))
+	assert(is_equal_approx(energy.shield_dome.position.y, -2.0))
+	energy.queue_free()
+	station.queue_free()
+	ShieldDome.reset_fit()
 	await get_tree().process_frame
