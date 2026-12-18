@@ -31,6 +31,41 @@ func test_accepts_active_wave_v2_save() -> void:
 	}
 	assert(_validate(data).is_empty())
 
+func test_accepts_enemy_with_level() -> void:
+	var data: Dictionary = {
+		"version": 2,
+		"credits": 2500,
+		"buildings": [],
+		"enemies": [{
+			"enemy_id": 71,
+			"level": 10,
+			"x": 120.0,
+			"y": 180.0,
+			"health": 55.0,
+			"path": [],
+			"registered_with_wave": true
+		}],
+		"wave_state": {"wave_number": 5, "pending_spawns": 0, "active_enemies": 1}
+	}
+	assert(_validate(data).is_empty())
+
+func test_rejects_enemy_with_bad_level() -> void:
+	var data: Dictionary = {
+		"version": 2,
+		"credits": 2500,
+		"buildings": [],
+		"enemies": [{
+			"enemy_id": 70,
+			"level": "high",
+			"x": 0.0,
+			"y": 0.0,
+			"health": 5.0,
+			"path": []
+		}],
+		"wave_state": {}
+	}
+	assert(not _validate(data).is_empty())
+
 func test_rejects_unknown_version() -> void:
 	var data: Dictionary = {"version": 99, "buildings": []}
 	assert(not _validate(data).is_empty())
@@ -75,7 +110,7 @@ func test_full_runtime_save_restore_round_trip() -> void:
 	var tower_data: Dictionary = {"building_id": 153, "cell_x": 5, "cell_y": 4, "health": 73.0, "upgrade_level": 1}
 	game._restore_building(tower_data)
 	var enemy_data: Dictionary = {
-		"enemy_id": 70, "x": 151.0, "y": 207.0, "health": 17.0,
+		"enemy_id": 70, "level": 2, "x": 151.0, "y": 207.0, "health": 11.0,
 		"path": [{"x": 80.0, "y": 144.0}, {"x": 112.0, "y": 144.0}],
 		"path_index": 1, "attack_cooldown": 0.3, "registered_with_wave": true
 	}
@@ -103,8 +138,9 @@ func test_full_runtime_save_restore_round_trip() -> void:
 	assert(game.enemies.get_child_count() == 1)
 	var restored_enemy: GrayboxBug = game.enemies.get_child(0) as GrayboxBug
 	assert(restored_enemy.enemy_id == 70)
-	# Старое сохранение: ХП 17 больше нового максимума basic_bug (5) — загрузка не ломается, ХП режется.
-	assert(is_equal_approx(restored_enemy.health, 5.0))
+	assert(restored_enemy.level == 2)
+	assert(is_equal_approx(restored_enemy.max_health, 11.0))
+	assert(is_equal_approx(restored_enemy.health, 11.0))
 	assert(restored_enemy.registered_with_wave)
 	assert(restored_path_index == 1)
 	assert(game.wave_manager.wave_number == 2)

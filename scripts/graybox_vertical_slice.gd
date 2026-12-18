@@ -16,7 +16,10 @@ const BALANCE: Dictionary = preload("res://data/game_balance.gd").GRAYBOX
 const BUILDING_REGISTRY: Script = preload("res://data/building_registry.gd")
 const DEBUG_MENU_TYPE: Script = preload("res://scripts/ui/debug_menu.gd")
 const TEMPORARY_TOWER_COST: int = BALANCE["tower_cost"]
-const TEMPORARY_ENEMY_REWARD: int = BALANCE["enemy_reward"]
+const WAVE_GENERATOR_SCRIPT: Script = preload("res://scripts/wave_generator.gd")
+## Генератор волн (026): 5 циклов по 5 волн; доступные строки жуков rA 0..3.
+const CYCLES_TOTAL: int = 5
+const AVAILABLE_BUG_ROWS: Array[int] = [0, 1, 2, 3]
 const REPAIR_COST_PER_HP: float = 3.0
 const REPAIR_RATE_HP_PER_SECOND: float = 2.0
 const FIRE_TOWER_ID: int = 153
@@ -456,6 +459,8 @@ func _validate_save_data(data: Dictionary) -> String:
 				return "Сохранение содержит неизвестный тип врага"
 			if float(enemy_data["health"]) <= 0.0:
 				return "Сохранение содержит уничтоженного врага"
+			if enemy_data.has("level") and not (enemy_data["level"] is int or enemy_data["level"] is float):
+				return "Сохранение повреждено: уровень врага неверен"
 			var saved_path_value: Variant = enemy_data.get("path", [])
 			if not saved_path_value is Array:
 				return "Сохранение содержит некорректный маршрут врага"
@@ -598,6 +603,7 @@ func _restore_enemy(enemy_data: Dictionary) -> bool:
 		return false
 	var enemy: GrayboxBug = BUG_SCENE.instantiate() as GrayboxBug
 	enemy.enemy_id = enemy_id
+	enemy.level = maxi(int(enemy_data.get("level", 0)), 0)
 	enemy.position = Vector2(float(enemy_data.get("x", 0.0)), float(enemy_data.get("y", 0.0)))
 	enemy.set_target(base)
 	# Те же провайдеры, что у жуков при спавне: выбор цели, путь в обход скал и версия сетки.
@@ -615,7 +621,7 @@ func _restore_enemy(enemy_data: Dictionary) -> bool:
 	if saved_path.is_empty():
 		saved_path = _path_to_base(enemy.position)
 	enemy.set_path(saved_path)
-	enemy.died.connect(_on_bug_died.bind(bool(enemy_data.get("registered_with_wave", false))))
+	enemy.died.connect(_on_bug_died.bind(bool(enemy_data.get("registered_with_wave", false)), enemy))
 	enemies.add_child(enemy)
 	enemy.restore_saved_state(enemy_data)
 	return true
@@ -1184,6 +1190,7 @@ func _ready() -> void:
 	add_child(hud_skin)
 	hud_skin.setup(playfield, $Playfield/MiniMap as ColorRect, $Playfield/CreditsBadge as Control, credits_text, pause_button, actions_button, debug_button, cancel_build_button)
 	randomize()
+	wave_manager.build_plan(randi(), CYCLES_TOTAL, AVAILABLE_BUG_ROWS)
 	survival_started_at = Time.get_ticks_msec()
 	active_spawn_position = _random_edge_spawn()
 	$HUD/Title.text = "ОБОРОНА МАРСА"
@@ -3586,7 +3593,7 @@ func _target_for_bug(world_position: Vector2, current_target: Node2D) -> Node2D:
 			return corridor_target
 	return base
 
-func _spawn_bug(spawn_position: Vector2, is_wave_enemy: bool) -> void:
+func _spawn_bug(spawn_position: Vector2, is_wave_enemy: bool, enemy_id: int = 70, level: int = 0, is_boss: bool = false) -> void:
 	if is_wave_enemy:
 		spawn_position = active_spawn_position
 		var to_base: Vector2 = base.position - spawn_position
@@ -3600,13 +3607,16 @@ func _spawn_bug(spawn_position: Vector2, is_wave_enemy: bool) -> void:
 	# bug starts displaced from its path and walks back toward a path node behind
 	# it (i.e. away from the base).
 	bug.position = spawn_position
+	bug.enemy_id = enemy_id
+	bug.level = maxi(level, 0)
+	bug.is_boss = is_boss
 	bug.registered_with_wave = is_wave_enemy
 	bug.set_target(base)
 	bug.set_target_provider(Callable(self, "_target_for_bug"))
 	bug.set_path_provider(Callable(self, "_path_for_bug"))
 	bug.set_grid_version_provider(Callable(self, "_grid_version"))
 	bug.set_path(_path_to_base(spawn_position))
-	bug.died.connect(_on_bug_died.bind(is_wave_enemy))
+	bug.died.connect(_on_bug_died.bind(is_wave_enemy, bug))
 	enemies.add_child(bug)
 	if is_wave_enemy:
 		var speed_variation: float = 0.94 + float(wave_manager.spawn_index % 4) * 0.04
@@ -3614,7 +3624,14 @@ func _spawn_bug(spawn_position: Vector2, is_wave_enemy: bool) -> void:
 	_update_hud("Enemy spawned with grid path" if is_wave_enemy else "Manual enemy spawned")
 
 func _on_wave_spawn_requested(_requested_spawn_index: int) -> void:
-	_spawn_bug(Vector2.ZERO, true)
+	var entry: Dictionary = wave_manager.current_spawn_entry()
+	_spawn_bug(
+		Vector2.ZERO,
+		true,
+		int(entry.get("enemy_id", 70)),
+		int(entry.get("level", 0)),
+		bool(entry.get("boss", false))
+	)
 
 func _on_wave_started(started_wave: int, enemy_count: int) -> void:
 	# The initial edge is chosen once per survival session; all waves use it.
@@ -3937,17 +3954,21 @@ func _on_tower_destroyed(tower: GrayboxTower) -> void:
 			return
 	_update_hud("Tower destroyed — cell released")
 
-func _on_bug_died(registered_with_wave: bool) -> void:
+func _on_bug_died(registered_with_wave: bool, bug: GrayboxBug = null) -> void:
 	if registered_with_wave:
 		wave_manager.notify_enemy_died()
-	credits += TEMPORARY_ENEMY_REWARD
-	score += 13
+	var reward_points: int = 13
+	if is_instance_valid(bug):
+		reward_points = WAVE_GENERATOR_SCRIPT.reward_points(bug.enemy_id, bug.level)
+	var reward_money: int = reward_points * 10
+	credits += reward_money
+	score += reward_points
 	var rank_before_kill: int = rank
 	_grant_experience(1)
 	if rank_before_kill == 0 and rank >= 1:
 		_show_progression_notice("Вам присвоили новое звание и предоставляется первое дополнительное действие. Вы можете применить его, открыв меню дополнительных действий и выбрав желаемое действие. После этого вы должны будете выбрать цель и подтвердить выбор. После того, как вы применили дополнительное действие, вы можете снова активировать его в соответствующем здании за определенную сумму. В данном случае это центральная база, разведывательный полет.")
 		_show_progression_notice("Дополнительное действие можно выбрать в меню дополнительных действий.")
-	_update_hud("Враг уничтожен: +130 $ и +13 очков")
+	_update_hud("Враг уничтожен: +%d $ и +%d очков" % [reward_money, reward_points])
 
 func _on_base_health_changed(current_health: float, maximum_health: float) -> void:
 	base_bar.max_value = maximum_health

@@ -66,7 +66,6 @@ script = ExtResource("1_slice")
 
 [node name="WaveManager" type="Node" parent="." unique_id=601506285]
 script = ExtResource("4_wave_manager")
-wave_counts = Array[int]([10, 10, 11, 12, 13, 14])
 opening_delay = 5.0
 
 [node name="PortraitLayout" type="Node" parent="." unique_id=510224147]

@@ -97,6 +97,8 @@ var walk_phase: float = 0.0
 var glow_touchdown_remaining: float = 0.0
 var glow_time: float = 0.0
 var unit_scale_mult: float = 1.0
+## Масштаб тела из профиля жука (tint/visual_scale); тени и свечение не меняются.
+var profile_visual_scale: float = 1.0
 var glow_phase_offset: float = 0.0
 var was_moving: bool = true
 var stop_easing: bool = false
@@ -111,12 +113,24 @@ func _game_px_per_studio_px() -> float:
 func _sprite_scale() -> float:
 	return _game_px_per_studio_px() / maxf(export_zoom, 0.001) * unit_scale_mult
 
+func _body_scale() -> float:
+	return _sprite_scale() * profile_visual_scale
+
+## Цвет и размер тела жука из профиля (tint и visual_scale). Вспышка попадания
+## остаётся в шейдере (hit_flash), tint лишь умножает базовый цвет.
+func apply_visual_profile(tint_color: Color, visual_scale: float) -> void:
+	profile_visual_scale = maxf(visual_scale, 0.01)
+	if animated_sprite != null:
+		animated_sprite.scale = Vector2.ONE * _body_scale()
+		var hit_material: ShaderMaterial = animated_sprite.material as ShaderMaterial
+		if hit_material != null:
+			hit_material.set_shader_parameter("tint", tint_color)
+
 func set_visual_height_px(value: float) -> void:
 	bug_visual_height_px = value
 	if available and is_node_ready():
-		var scale_factor: float = _sprite_scale()
-		animated_sprite.scale = Vector2.ONE * scale_factor
-		glow_sprite.scale = Vector2.ONE * scale_factor
+		animated_sprite.scale = Vector2.ONE * _body_scale()
+		glow_sprite.scale = Vector2.ONE * _sprite_scale()
 		_apply_shadow()
 
 func _ready() -> void:
@@ -166,9 +180,8 @@ func _ready() -> void:
 		add_child(silhouette_shadow)
 		move_child(silhouette_shadow, contact_shadow.get_index() + 1)
 		silhouette_shadow.pause()
-	var scale_factor: float = _sprite_scale()
-	animated_sprite.scale = Vector2.ONE * scale_factor
-	glow_sprite.scale = Vector2.ONE * scale_factor
+	animated_sprite.scale = Vector2.ONE * _body_scale()
+	glow_sprite.scale = Vector2.ONE * _sprite_scale()
 	_apply_glow(0.0)
 	_apply_shadow()
 

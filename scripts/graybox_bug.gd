@@ -21,6 +21,11 @@ signal died
 @onready var health_bar: ProgressBar = $HealthBar
 @onready var sheet_bug_8dir: Node2D = get_node_or_null("BugSheetVisual8Dir") as Node2D
 
+## Уровень L из плана волн: ХП +3 за уровень, урон +1 за уровень.
+var level: int = 0
+## Босс 5-й волны цикла: визуальный масштаб тела ×1.5.
+var is_boss: bool = false
+const BOSS_VISUAL_SCALE: float = 1.5
 var profile: Dictionary = {}
 var health: float = 0.0
 var source_damage: float = 0.0
@@ -55,9 +60,39 @@ var registered_with_wave: bool = false
 var base_engaged: bool = false
 var secondary_target_engaged: bool = false
 
+func _apply_profile_stats() -> void:
+	profile = GameBalance.ENEMY_PROFILES.get(enemy_id, GameBalance.ENEMY_PROFILES[70]) as Dictionary
+	var level_value: float = float(maxi(level, 0))
+	max_health = float(profile["max_health"]) + float(profile.get("level_hp_step", 0)) * level_value
+	speed = float(profile["speed_px_s"])
+	attack_interval = float(profile["attack_interval_ms"]) / 1000.0
+	var melee_damage: float = float(profile["melee_damage"])
+	var ranged_damage: float = float(profile["ranged_damage"])
+	var base_damage: float = melee_damage if melee_damage > 0.0 else ranged_damage
+	source_damage = base_damage + float(profile.get("level_damage_step", 0)) * level_value
+	resistances = {
+		"bullet": float(profile["bullet_resistance"]),
+		"energy": float(profile["energy_resistance"]),
+		"fire": float(profile["fire_resistance"])
+	}
+
+func _apply_visual_profile() -> void:
+	if not is_instance_valid(sheet_bug_8dir):
+		return
+	var tint_value: Variant = profile.get("tint", Color(1, 1, 1))
+	var tint_color: Color = Color(1, 1, 1)
+	if tint_value is Color:
+		tint_color = tint_value as Color
+	var visual_scale: float = float(profile.get("visual_scale", 1.0))
+	if is_boss:
+		visual_scale *= BOSS_VISUAL_SCALE
+	sheet_bug_8dir.call("apply_visual_profile", tint_color, visual_scale)
+
 func _ready() -> void:
 	if is_instance_valid(sheet_bug_8dir):
 		sheet_bug_8dir.call("set_visual_height_px", 26.0)
+	_apply_profile_stats()
+	_apply_visual_profile()
 	_update_visual_direction()
 	# Navigation already routes around rocks. Do not let CharacterBody2D physics
 	# re-collide with those rocks, otherwise a corner on one map side can trap
@@ -65,18 +100,6 @@ func _ready() -> void:
 	collision_mask = 0
 	safe_margin = 0.0
 	add_to_group("graybox_enemies")
-	profile = GameBalance.ENEMY_PROFILES.get(enemy_id, GameBalance.ENEMY_PROFILES[70])
-	max_health = float(profile["max_health"])
-	speed = float(profile["speed_px_s"])
-	attack_interval = float(profile["attack_interval_ms"]) / 1000.0
-	var melee_damage: float = float(profile["melee_damage"])
-	var ranged_damage: float = float(profile["ranged_damage"])
-	source_damage = melee_damage if melee_damage > 0.0 else ranged_damage
-	resistances = {
-		"bullet": float(profile["bullet_resistance"]),
-		"energy": float(profile["energy_resistance"]),
-		"fire": float(profile["fire_resistance"])
-	}
 	health = max_health
 	health_bar.max_value = max_health
 	health_bar.value = health
@@ -205,6 +228,7 @@ func save_state() -> Dictionary:
 		path_data.append({"x": point.x, "y": point.y})
 	return {
 		"enemy_id": enemy_id,
+		"level": level,
 		"x": global_position.x,
 		"y": global_position.y,
 		"health": health,
@@ -216,6 +240,10 @@ func save_state() -> Dictionary:
 	}
 
 func restore_saved_state(data: Dictionary) -> void:
+	var saved_level: int = maxi(int(data.get("level", 0)), 0)
+	if saved_level != level:
+		level = saved_level
+		_apply_profile_stats()
 	health = clampf(float(data.get("health", max_health)), 0.1, max_health)
 	health_bar.max_value = max_health
 	health_bar.value = health

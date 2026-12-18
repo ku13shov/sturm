@@ -45,9 +45,9 @@
 - Жуки (023): броня процентная как в оригинале (022 заменить); пока L=0, 1-я волна 8 basic; новые ключи ENEMY_PROFILES; GRAYBOX_ENEMY_BALANCE убрать; резисты жуков, скрытность, подземелье — позже; ХП солдат в SCREENSHOT_CONFIRMED_UI хранить 100.
 
 ## Сейчас
-- 2026-12-18: задание 025 сделано — резисты жуков целые процентные (CombatMath.percent_resist/resisted_damage), минимум 1; тесты 82/82; ждёт проверки пользователем.
-- В игре 1-я волна: 8 basic (ХП 5, урон 3, 0.7 с, 50 px/с); basic бьёт солдаты/лазер по 3, базу по 2; лазер ур.1 по basic = 4 (2 попадания), солдаты = 1.
-- Следующее: проверка баланса резистов в игре (1-5 волны); многоканальный урон башен, скрытность, подземелье — позже.
+- 2026-12-18: задание 026 сделано — генератор волн 5×5 (scripts/wave_generator.gd, seed в сейве), уровни L (+3 ХП, +1 урон), награда по L, tint/visual_scale тел жуков, босс ×1.5; тесты 97/97; ждёт проверки пользователем.
+- В игре 1-я волна: 8 basic L0; цикл 1: 8/9/10/11 basic L0, 5-я волна — 12 basic L0 + босс heavy L10; с 6-й волны L1 и heavy; HUD «Атака N / 25».
+- Следующее: проверить в игре баланс циклов 2-3, читаемость жуков по цвету/размеру и босса; затем многоканальный урон башен, скрытность, подземелье — позже.
 - До релиза: fps в долгой партии 10-15 мин, 90 Гц, скрыть debug, релизный экспорт (keystore), сменить пакет com.example.$genname.
 
 ## Открытые вопросы
@@ -62,11 +62,11 @@
 - 2026-12-14..16: станция исследования (015/015b/015c), иконки доп. действий (016), тултипы характеристик (017); закрыто пользователем 2026-12-16.
 
 ## Последние изменения (максимум 5; архив: docs/archive/journal.md)
+- 2026-12-18 (026): волны как в оригинале — scripts/wave_generator.gd (WaveGenerator: бюджеты 75..171, 5 волн/цикл, босс 5-й волны, seed RNG), graybox_wave_manager (build_plan, current_spawn_entry, wave_seed в сейве), graybox_vertical_slice (CYCLES_TOTAL=5, AVAILABLE_BUG_ROWS [0..3], награда по L, level в сейве, HUD N/25), graybox_bug (level, is_boss, ХП/урон по L), game_balance (tint/visual_scale, GRAYBOX без enemy_reward/score/wave_counts), bug_sheet_visual_8dir + bug_hit_flash.gdshader (tint тела, вспышка цела, тени/свечение без масштаба), сцена без wave_counts; тесты test_wave_generator, test_wave_manager, test_save_validation, test_bug_resist; 97/97. Проверить в игре: 1-я волна 8 basic, 5-я — 12 basic + босс heavy L10, с 6-й L1/heavy, баланс циклов 2-3, цвета/размеры.
 - 2026-12-18 (025): резисты жуков как в оригинале — data/combat_math.gd (percent_resist, resisted_damage), graybox_bug.gd take_typed_damage через resisted_damage; tests/test_bug_resist.gd, случаи в test_combat_math.gd; 82/82. Проверить в игре: 1-5 волны с лазером/солдатами.
 - 2026-12-18 (024): процентная броня и профили жуков — data/combat_math.gd (CombatMath), graybox_tower/base через percent_armor, game_balance (9 профилей rA, wave_counts [8,10,12,13,14], ХП солдат 100, GRAYBOX_ENEMY_BALANCE удалён), graybox_bug на новых ключах, слайс без подмешивания; тесты 77/77.
 - 2026-12-18 (023): анализ урона жуков (только документы, код не менялся): docs/original/bugs_damage.md, bugs_table.md, bugs_damage_tables.md, bugs_resist.md, README и diff_registry обновлены; броня оригинала процентная, ENEMY_PROFILES перепутаны.
 - 2026-12-18 (022): своя броня башен в бою — graybox_tower.gd incoming_damage (defense_value + research_armor_bonus, мин. 1), правка старых тестов, tests/test_tower_armor.gd; 74/74; закрыто пользователем.
-- 2026-12-18 (021): дебаг-меню на вкладках (DebugMenu: Игра/Постр./Щит/Замеры/База, непрозрачный тёмный металл с медью, ScrollContainer), слайдеры щита в debug_menu.shield_sliders, кнопки Сбросить/Копировать, строка «Выбрано» с обновлением 0.25 с, тесты tests/test_debug_menu.gd + обновлён щит-тест (69/69).
 
 ## Архив (только grep)
 - docs/archive/: PROJECT_STATE_full_2026-11-18.md, PROJECT_STATE_trim_2026-12-11.md, PROJECT_STATE_trim_2026-12-16.md (полный файл до сжатия), journal.md, journal_2026-12-09_trim.md.
