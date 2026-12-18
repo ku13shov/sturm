@@ -104,10 +104,10 @@ func test_tower_and_base_bonuses() -> void:
 	laser.set_research_bonus(2.0, 3.0, 4.0)
 	assert(is_equal_approx(laser.attack_value(), base_damage + 3.0))
 	assert(is_equal_approx(laser.range_px(), base_range + BuildingRegistry.attack_range_for_radius(base_radius + 2.0) - BuildingRegistry.attack_range_for_radius(base_radius)))
-	assert(is_equal_approx(laser.incoming_damage(10.0), 6.0))
+	assert(is_equal_approx(laser.incoming_damage(20.0), 6.0))
 	assert(laser.upgrade(false))
 	assert(is_equal_approx(laser.attack_value(), laser.damage + 3.0))
-	assert(is_equal_approx(laser.incoming_damage(10.0), 6.0))
+	assert(is_equal_approx(laser.incoming_damage(20.0), 6.0))
 	assert(is_equal_approx(laser.defense_value, base_defense))
 	laser.queue_free()
 	await get_tree().process_frame

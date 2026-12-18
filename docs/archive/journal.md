@@ -63,3 +63,4 @@
 - 2026-12-15 (018, кнопка): проверено, что кнопки имеют одинаковые rect/шрифт/маржи; причина разницы — вынос «У» в «ИЗУЧИТЬ» (+3 px ниже базовой линии), у «ЗАКРЫТО» его нет. Кнопка запуска переименована в «НАЧАТЬ» (выноса нет), fallback ResearchPopup обновлён. Тесты 49/49.
 - 2026-12-14 (015c/016/017): эффекты станции и дебаг-меню «ПОСТРОЙКИ», actions_popup, stat_tooltip.gd.
 - 2026-12-15 (018): research_system.gd, ui/research_popup.gd, marquee_label.gd, интеграция и debug x20 в graybox_vertical_slice.gd, tests/test_research_system.gd (6/6).
+- 2026-12-16 (018b): `_research_level_of` через `_current_building_level`, обновление меню исследований раз в 0.2 с только при открытом меню; пустая строка перед `effect_text`.

@@ -130,16 +130,16 @@ func test_tower_damage_goes_through_shield_only_when_powered() -> void:
 	laser.health = 100.0
 	laser.shield.install(1)
 	var health_before: float = laser.health
-	laser.take_damage(20.0)
+	laser.take_damage(30.0)
 	assert(is_equal_approx(laser.health, health_before))
 	assert(is_equal_approx(laser.shield.points, 30.0))
 	station.powered = false
-	laser.take_damage(20.0)
+	laser.take_damage(30.0)
 	assert(is_equal_approx(laser.health, health_before - 20.0))
 	assert(is_equal_approx(laser.shield.points, 30.0))
 	station.powered = true
 	laser.shield.points = 10.0
-	laser.take_damage(25.0)
+	laser.take_damage(35.0)
 	assert(is_equal_approx(laser.health, health_before - 35.0))
 	assert(not laser.shield.is_installed())
 	assert(laser.shield.broken_now)

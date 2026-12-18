@@ -56,9 +56,9 @@ func range_px() -> float:
 		return attack_range
 	return attack_range + BuildingRegistry.attack_range_for_radius(radius_value + research_radius_bonus) - BuildingRegistry.attack_range_for_radius(radius_value)
 
-## Урон после исследованной защиты (без исследования не меняется).
+## Урон после собственной брони здания и исследованной защиты (минимум 1, как у базы).
 func incoming_damage(amount: float) -> float:
-	return amount if research_armor_bonus <= 0.0 else maxf(amount - research_armor_bonus, 1.0)
+	return maxf(amount - defense_value - research_armor_bonus, 1.0)
 
 const RANGE_FILL_COLOR: Color = Color(0.25, 0.85, 1.0, 0.2)
 var range_visible: bool = false
