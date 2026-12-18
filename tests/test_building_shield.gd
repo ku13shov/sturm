@@ -304,7 +304,7 @@ func _has_site_child(target: Node) -> bool:
 	return false
 
 
-func test_debug_shield_menu_sliders_update_domes() -> void:
+func test_debug_shield_sliders_update_domes() -> void:
 	ShieldDome.reset_fit()
 	var game: GrayboxVerticalSlice = GAME_SCENE.instantiate() as GrayboxVerticalSlice
 	get_tree().root.add_child(game)
@@ -312,18 +312,12 @@ func test_debug_shield_menu_sliders_update_domes() -> void:
 	game.wave_manager.set_process(false)
 	assert(game.base != null and game.base.shield_dome != null)
 	game._on_debug_button_pressed()
-	var open_shield: Button = null
-	for child: Node in game.debug_buildings_menu.get_children():
-		if child is Button and (child as Button).text.begins_with("ЩИТ"):
-			open_shield = child as Button
-	assert(open_shield != null)
-	open_shield.pressed.emit()
-	var sliders: Array[HSlider] = []
-	for child: Node in game.debug_shield_menu.get_children():
-		if child is HSlider:
-			sliders.append(child as HSlider)
+	assert(game.debug_menu.visible)
+	game.debug_menu.select_tab(2)
+	var sliders: Array[HSlider] = game.debug_menu.shield_sliders
 	assert(sliders.size() == 12)
-	assert(game.debug_shield_menu.visible)
+	assert(game.debug_menu.tabs[2].is_visible_in_tree())
+	game.debug_menu.select_tab(2)
 	var tower: GrayboxTower = SOLDIER_SCENE.instantiate() as GrayboxTower
 	game.towers.add_child(tower)
 	await get_tree().process_frame

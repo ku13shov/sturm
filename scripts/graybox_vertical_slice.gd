@@ -14,6 +14,7 @@ const ROCK_FORMATION_SCENE: PackedScene = preload("res://scenes/map/rock_formati
 const BUILD_PALETTE_SUPPORTED_IDS: Array[int] = BUILDING_REGISTRY.PALETTE_IDS
 const BALANCE: Dictionary = preload("res://data/game_balance.gd").GRAYBOX
 const BUILDING_REGISTRY: Script = preload("res://data/building_registry.gd")
+const DEBUG_MENU_TYPE: Script = preload("res://scripts/ui/debug_menu.gd")
 const TEMPORARY_TOWER_COST: int = BALANCE["tower_cost"]
 const TEMPORARY_ENEMY_REWARD: int = BALANCE["enemy_reward"]
 const REPAIR_COST_PER_HP: float = 3.0
@@ -96,18 +97,19 @@ var settings_popup: SettingsPopup
 var actions_popup: ActionsPopup
 var attack_alarm_active: bool = false
 var debug_button: Button
-var debug_menu: Panel
-var debug_money_button: Button
-var debug_fog_button: Button
-var debug_spawn_button: Button
-var debug_close_button: Button
-var debug_rocks_button: Button
+var debug_menu: DEBUG_MENU_TYPE
+var debug_fog_row: Button
+var debug_spawn_row: DEBUG_MENU_TYPE.DebugCycleRow
+var debug_rocks_row: DEBUG_MENU_TYPE.DebugToggleRow
+var debug_selection_label: Label
+var debug_selection_cooldown: float = 0.0
+var debug_build_buttons: Dictionary = {}
 ## P1 (PERF_PLAN): экран замеров для снятия скриншотов на устройстве. Только отладка, на игру не влияет.
-var debug_perf_button: Button
-var debug_dust_button: Button
+var debug_perf_row: DEBUG_MENU_TYPE.DebugToggleRow
+var debug_dust_row: DEBUG_MENU_TYPE.DebugToggleRow
 ## P3-диагностика: кнопка по кругу прячет по одной группе объектов (только отрисовка, логика игры не меняется),
 ## чтобы по панели замеров увидеть, сколько draw calls и FPS стоит каждая группа.
-var debug_groups_button: Button
+var debug_groups_row: DEBUG_MENU_TYPE.DebugCycleRow
 var debug_hide_mode: int = 0
 var debug_hide_cooldown: float = 0.0
 const DEBUG_HIDE_LABELS: Array[String] = [
@@ -234,10 +236,12 @@ var base_upgrade_state: Dictionary = {}
 var debug_base_hp_step: int = 0
 var debug_base_attacked: bool = false
 var debug_base_view_level: int = 1
-var debug_base_menu: Panel
-var debug_base_hp_button: Button
-var debug_base_attack_button: Button
-var debug_base_view_button: Button
+var debug_base_hp_row: DEBUG_MENU_TYPE.DebugCycleRow
+var debug_fast_build_row: DEBUG_MENU_TYPE.DebugToggleRow
+var debug_research_row: DEBUG_MENU_TYPE.DebugToggleRow
+var debug_base_attack_row: DEBUG_MENU_TYPE.DebugToggleRow
+var debug_base_view_row: DEBUG_MENU_TYPE.DebugCycleRow
+var debug_shield_copy_button: Button
 var action_charges: Dictionary = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0, 10: 0, 11: 0, 12: 0}
 var unlocked_action_ids: Array[int] = []
 var unlocked_building_ids: Array[int] = BUILDING_REGISTRY.INITIAL_IDS.duplicate()
@@ -626,201 +630,122 @@ func _setup_debug_controls() -> void:
 	debug_button.pressed.connect(_on_debug_button_pressed)
 	add_child(debug_button)
 
-	debug_menu = Panel.new()
-	debug_menu.name = "DebugMenu"
-	debug_menu.position = Vector2(8.0, 205.0)
-	debug_menu.size = Vector2(300.0, 460.0)
-	debug_menu.z_index = 2700
-	debug_menu.visible = false
-	add_child(debug_menu)
+	var menu: DEBUG_MENU_TYPE = DEBUG_MENU_TYPE.new()
+	debug_menu = menu
+	menu.bottom_y = debug_button.position.y - 10.0
+	add_child(menu)
+	var close_button: Button = menu.get_node("Root/Header/CloseButton") as Button
+	if close_button != null:
+		close_button.pressed.connect(_on_debug_button_pressed)
 
-	var title: Label = Label.new()
-	title.position = Vector2(14.0, 10.0)
-	title.size = Vector2(270.0, 28.0)
-	title.text = "ДЕБАГ-МЕНЮ"
-	debug_menu.add_child(title)
+	var game_tab: VBoxContainer = menu.add_tab("Игра")
+	menu.add_button(game_tab, "+5000 ДЕНЕГ", _on_debug_add_money_pressed)
+	debug_fog_row = menu.add_button(game_tab, "РАСКРЫТЬ ТУМАН НАВСЕГДА", _on_debug_fog_pressed)
+	debug_spawn_row = menu.add_cycle(game_tab, "СПАВН", DEBUG_SPAWN_LABELS, debug_spawn_mode, _on_debug_spawn_pressed)
+	debug_rocks_row = menu.add_toggle(game_tab, "Скалы: след и блоки", rock_debug_overlay != null and rock_debug_overlay.visible, _on_debug_rocks_pressed)
 
-	debug_money_button = Button.new()
-	debug_money_button.position = Vector2(14.0, 48.0)
-	debug_money_button.size = Vector2(270.0, 42.0)
-	debug_money_button.text = "+5000 ДЕНЕГ"
-	debug_money_button.pressed.connect(_on_debug_add_money_pressed)
-	debug_menu.add_child(debug_money_button)
+	var build_tab: VBoxContainer = menu.add_tab("Постр.")
+	debug_selection_label = menu.add_info_label(build_tab)
+	debug_selection_label.text = _debug_selection_text()
+	debug_fast_build_row = menu.add_toggle(build_tab, "Мгновенная стройка", debug_fast_build, _on_debug_building_action.bind(0))
+	var upgrade_row_button: Button = menu.add_button(build_tab, "Модернизация (беспл.)", _on_debug_building_action.bind(1))
+	debug_build_buttons[1] = upgrade_row_button
+	var hp_row_button: Button = menu.add_button(build_tab, "HP: 100 / 60 / 25%", _on_debug_building_action.bind(2))
+	debug_build_buttons[2] = hp_row_button
+	var destroy_row_button: Button = menu.add_button(build_tab, "Разрушить", _on_debug_building_action.bind(3))
+	debug_build_buttons[3] = destroy_row_button
+	debug_research_row = menu.add_toggle(build_tab, "Исследование x20", research_speed > 1.0, _on_debug_building_action.bind(4))
 
-	debug_fog_button = Button.new()
-	debug_fog_button.position = Vector2(14.0, 98.0)
-	debug_fog_button.size = Vector2(270.0, 42.0)
-	debug_fog_button.text = "РАСКРЫТЬ ТУМАН НАВСЕГДА"
-	debug_fog_button.pressed.connect(_on_debug_fog_pressed)
-	debug_menu.add_child(debug_fog_button)
+	var shield_tab: VBoxContainer = menu.add_tab("Щит")
+	_setup_debug_shield_tab(menu, shield_tab)
 
-	debug_spawn_button = Button.new()
-	debug_spawn_button.position = Vector2(14.0, 153.0)
-	debug_spawn_button.size = Vector2(270.0, 42.0)
-	debug_spawn_button.text = "СПАВН: " + DEBUG_SPAWN_LABELS[debug_spawn_mode]
-	debug_spawn_button.pressed.connect(_on_debug_spawn_pressed)
-	debug_menu.add_child(debug_spawn_button)
+	var perf_tab: VBoxContainer = menu.add_tab("Замеры")
+	debug_perf_row = menu.add_toggle(perf_tab, "Замеры FPS", perf_stats_enabled, _on_debug_perf_pressed)
+	debug_dust_row = menu.add_toggle(perf_tab, "Пыль и дымка", _debug_dust_effects_enabled(), _on_debug_dust_pressed)
+	debug_groups_row = menu.add_cycle(perf_tab, "Скрыть", DEBUG_HIDE_LABELS, debug_hide_mode, _on_debug_groups_pressed)
 
-	debug_rocks_button = Button.new()
-	debug_rocks_button.position = Vector2(14.0, 203.0)
-	debug_rocks_button.size = Vector2(270.0, 42.0)
-	debug_rocks_button.text = "СКАЛЫ: СЛЕД И БЛОКИ ВЫКЛ"
-	debug_rocks_button.pressed.connect(_on_debug_rocks_pressed)
-	debug_menu.add_child(debug_rocks_button)
+	var base_tab: VBoxContainer = menu.add_tab("База")
+	debug_base_hp_row = menu.add_cycle(base_tab, "HP базы", ["100%", "60%", "25%"], debug_base_hp_step, _on_debug_base_hp_pressed)
+	menu.add_button(base_tab, "Разрушить", _on_debug_base_destroy_pressed)
+	menu.add_button(base_tab, "Посадка модуля", _on_debug_base_landing_pressed)
+	menu.add_button(base_tab, "Модернизация (беспл.)", _on_debug_base_upgrade_pressed)
+	debug_base_attack_row = menu.add_toggle(base_tab, "Атакую", debug_base_attacked, _on_debug_base_attack_pressed)
+	debug_base_view_row = menu.add_cycle(base_tab, "Вид уровня", ["1", "2", "3"], debug_base_view_level - 1, _on_debug_base_view_pressed)
 
-	debug_perf_button = Button.new()
-	debug_perf_button.position = Vector2(14.0, 253.0)
-	debug_perf_button.size = Vector2(270.0, 42.0)
-	debug_perf_button.text = "ЗАМЕРЫ FPS: ВЫКЛ"
-	debug_perf_button.pressed.connect(_on_debug_perf_pressed)
-	debug_menu.add_child(debug_perf_button)
-
-	debug_dust_button = Button.new()
-	debug_dust_button.position = Vector2(14.0, 303.0)
-	debug_dust_button.size = Vector2(270.0, 42.0)
-	debug_dust_button.text = "ПЫЛЬ И ДЫМКА: ВЫКЛ"
-	debug_dust_button.pressed.connect(_on_debug_dust_pressed)
-	debug_menu.add_child(debug_dust_button)
-
-	debug_groups_button = Button.new()
-	debug_groups_button.position = Vector2(14.0, 353.0)
-	debug_groups_button.size = Vector2(270.0, 42.0)
-	debug_groups_button.text = "СКРЫТЬ: " + DEBUG_HIDE_LABELS[0]
-	debug_groups_button.pressed.connect(_on_debug_groups_pressed)
-	debug_menu.add_child(debug_groups_button)
-
-	debug_close_button = Button.new()
-	debug_close_button.position = Vector2(14.0, 405.0)
-	debug_close_button.size = Vector2(270.0, 38.0)
-	debug_close_button.text = "ЗАКРЫТЬ"
-	debug_close_button.pressed.connect(_on_debug_button_pressed)
-	debug_menu.add_child(debug_close_button)
-
-	# Вторая панель внутри дебаг-меню: центральная база (окно игры 432 px, колонкой справа не влезает).
-	debug_menu.size = Vector2(300.0, 510.0)
-	debug_close_button.position = Vector2(14.0, 455.0)
-	var base_open: Button = Button.new()
-	base_open.position = Vector2(14.0, 405.0)
-	base_open.size = Vector2(270.0, 42.0)
-	base_open.text = "ЦЕНТРАЛЬНАЯ БАЗА  ›"
-	base_open.pressed.connect(_on_debug_base_menu_toggled.bind(true))
-	debug_menu.add_child(base_open)
-	debug_base_menu = Panel.new()
-	debug_base_menu.name = "DebugBaseMenu"
-	debug_base_menu.position = Vector2.ZERO
-	debug_base_menu.size = debug_menu.size
-	debug_base_menu.visible = false
-	debug_menu.add_child(debug_base_menu)
-	var base_title: Label = Label.new()
-	base_title.position = Vector2(14.0, 10.0)
-	base_title.size = Vector2(270.0, 28.0)
-	base_title.text = "ДЕБАГ: ЦЕНТРАЛЬНАЯ БАЗА"
-	debug_base_menu.add_child(base_title)
-	debug_base_hp_button = _add_debug_base_button("БАЗА: HP 100%", 48.0, _on_debug_base_hp_pressed)
-	_add_debug_base_button("БАЗА: РАЗРУШИТЬ", 98.0, _on_debug_base_destroy_pressed)
-	_add_debug_base_button("БАЗА: ПОСАДКА МОДУЛЯ", 148.0, _on_debug_base_landing_pressed)
-	_add_debug_base_button("БАЗА: МОДЕРНИЗАЦИЯ (беспл.)", 198.0, _on_debug_base_upgrade_pressed)
-	debug_base_attack_button = _add_debug_base_button("БАЗА: АТАКУЮТ: ВЫКЛ", 248.0, _on_debug_base_attack_pressed)
-	debug_base_view_button = _add_debug_base_button("БАЗА: ВИД УРОВНЯ 1", 298.0, _on_debug_base_view_pressed)
-	_add_debug_base_button("‹  НАЗАД", 455.0, _on_debug_base_menu_toggled.bind(false))
-	_setup_debug_buildings_menu()
+	menu.select_tab(0)
 
 var debug_fast_build: bool = false
-var debug_buildings_menu: Panel
-var debug_shield_menu: Panel
 
-## Подменю «ПОСТРОЙКИ»: действия над выбранной постройкой через обычные игровые пути.
-func _setup_debug_buildings_menu() -> void:
-	debug_menu.size = Vector2(300.0, 560.0)
-	debug_base_menu.size = debug_menu.size
-	debug_close_button.position = Vector2(14.0, 505.0)
-	var open_button: Button = Button.new()
-	open_button.position = Vector2(14.0, 455.0)
-	open_button.size = Vector2(270.0, 42.0)
-	open_button.text = "ПОСТРОЙКИ  ›"
-	debug_menu.add_child(open_button)
-	debug_buildings_menu = Panel.new()
-	debug_buildings_menu.size = debug_menu.size
-	debug_buildings_menu.visible = false
-	debug_menu.add_child(debug_buildings_menu)
-	open_button.pressed.connect(debug_buildings_menu.show)
-	# Подменю базы держим поверх кнопки «ПОСТРОЙКИ», иначе она перекрывает его «НАЗАД».
-	debug_menu.move_child(debug_base_menu, -1)
-	var labels: Array[String] = ["МГНОВЕННАЯ СТРОЙКА: ВЫКЛ", "МОДЕРНИЗАЦИЯ (беспл.)", "HP: 100 / 60 / 25%", "РАЗРУШИТЬ", "ИССЛЕДОВАНИЕ x20: ВЫКЛ", "ЩИТ: РАЗМЕРЫ  ›", "‹  НАЗАД"]
-	for i: int in labels.size():
-		var button: Button = Button.new()
-		button.position = Vector2(14.0, 48.0 + 50.0 * i)
-		button.size = Vector2(270.0, 42.0)
-		button.text = labels[i]
-		button.set_meta("base_text", labels[i])
-		button.pressed.connect(_on_debug_building_action.bind(i, button))
-		debug_buildings_menu.add_child(button)
-	_setup_debug_shield_menu()
+func _debug_dust_effects_enabled() -> bool:
+	var dust_layer: MapDustLayer = entities.get_node_or_null("DustLayer") as MapDustLayer
+	return dust_layer != null and dust_layer.effects_enabled
 
-## Ползунки подбора размеров купола: отдельные наборы для 2x2, башен и базы.
-func _setup_debug_shield_menu() -> void:
-	debug_shield_menu = Panel.new()
-	debug_shield_menu.name = "DebugShieldMenu"
-	debug_shield_menu.size = debug_menu.size
-	debug_shield_menu.visible = false
-	debug_menu.add_child(debug_shield_menu)
-	var title: Label = Label.new()
-	title.position = Vector2(14.0, 10.0)
-	title.size = Vector2(270.0, 28.0)
-	title.text = "ДЕБАГ: ЩИТ (РАЗМЕРЫ)"
-	debug_shield_menu.add_child(title)
-	var group_titles: Dictionary = {"large": "2x2 (ЭНЕРГО / ИССЛЕД.)", "tower": "СОЛДАТЫ", "laser": "ЛАЗЕРНАЯ БАШНЯ", "base": "БАЗА"}
+func _debug_selection_text() -> String:
+	if base_selected and is_instance_valid(base):
+		return "Выбрано: Центральная база, ур. %d" % base_upgrade_level
+	if is_instance_valid(selected_tower):
+		var tower: GrayboxTower = selected_tower
+		var title: String
+		if BUILDING_REGISTRY.profile(tower.building_id).is_empty():
+			title = "id %d" % tower.building_id
+		else:
+			title = BUILDING_REGISTRY.display_name(tower.building_id)
+		return "Выбрано: %s, ур. %d" % [title, tower.upgrade_level + 1]
+	return "Выбрано: ничего"
+
+## Вкладка «Щит»: 12 ползунков (группы large, tower, laser, base × ширина, высота, смещение Y) и сброс/копия.
+func _setup_debug_shield_tab(menu: DEBUG_MENU_TYPE, tab: VBoxContainer) -> void:
+	var group_titles: Dictionary = {"large": "2x2 (энерго / исслед.)", "tower": "Солдаты", "laser": "Лазерная башня", "base": "База"}
 	var rows: Array[Dictionary] = [
-		{"key": "width", "title": "ширина", "min": 0.5, "max": 2.0, "step": 0.01},
-		{"key": "height", "title": "высота", "min": 0.4, "max": 4.0, "step": 0.01},
-		{"key": "y", "title": "смещ. Y", "min": -150.0, "max": 150.0, "step": 1.0},
+		{"key": "width", "title": "ширина", "min": 0.5, "max": 2.0, "step": 0.01, "decimals": 2},
+		{"key": "height", "title": "высота", "min": 0.4, "max": 4.0, "step": 0.01, "decimals": 2},
+		{"key": "y", "title": "смещ. Y", "min": -150.0, "max": 150.0, "step": 1.0, "decimals": 0},
 	]
-	var y: float = 40.0
+	menu.shield_sliders.clear()
 	for group: String in ShieldDome.FIT_GROUPS:
-		var header: Label = Label.new()
-		header.position = Vector2(14.0, y)
-		header.size = Vector2(270.0, 22.0)
-		header.text = String(group_titles.get(group, group))
-		debug_shield_menu.add_child(header)
-		y += 24.0
+		menu.add_header(tab, String(group_titles.get(group, group)))
 		var cfg: Dictionary = ShieldDome.get_fit(group)
 		for row: Dictionary in rows:
 			var key: String = String(row["key"])
-			var name_label: Label = Label.new()
-			name_label.position = Vector2(14.0, y)
-			name_label.size = Vector2(72.0, 24.0)
-			name_label.text = String(row["title"])
-			debug_shield_menu.add_child(name_label)
-			var slider: HSlider = HSlider.new()
-			slider.position = Vector2(90.0, y + 2.0)
-			slider.size = Vector2(150.0, 20.0)
-			slider.min_value = float(row["min"])
-			slider.max_value = float(row["max"])
-			slider.step = float(row["step"])
-			slider.value = float(cfg.get(key, 0.0))
-			debug_shield_menu.add_child(slider)
-			var value_label: Label = Label.new()
-			value_label.position = Vector2(244.0, y)
-			value_label.size = Vector2(48.0, 24.0)
-			value_label.text = ("%.2f" if key != "y" else "%.0f") % slider.value
-			debug_shield_menu.add_child(value_label)
-			slider.value_changed.connect(_on_shield_fit_changed.bind(group, key, value_label))
+			var slider: HSlider = menu.add_slider_row(tab, String(row["title"]), float(row["min"]), float(row["max"]), float(row["step"]), float(cfg.get(key, 0.0)), int(row["decimals"]), _on_shield_fit_changed.bind(group, key))
 			slider.drag_ended.connect(_on_shield_fit_drag_ended.bind(group))
-			y += 28.0
-		y += 8.0
-	var back: Button = Button.new()
-	back.position = Vector2(14.0, 512.0)
-	back.size = Vector2(270.0, 42.0)
-	back.text = "‹  НАЗАД"
-	back.pressed.connect(debug_shield_menu.hide)
-	debug_shield_menu.add_child(back)
-	debug_menu.move_child(debug_shield_menu, -1)
+			menu.shield_sliders.append(slider)
+	menu.add_button(tab, "Сбросить", _on_debug_shield_reset_pressed)
+	debug_shield_copy_button = menu.add_button(tab, "Копировать", _on_debug_shield_copy_pressed)
 
-func _on_shield_fit_changed(value: float, group: String, key: String, value_label: Label) -> void:
+func _debug_shield_fit_text() -> String:
+	var lines: PackedStringArray = PackedStringArray()
+	for group: String in ShieldDome.FIT_GROUPS:
+		var cfg: Dictionary = ShieldDome.get_fit(group)
+		lines.append("%s: width %.2f height %.2f y %.0f" % [group, float(cfg.get("width", 0.0)), float(cfg.get("height", 0.0)), float(cfg.get("y", 0.0))])
+	return "\n".join(lines)
+
+func _on_shield_fit_changed(value: float, group: String, key: String) -> void:
 	ShieldDome.set_fit_value(group, key, value)
-	if is_instance_valid(value_label):
-		value_label.text = ("%.2f" if key != "y" else "%.0f") % value
 	_apply_shield_fit_to_all()
+
+func _on_debug_shield_reset_pressed() -> void:
+	ShieldDome.reset_fit()
+	var index: int = 0
+	for group: String in ShieldDome.FIT_GROUPS:
+		var cfg: Dictionary = ShieldDome.get_fit(group)
+		for key: String in ["width", "height", "y"]:
+			if index < debug_menu.shield_sliders.size():
+				debug_menu.set_slider_value(debug_menu.shield_sliders[index], float(cfg.get(key, 0.0)))
+			index += 1
+	_apply_shield_fit_to_all()
+	print(_debug_shield_fit_text())
+
+func _on_debug_shield_copy_pressed() -> void:
+	var text: String = _debug_shield_fit_text()
+	DisplayServer.clipboard_set(text)
+	print(text)
+	if is_instance_valid(debug_shield_copy_button):
+		var button: Button = debug_shield_copy_button
+		button.text = "СКОПИРОВАНО"
+		get_tree().create_timer(1.2).timeout.connect(func() -> void:
+			if is_instance_valid(button):
+				button.text = "Копировать")
 
 func _on_shield_fit_drag_ended(_value_changed: bool, group: String) -> void:
 	var cfg: Dictionary = ShieldDome.get_fit(group)
@@ -834,29 +759,25 @@ func _apply_shield_fit_to_all() -> void:
 		if is_instance_valid(tower) and tower.shield_dome != null:
 			tower.shield_dome.refresh_fit()
 
-func _on_debug_building_action(action: int, button: Button) -> void:
-	if action == 6:
-		debug_buildings_menu.hide()
-		return
-	if action == 5:
-		debug_shield_menu.show()
-		return
+func _on_debug_building_action(action: int) -> void:
 	if action == 4:
 		research_speed = 1.0 if research_speed > 1.0 else 20.0
-		button.text = "ИССЛЕДОВАНИЕ x20: " + ("ВКЛ" if research_speed > 1.0 else "ВЫКЛ")
-		button.set_meta("base_text", button.text)
+		if is_instance_valid(debug_research_row):
+			debug_research_row.set_value(research_speed > 1.0)
 		return
 	if action == 0:
 		debug_fast_build = not debug_fast_build
-		button.text = "МГНОВЕННАЯ СТРОЙКА: " + ("ВКЛ" if debug_fast_build else "ВЫКЛ")
-		button.set_meta("base_text", button.text)
+		if is_instance_valid(debug_fast_build_row):
+			debug_fast_build_row.set_value(debug_fast_build)
 		return
+	var button: Button = debug_build_buttons.get(action) as Button
 	if not is_instance_valid(selected_tower):
-		var base_text: String = String(button.get_meta("base_text", button.text))
-		button.text = "НЕТ ВЫБОРА"
-		get_tree().create_timer(1.2).timeout.connect(func() -> void:
-			if is_instance_valid(button):
-				button.text = base_text)
+		if is_instance_valid(button):
+			var base_text: String = String(button.get_meta("base_text", button.text))
+			button.text = "НЕТ ВЫБОРА"
+			get_tree().create_timer(1.2).timeout.connect(func() -> void:
+				if is_instance_valid(button):
+					button.text = base_text)
 		return
 	match action:
 		1:
@@ -877,7 +798,8 @@ var debug_hidden_nodes: Array[CanvasItem] = []
 func _on_debug_groups_pressed() -> void:
 	_restore_debug_hidden()
 	debug_hide_mode = (debug_hide_mode + 1) % DEBUG_HIDE_LABELS.size()
-	debug_groups_button.text = "СКРЫТЬ: " + DEBUG_HIDE_LABELS[debug_hide_mode]
+	if is_instance_valid(debug_groups_row):
+		debug_groups_row.set_index(debug_hide_mode)
 	_apply_debug_hide()
 	perf_worst_frame_ms = 0.0
 	perf_stats_cooldown = 0.0
@@ -984,7 +906,8 @@ func _on_debug_dust_pressed() -> void:
 	if dust_layer == null:
 		return
 	dust_layer.set_effects_enabled(not dust_layer.effects_enabled)
-	debug_dust_button.text = "ПЫЛЬ И ДЫМКА: " + ("ВКЛ" if dust_layer.effects_enabled else "ВЫКЛ")
+	if is_instance_valid(debug_dust_row):
+		debug_dust_row.set_value(dust_layer.effects_enabled)
 
 ## Детектор для панели замеров: жук дольше STUCK_SECONDS остаётся в радиусе STUCK_RADIUS (в единицах карты)
 ## от одной точки, хотя до цели далеко, он не парализован и не атакует. Состояние хранится в meta жука.
@@ -1022,7 +945,8 @@ func _perf_stuck_report() -> String:
 
 func _on_debug_perf_pressed() -> void:
 	perf_stats_enabled = not perf_stats_enabled
-	debug_perf_button.text = "ЗАМЕРЫ FPS: " + ("ВКЛ" if perf_stats_enabled else "ВЫКЛ")
+	if is_instance_valid(debug_perf_row):
+		debug_perf_row.set_value(perf_stats_enabled)
 	perf_worst_frame_ms = 0.0
 	perf_stats_cooldown = 0.0
 	if is_instance_valid(perf_stats_label):
@@ -1086,13 +1010,50 @@ func _on_debug_button_pressed() -> void:
 	if not is_instance_valid(debug_menu):
 		return
 	debug_menu.visible = not debug_menu.visible
-	if not debug_menu.visible:
-		if is_instance_valid(debug_buildings_menu):
-			debug_buildings_menu.hide()
-		if is_instance_valid(debug_shield_menu):
-			debug_shield_menu.hide()
-		if is_instance_valid(debug_base_menu):
-			debug_base_menu.hide()
+	if debug_menu.visible:
+		_refresh_debug_menu_state()
+
+## Перечитывает состояние всех строк меню из переменных игры (вкладки, переключатели, цикл-кнопки).
+func _refresh_debug_menu_state() -> void:
+	if not is_instance_valid(debug_menu):
+		return
+	if is_instance_valid(debug_spawn_row):
+		debug_spawn_row.set_index(debug_spawn_mode)
+	if is_instance_valid(debug_rocks_row):
+		debug_rocks_row.set_value(rock_debug_overlay != null and rock_debug_overlay.visible)
+	if is_instance_valid(debug_fast_build_row):
+		debug_fast_build_row.set_value(debug_fast_build)
+	if is_instance_valid(debug_research_row):
+		debug_research_row.set_value(research_speed > 1.0)
+	if is_instance_valid(debug_perf_row):
+		debug_perf_row.set_value(perf_stats_enabled)
+	if is_instance_valid(debug_dust_row):
+		debug_dust_row.set_value(_debug_dust_effects_enabled())
+	if is_instance_valid(debug_groups_row):
+		debug_groups_row.set_index(debug_hide_mode)
+	if is_instance_valid(debug_base_hp_row):
+		debug_base_hp_row.set_index(debug_base_hp_step)
+	if is_instance_valid(debug_base_attack_row):
+		debug_base_attack_row.set_value(debug_base_attacked)
+	if is_instance_valid(debug_base_view_row):
+		debug_base_view_row.set_index(debug_base_view_level - 1)
+	if is_instance_valid(debug_selection_label):
+		debug_selection_label.text = _debug_selection_text()
+	debug_selection_cooldown = 0.25
+	debug_menu.refresh_layout()
+
+func _tick_debug_menu_info(delta: float) -> void:
+	if not is_instance_valid(debug_menu) or not debug_menu.visible:
+		debug_selection_cooldown = 0.0
+		return
+	debug_selection_cooldown -= delta
+	if debug_selection_cooldown > 0.0:
+		return
+	debug_selection_cooldown = 0.25
+	if is_instance_valid(debug_selection_label):
+		var text: String = _debug_selection_text()
+		if debug_selection_label.text != text:
+			debug_selection_label.text = text
 
 func _on_debug_add_money_pressed() -> void:
 	credits += 5000
@@ -1108,13 +1069,15 @@ func _on_debug_fog_pressed() -> void:
 		var fog: ColorRect = get_node("Playfield/" + fog_name) as ColorRect
 		fog.color.a = 0.0
 	_update_hud("Дебаг: туман войны раскрыт навсегда")
-	debug_fog_button.text = "ТУМАН РАСКРЫТ"
-	debug_fog_button.disabled = true
+	if is_instance_valid(debug_fog_row):
+		debug_fog_row.text = "ТУМАН РАСКРЫТ"
+		debug_fog_row.disabled = true
 
 func _on_debug_spawn_pressed() -> void:
 	# Переключает режим по кругу: случайно -> 8 сторон света экрана.
 	debug_spawn_mode = (debug_spawn_mode + 1) % DEBUG_SPAWN_LABELS.size()
-	debug_spawn_button.text = "СПАВН: " + DEBUG_SPAWN_LABELS[debug_spawn_mode]
+	if is_instance_valid(debug_spawn_row):
+		debug_spawn_row.set_index(debug_spawn_mode)
 	if debug_spawn_mode == 0:
 		active_spawn_position = _random_edge_spawn()
 	else:
@@ -1130,7 +1093,8 @@ func _on_debug_rocks_pressed() -> void:
 		rock_debug_overlay.setup(grid, entities)
 		entities.add_child(rock_debug_overlay)
 	rock_debug_overlay.visible = not rock_debug_overlay.visible
-	debug_rocks_button.text = "СКАЛЫ: СЛЕД И БЛОКИ " + ("ВКЛ" if rock_debug_overlay.visible else "ВЫКЛ")
+	if is_instance_valid(debug_rocks_row):
+		debug_rocks_row.set_value(rock_debug_overlay.visible)
 
 func _apply_cell_diamond_debug(tower: GrayboxTower) -> void:
 	if not is_instance_valid(tower):
@@ -1396,9 +1360,6 @@ func _hud_spend(amount: int) -> void:
 
 # ---- Дебаг центральной базы (вид, повреждения, гибель, посадка, модернизация) -------------------------
 
-func _on_debug_base_menu_toggled(show_base: bool) -> void:
-	debug_base_menu.visible = show_base
-
 func _on_debug_base_hp_pressed() -> void:
 	if base.health <= 0.0:
 		return
@@ -1406,7 +1367,8 @@ func _on_debug_base_hp_pressed() -> void:
 	var ratio: float = [1.0, 0.6, 0.25][debug_base_hp_step]
 	base.health = base.max_health * ratio
 	base.health_changed.emit(base.health, base.max_health)
-	debug_base_hp_button.text = "БАЗА: HP %d%%" % int(round(ratio * 100.0))
+	if is_instance_valid(debug_base_hp_row):
+		debug_base_hp_row.set_index(debug_base_hp_step)
 	_update_hud("Тест: здоровье базы %d%%" % int(round(ratio * 100.0)))
 
 func _on_debug_base_destroy_pressed() -> void:
@@ -1430,21 +1392,14 @@ func _on_debug_base_upgrade_pressed() -> void:
 func _on_debug_base_attack_pressed() -> void:
 	debug_base_attacked = not debug_base_attacked
 	base.visual_set_attacked(debug_base_attacked)
-	debug_base_attack_button.text = "БАЗА: АТАКУЮТ: " + ("ВКЛ" if debug_base_attacked else "ВЫКЛ")
+	if is_instance_valid(debug_base_attack_row):
+		debug_base_attack_row.set_value(debug_base_attacked)
 
 func _on_debug_base_view_pressed() -> void:
 	debug_base_view_level = debug_base_view_level % 3 + 1
 	base.set_visual_level(debug_base_view_level)
-	debug_base_view_button.text = "БАЗА: ВИД УРОВНЯ %d" % debug_base_view_level
-
-func _add_debug_base_button(label: String, y: float, handler: Callable) -> Button:
-	var b: Button = Button.new()
-	b.position = Vector2(14.0, y)
-	b.size = Vector2(270.0, 42.0)
-	b.text = label
-	b.pressed.connect(handler)
-	debug_base_menu.add_child(b)
-	return b
+	if is_instance_valid(debug_base_view_row):
+		debug_base_view_row.set_index(debug_base_view_level - 1)
 
 func _test_spawn_enemy() -> void:
 	_spawn_bug(spawn_points[spawn_counter % spawn_points.size()], false)
@@ -2156,6 +2111,7 @@ func _process(_delta: float) -> void:
 	fps_label.text = "FPS: %d" % Engine.get_frames_per_second()
 	_update_perf_stats(_delta)
 	_tick_debug_hide(_delta)
+	_tick_debug_menu_info(_delta)
 	if not game_over and not game_paused and not intro_pending:
 		play_time += _delta
 		_process_research(_delta)
