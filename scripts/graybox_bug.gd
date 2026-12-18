@@ -319,11 +319,12 @@ func _physics_process(delta: float) -> void:
 			attack_cooldown = attack_interval
 			attack_animation_remaining = attack_animation_duration
 
+## Урон по жуку: резист процентный, целые числа, минимум 1 (один канал башни).
 func take_typed_damage(raw_amount: float, channel: String) -> void:
 	if raw_amount <= 0.0 or health <= 0.0:
 		return
 	var resistance_percent: float = float(resistances.get(channel, 0.0))
-	var effective_amount: float = raw_amount * maxf(0.0, 1.0 - resistance_percent / 100.0)
+	var effective_amount: float = CombatMath.resisted_damage(raw_amount, resistance_percent)
 	health = maxf(health - effective_amount, 0.0)
 	health_bar.value = health
 	if _sheet_8dir_active() and sheet_bug_8dir.visible:

@@ -66,3 +66,4 @@
 - 2026-12-15 (018): research_system.gd, ui/research_popup.gd, marquee_label.gd, интеграция и debug x20 в graybox_vertical_slice.gd, tests/test_research_system.gd (6/6).
 - 2026-12-16 (018b): `_research_level_of` через `_current_building_level`, обновление меню исследований раз в 0.2 с только при открытом меню; пустая строка перед `effect_text`.
 - 2026-12-16: иконки исследований research_attack/armor/radius/shield.png переведены в RGBA, тёмный фон убран цветовым ключом с мягким краем; переимпорт выполнен.
+- 2026-12-17 (020): shield_dome.gdshader + shield_dome.gd на текстурах shield_dome*.webp (VRAM Compressed + мипмапы), стадии/волна/вспышка/кольцо/соты; монтаж без площадки, здание видно и стреляет; debug-ползунки размеров; docs/original/shield.md; ревью: кольцо над пятном земли, лазер в своей группе размеров, соты с запасным путём без чтения текстуры, высота купола до 4.0; тесты щита 15/15.

@@ -115,6 +115,8 @@
 
 Отладочные вызовы `take_typed_damage(120.0, "fire")`, `(999.0, "bullet")`, `(35.0, "fire")`, `(999.0, "energy")` в `graybox_vertical_slice.gd:2320-2361` формула не ломает.
 
+Реализовано в 025: `CombatMath.percent_resist` / `resisted_damage`, `GrayboxBug.take_typed_damage` (целые, по каналу, минимум 1). Многоканальный урон башен пока не реализован.
+
 ## План (отдельное задание, как решено пользователем; сейчас НЕ реализовано)
 
 1. Общая функция `apply_resist(d: int, res_percent: int) -> int` = `max(d - round_half_up(d*res/100), 0)`.
