@@ -3595,21 +3595,11 @@ func _spawn_bug(spawn_position: Vector2, is_wave_enemy: bool) -> void:
 		var lane_offset: float = float((wave_manager.spawn_index % 5) - 2) * 30.0
 		spawn_position += lateral_direction * lane_offset
 	var bug: GrayboxBug = BUG_SCENE.instantiate() as GrayboxBug
-	var enemy_balance: Dictionary = GameBalance.GRAYBOX_ENEMY_BALANCE.get(bug.enemy_id, {})
-	if not enemy_balance.is_empty():
-		bug.max_health = float(enemy_balance.get("max_health", bug.max_health))
-		bug.graybox_damage = float(enemy_balance.get("damage", bug.graybox_damage))
-		bug.attack_interval = float(enemy_balance.get("attack_interval", bug.attack_interval))
-		bug.speed = float(enemy_balance.get("speed", bug.speed))
-		bug.target_detection_radius = float(enemy_balance.get("detection_radius", bug.target_detection_radius))
 	# spawn_position is in the same grid-local space as the navigation path and
 	# placed buildings. It must NOT be shifted by the presentation offset, or the
 	# bug starts displaced from its path and walks back toward a path node behind
 	# it (i.e. away from the base).
 	bug.position = spawn_position
-	if is_wave_enemy:
-		var speed_variation: float = 0.94 + float(wave_manager.spawn_index % 4) * 0.04
-		bug.speed *= speed_variation
 	bug.registered_with_wave = is_wave_enemy
 	bug.set_target(base)
 	bug.set_target_provider(Callable(self, "_target_for_bug"))
@@ -3618,8 +3608,9 @@ func _spawn_bug(spawn_position: Vector2, is_wave_enemy: bool) -> void:
 	bug.set_path(_path_to_base(spawn_position))
 	bug.died.connect(_on_bug_died.bind(is_wave_enemy))
 	enemies.add_child(bug)
-	if not enemy_balance.is_empty() and enemy_balance.has("bullet_resistance"):
-		bug.resistances["bullet"] = float(enemy_balance["bullet_resistance"])
+	if is_wave_enemy:
+		var speed_variation: float = 0.94 + float(wave_manager.spawn_index % 4) * 0.04
+		bug.speed *= speed_variation
 	_update_hud("Enemy spawned with grid path" if is_wave_enemy else "Manual enemy spawned")
 
 func _on_wave_spawn_requested(_requested_spawn_index: int) -> void:

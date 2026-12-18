@@ -13,7 +13,7 @@ const GRAYBOX: Dictionary = {
 	"enemy_reward_status": ORIGINAL_INFERRED,
 	"score_per_basic_bug": 13,
 	"score_status": ORIGINAL_INFERRED,
-	"wave_counts": [10, 10, 12, 13, 14],
+	"wave_counts": [8, 10, 12, 13, 14],
 	"wave_spawn_interval": 0.4,
 	"inter_wave_delay": 2.5
 }
@@ -30,26 +30,23 @@ const ENEMIES: Dictionary = {
 	78: {"name": "sand_worm", "status": ORIGINAL_CONFIRMED}
 }
 
-const GRAYBOX_ENEMY_BALANCE: Dictionary = {
-	70: {"max_health": 25.0, "damage": 3.0, "attack_interval": 1.5, "speed": 48.0, "detection_radius": 150.0, "bullet_resistance": 0.0, "status": TEMPORARY_BALANCE}
-}
-
 const ENEMY_PROFILES: Dictionary = {
-	70: {"name": "basic_bug", "damage": 200, "attack_range": 2600, "bullet_resistance": 50, "energy_resistance": 0, "fire_resistance": 25, "reward": 95, "source_speed": 1300, "status": ORIGINAL_CONFIRMED},
-	71: {"name": "heavy_bug", "damage": 150, "attack_range": 2400, "bullet_resistance": 0, "energy_resistance": 50, "fire_resistance": 25, "reward": 65, "source_speed": 1000, "status": ORIGINAL_CONFIRMED},
-	72: {"name": "eye_shooter", "damage": 45, "attack_range": 8600, "bullet_resistance": 45, "energy_resistance": 25, "fire_resistance": 50, "reward": 35, "source_speed": 1200, "status": ORIGINAL_CONFIRMED},
-	73: {"name": "acid_ram", "damage": 120, "attack_range": 2700, "bullet_resistance": 120, "energy_resistance": 0, "fire_resistance": 50, "reward": 45, "source_speed": 1500, "status": ORIGINAL_CONFIRMED},
-	74: {"name": "flying_shooter", "damage": 25, "attack_range": 3500, "bullet_resistance": 25, "energy_resistance": 0, "fire_resistance": 25, "reward": 25, "source_speed": 900, "status": ORIGINAL_CONFIRMED},
-	75: {"name": "queen", "damage": 5, "attack_range": 2400, "bullet_resistance": 5, "energy_resistance": 25, "fire_resistance": 0, "reward": 13, "source_speed": 700, "status": ORIGINAL_CONFIRMED},
-	76: {"name": "venom_bug", "damage": 125, "attack_range": 2600, "bullet_resistance": 125, "energy_resistance": 25, "fire_resistance": 0, "reward": 65, "source_speed": 1200, "status": ORIGINAL_CONFIRMED},
-	77: {"name": "hidden_bug", "damage": 80, "attack_range": 1900, "bullet_resistance": 80, "energy_resistance": 50, "fire_resistance": 25, "reward": 55, "source_speed": 1300, "status": ORIGINAL_CONFIRMED},
-	78: {"name": "sand_worm", "damage": 250, "attack_range": 2300, "bullet_resistance": 25, "energy_resistance": 50, "fire_resistance": 0, "reward": 125, "source_speed": 1200, "status": ORIGINAL_CONFIRMED}
+	70: {"name": "basic_bug", "row": 0, "sprite_index": 75, "max_health": 5, "melee_damage": 3, "ranged_damage": 0, "range_cells": 1, "speed_px_s": 50, "attack_interval_ms": 700, "projectile_speed": 2400, "projectile_type": 5, "reward": 13, "energy_resistance": 25, "fire_resistance": 0, "bullet_resistance": 50, "flying": false, "ai_field14": 0, "level_hp_step": 3, "level_damage_step": 1, "status": ORIGINAL_CONFIRMED},
+	71: {"name": "heavy_bug", "row": 1, "sprite_index": 74, "max_health": 25, "melee_damage": 6, "ranged_damage": 0, "range_cells": 1, "speed_px_s": 40, "attack_interval_ms": 900, "projectile_speed": 3500, "projectile_type": 5, "reward": 25, "energy_resistance": 0, "fire_resistance": 25, "bullet_resistance": 50, "flying": false, "ai_field14": 0, "level_hp_step": 3, "level_damage_step": 1, "status": ORIGINAL_CONFIRMED},
+	72: {"name": "eye_shooter", "row": 2, "sprite_index": 72, "max_health": 45, "melee_damage": 0, "ranged_damage": 8, "range_cells": 2, "speed_px_s": 60, "attack_interval_ms": 1200, "projectile_speed": 8600, "projectile_type": 1, "reward": 35, "energy_resistance": 25, "fire_resistance": 50, "bullet_resistance": 0, "flying": false, "ai_field14": 10, "level_hp_step": 3, "level_damage_step": 1, "status": ORIGINAL_CONFIRMED},
+	73: {"name": "acid_ram", "row": 3, "sprite_index": 77, "max_health": 80, "melee_damage": 12, "ranged_damage": 12, "range_cells": "random_1_or_2", "speed_px_s": 40, "attack_interval_ms": 1300, "projectile_speed": 1900, "projectile_type": 7, "reward": 55, "energy_resistance": 50, "fire_resistance": 25, "bullet_resistance": 0, "flying": false, "ai_field14": 20, "level_hp_step": 3, "level_damage_step": 1, "status": ORIGINAL_CONFIRMED},
+	74: {"name": "flying_shooter", "row": 4, "sprite_index": 73, "max_health": 120, "melee_damage": 0, "ranged_damage": 10, "range_cells": 2, "speed_px_s": 60, "attack_interval_ms": 1500, "projectile_speed": 2700, "projectile_type": 8, "reward": 45, "energy_resistance": 0, "fire_resistance": 50, "bullet_resistance": 25, "flying": true, "ai_field14": 0, "level_hp_step": 3, "level_damage_step": 1, "status": ORIGINAL_CONFIRMED},
+	75: {"name": "queen", "row": 5, "sprite_index": 76, "max_health": 125, "melee_damage": 15, "ranged_damage": 0, "range_cells": 1, "speed_px_s": 50, "attack_interval_ms": 1200, "projectile_speed": 2600, "projectile_type": 5, "reward": 65, "energy_resistance": 25, "fire_resistance": 0, "bullet_resistance": 50, "flying": false, "ai_field14": 20, "level_hp_step": 3, "level_damage_step": 1, "status": ORIGINAL_CONFIRMED},
+	76: {"name": "venom_bug", "row": 6, "sprite_index": 71, "max_health": 150, "melee_damage": 0, "ranged_damage": 25, "range_cells": 2, "speed_px_s": 60, "attack_interval_ms": 1000, "projectile_speed": 2400, "projectile_type": 2, "reward": 65, "energy_resistance": 0, "fire_resistance": 50, "bullet_resistance": 25, "flying": true, "ai_field14": 10, "level_hp_step": 3, "level_damage_step": 1, "status": ORIGINAL_CONFIRMED},
+	77: {"name": "hidden_bug", "row": 7, "sprite_index": 70, "max_health": 200, "melee_damage": 25, "ranged_damage": 0, "range_cells": 1, "speed_px_s": 50, "attack_interval_ms": 1300, "projectile_speed": 2600, "projectile_type": 5, "reward": 95, "energy_resistance": 50, "fire_resistance": 0, "bullet_resistance": 25, "flying": false, "ai_field14": 20, "hidden": true, "level_hp_step": 3, "level_damage_step": 1, "status": ORIGINAL_CONFIRMED},
+	78: {"name": "sand_worm", "row": 8, "sprite_index": 78, "max_health": 250, "melee_damage": 30, "ranged_damage": 0, "range_cells": 1, "speed_px_s": 80, "attack_interval_ms": 1200, "projectile_speed": 2300, "projectile_type": 5, "reward": 125, "energy_resistance": 25, "fire_resistance": 50, "bullet_resistance": 0, "flying": false, "ai_field14": 0, "underground": true, "level_hp_step": 3, "level_damage_step": 1, "status": ORIGINAL_CONFIRMED}
 }
 
 const SCREENSHOT_CONFIRMED_UI: Dictionary = {
 	"central_base_level_1": {"display_name": "Центральная база", "hp": 750, "defense": 25, "status": ORIGINAL_CONFIRMED},
 	"laser_tower_level_1": {"display_name": "Лазерная башня", "cost": 600, "hp": 125, "defense": 10, "attack": 6, "radius": 3, "status": ORIGINAL_CONFIRMED},
-	"soldiers_display": {"display_name": "Солдаты", "hp": 76, "defense": 10, "attack": 4, "radius": 2, "status": ORIGINAL_CONFIRMED}
+	# 76 на скриншоте панели — текущее ХП повреждённых солдат; максимум ур.2 по mA = 100.
+	"soldiers_display": {"display_name": "Солдаты", "hp": 100, "defense": 10, "attack": 4, "radius": 2, "status": ORIGINAL_CONFIRMED}
 }
 
 const BUILDING_REGISTRY: Script = preload("res://data/building_registry.gd")

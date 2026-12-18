@@ -24,7 +24,6 @@ signal died
 var profile: Dictionary = {}
 var health: float = 0.0
 var source_damage: float = 0.0
-var source_attack_range: float = 0.0
 var resistances: Dictionary = {}
 var target: Node2D
 var target_provider: Callable
@@ -46,8 +45,6 @@ var grid_version_provider: Callable
 var path_grid_version: int = 0
 var _stale_repath_at_ms: int = -1
 @export var target_detection_radius: float = 150.0
-@export var damage_scale: float = 0.1
-@export var graybox_damage: float = 3.0
 var attack_cooldown: float = 0.0
 var last_hit_ms: int = -1000000
 var attack_animation_remaining: float = 0.0
@@ -69,8 +66,12 @@ func _ready() -> void:
 	safe_margin = 0.0
 	add_to_group("graybox_enemies")
 	profile = GameBalance.ENEMY_PROFILES.get(enemy_id, GameBalance.ENEMY_PROFILES[70])
-	source_damage = graybox_damage if graybox_damage > 0.0 else float(profile["damage"]) * damage_scale
-	source_attack_range = float(profile["attack_range"])
+	max_health = float(profile["max_health"])
+	speed = float(profile["speed_px_s"])
+	attack_interval = float(profile["attack_interval_ms"]) / 1000.0
+	var melee_damage: float = float(profile["melee_damage"])
+	var ranged_damage: float = float(profile["ranged_damage"])
+	source_damage = melee_damage if melee_damage > 0.0 else ranged_damage
 	resistances = {
 		"bullet": float(profile["bullet_resistance"]),
 		"energy": float(profile["energy_resistance"]),

@@ -117,7 +117,7 @@ func take_damage(amount: float) -> void:
 		return
 	if Time.get_ticks_msec() / 1000.0 < invulnerability_until:
 		return
-	var mitigated_damage: float = maxf(amount - defense - research_armor_bonus, 1.0)
+	var mitigated_damage: float = CombatMath.percent_armor(amount, defense + research_armor_bonus)
 	if building_shield != null and building_shield.is_installed():
 		mitigated_damage = building_shield.absorb(mitigated_damage, _is_energy_powered())
 		if mitigated_damage <= 0.0:

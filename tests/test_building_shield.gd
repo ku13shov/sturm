@@ -132,15 +132,15 @@ func test_tower_damage_goes_through_shield_only_when_powered() -> void:
 	var health_before: float = laser.health
 	laser.take_damage(30.0)
 	assert(is_equal_approx(laser.health, health_before))
-	assert(is_equal_approx(laser.shield.points, 30.0))
+	assert(is_equal_approx(laser.shield.points, 23.0))
 	station.powered = false
 	laser.take_damage(30.0)
-	assert(is_equal_approx(laser.health, health_before - 20.0))
-	assert(is_equal_approx(laser.shield.points, 30.0))
+	assert(is_equal_approx(laser.health, health_before - 27.0))
+	assert(is_equal_approx(laser.shield.points, 23.0))
 	station.powered = true
 	laser.shield.points = 10.0
 	laser.take_damage(35.0)
-	assert(is_equal_approx(laser.health, health_before - 35.0))
+	assert(is_equal_approx(laser.health, health_before - 27.0 - 21.0))
 	assert(not laser.shield.is_installed())
 	assert(laser.shield.broken_now)
 	laser.queue_free()
@@ -158,14 +158,14 @@ func test_base_shield_keeps_super_shield_separate() -> void:
 	var health_before: float = base.health
 	base.take_damage(10.0)
 	assert(is_equal_approx(base.health, health_before))
-	assert(is_equal_approx(base.building_shield.points, 49.0))
+	assert(is_equal_approx(base.building_shield.points, 43.0))
 	assert(is_equal_approx(base.shield_points, 5.0))
 	base.building_shield.points = 0.5
 	base.take_damage(105.0)
 	assert(not base.building_shield.is_installed())
 	assert(is_equal_approx(base.building_shield.capacity, 0.0))
 	assert(is_equal_approx(base.shield_points, 0.0))
-	assert(is_equal_approx(base.health, health_before - 74.5))
+	assert(is_equal_approx(base.health, health_before - 73.5))
 	station.queue_free()
 	base.queue_free()
 	await get_tree().process_frame

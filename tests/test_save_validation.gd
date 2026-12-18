@@ -103,7 +103,8 @@ func test_full_runtime_save_restore_round_trip() -> void:
 	assert(game.enemies.get_child_count() == 1)
 	var restored_enemy: GrayboxBug = game.enemies.get_child(0) as GrayboxBug
 	assert(restored_enemy.enemy_id == 70)
-	assert(is_equal_approx(restored_enemy.health, 17.0))
+	# Старое сохранение: ХП 17 больше нового максимума basic_bug (5) — загрузка не ломается, ХП режется.
+	assert(is_equal_approx(restored_enemy.health, 5.0))
 	assert(restored_enemy.registered_with_wave)
 	assert(restored_path_index == 1)
 	assert(game.wave_manager.wave_number == 2)
