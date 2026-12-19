@@ -1,6 +1,7 @@
 class_name GrayboxBug
 extends CharacterBody2D
 
+const BUG_PROJECTILE_SCRIPT: Script = preload("res://scripts/bug_projectile.gd")
 const MOVEMENT_ACCELERATION: float = 150.0
 const MOVEMENT_DECELERATION: float = 220.0
 ## За сколько секунд до удара запускается анимация атаки, чтобы кадр удара совпал с уроном.
@@ -29,6 +30,11 @@ const BOSS_VISUAL_SCALE: float = 1.5
 var profile: Dictionary = {}
 var health: float = 0.0
 var source_damage: float = 0.0
+## Дальность атаки в клетках: у дальних 2, у ближних 1, у acid_ram случайно 1 или 2 на каждый удар.
+var range_cells: int = 1
+## Для тестов: если > 0, _roll_range_cells() возвращает это значение.
+var range_roll_override: int = 0
+var range_rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var resistances: Dictionary = {}
 var target: Node2D
 var target_provider: Callable
@@ -76,6 +82,34 @@ func _apply_profile_stats() -> void:
 		"fire": float(profile["fire_resistance"])
 	}
 
+## Бросок радиуса атаки в клетках по профилю. Подменяется в тестах через range_roll_override.
+func _roll_range_cells() -> int:
+	if range_roll_override > 0:
+		return range_roll_override
+	var melee_damage: float = float(profile.get("melee_damage", 0.0))
+	var ranged_damage: float = float(profile.get("ranged_damage", 0.0))
+	if ranged_damage > 0.0 and melee_damage > 0.0:
+		return range_rng.randi_range(1, 2)
+	if ranged_damage > 0.0:
+		return 2
+	return 1
+
+func reroll_range_cells() -> void:
+	range_cells = _roll_range_cells()
+
+## Порог остановки: дальность в клетках плюс 2 единицы карты (ближние остаются на 34.0).
+func attack_reach() -> float:
+	return float(range_cells) * MapGrid.CELL_SIZE + 2.0
+
+func is_ranged_attacker() -> bool:
+	return float(profile.get("ranged_damage", 0.0)) > 0.0
+
+func _projectile_color() -> Color:
+	var value: Variant = profile.get("projectile_color", Color(1, 1, 1))
+	if value is Color:
+		return value as Color
+	return Color(1, 1, 1)
+
 func _apply_visual_profile() -> void:
 	if not is_instance_valid(sheet_bug_8dir):
 		return
@@ -92,6 +126,8 @@ func _ready() -> void:
 	if is_instance_valid(sheet_bug_8dir):
 		sheet_bug_8dir.call("set_visual_height_px", 26.0)
 	_apply_profile_stats()
+	range_rng.randomize()
+	reroll_range_cells()
 	_apply_visual_profile()
 	_update_visual_direction()
 	# Navigation already routes around rocks. Do not let CharacterBody2D physics
@@ -302,7 +338,7 @@ func _physics_process(delta: float) -> void:
 	var aim_position: Vector2 = _aim_global()
 	var distance_to_target: float = global_position.distance_to(aim_position) / map_zoom_scale
 	attack_cooldown = maxf(attack_cooldown - delta, 0.0)
-	if distance_to_target > 34.0:
+	if distance_to_target > attack_reach():
 		var destination: Vector2 = aim_position
 		# Путь по сетке (в обход скал) строится для любой цели: и для базы, и для здания.
 		# Когда путь закончился или пустой (прямая видимость свободна), идём к цели напрямую.
@@ -342,10 +378,27 @@ func _physics_process(delta: float) -> void:
 		if _sheet_8dir_active() and attack_cooldown <= ATTACK_VISUAL_LEAD:
 			sheet_bug_8dir.call("play_attack", target.global_position - global_position)
 		if attack_cooldown <= 0.0:
-			target.call("take_damage", source_damage)
+			if is_ranged_attacker():
+				_fire_projectile(aim_position)
+				reroll_range_cells()
+			else:
+				target.call("take_damage", source_damage)
 			last_hit_ms = Time.get_ticks_msec()
 			attack_cooldown = attack_interval
 			attack_animation_remaining = attack_animation_duration
+
+## Дальний удар: снаряд летит к точке цели на момент выстрела с уроном-снимком source_damage.
+func _fire_projectile(aim_global: Vector2) -> void:
+	if not is_inside_tree():
+		return
+	var parent_node: Node = get_parent()
+	if not is_instance_valid(parent_node):
+		return
+	var frame: Node2D = parent_node as Node2D
+	var aim_local: Vector2 = frame.to_local(aim_global) if frame != null else aim_global
+	var projectile: Variant = BUG_PROJECTILE_SCRIPT.new()
+	projectile.call("setup", position, aim_local, target, source_damage, float(profile.get("projectile_speed", 2400.0)), _projectile_color())
+	parent_node.add_child(projectile as Node)
 
 ## Урон по жуку: резист процентный, целые числа, минимум 1 (один канал башни).
 func take_typed_damage(raw_amount: float, channel: String) -> void:

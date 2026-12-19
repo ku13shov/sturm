@@ -9,7 +9,7 @@
 > 5. graybox_vertical_slice.gd не читать целиком (grep, затем read кусками). Проверки одним пакетом в конце шага.
 > 6. Ответ коротким отчётом: что сделано, что проверить. Задания в docs/prompts/NNN.md (шаблон _template.md). После шага напомни пользователю про git-коммит (агент не коммитит).
 
-Обновлено: 2026-12-18
+Обновлено: 2026-12-19
 
 ## Проект
 - Godot 4, «Оборона Марса» (2D tower defense, изометрия). Пользователь пишет по-русски, работа через Ziva Godot MCP.
@@ -29,6 +29,7 @@
 - Земля и пыль: map_dust_layer.gd, ground_detail_layer.gd, ground_wear.gd. Детали зданий и debug-меню: grep в docs/archive/PROJECT_STATE_trim_2026-12-16.md.
 - Дебаг-меню (021): scripts/ui/debug_menu.gd (DebugMenu, PanelContainer, 5 вкладок на ScrollContainer, локальный стиль); вкладки Игра/Постр./Щит/Замеры/База, состояние и обработчики в слайсе, подключение через DEBUG_MENU_TYPE = preload.
 - Броня зданий (024): процентная, CombatMath.percent_armor = max(raw - round_half_up(raw*O/100), 1), O = defense_value/defense + research_armor_bonus, порядок take_damage: броня → щит. О ур.1: солдаты 5, лазер 10, энерго 15, иссл. 20, база 25. Жуки: GrayboxBug читает ENEMY_PROFILES (max_health, melee/ranged_damage, speed_px_s, attack_interval_ms, projectile_*), L=0, 1-я волна 8 basic; тесты test_tower_armor.gd, test_combat_math.gd.
+- Дальняя атака (027): eye_shooter и acid_ram стреляют снарядом BugProjectile (scripts/bug_projectile.gd) с 2 клеток (acid_ram 1/2 по броску на удар), порог = range_cells*32+2; ближние (basic, heavy) бьют мгновенно с 34.0; снаряды не сохраняются (известное ограничение); tests/test_bug_ranged.gd.
 
 ## Решения пользователя (не менять без его слова)
 - Оптимизация: размытое изображение недопустимо, общий понижающий коэффициент разрешения не вносить. Землю, туман, пыль в низкое разрешение не выносить. Крупные текстуры VRAM Compressed.
@@ -45,9 +46,9 @@
 - Жуки (023): броня процентная как в оригинале (022 заменить); пока L=0, 1-я волна 8 basic; новые ключи ENEMY_PROFILES; GRAYBOX_ENEMY_BALANCE убрать; резисты жуков, скрытность, подземелье — позже; ХП солдат в SCREENSHOT_CONFIRMED_UI хранить 100.
 
 ## Сейчас
-- 2026-12-18: задание 026 сделано — генератор волн 5×5 (scripts/wave_generator.gd, seed в сейве), уровни L (+3 ХП, +1 урон), награда по L, tint/visual_scale тел жуков, босс ×1.5; тесты 97/97; ждёт проверки пользователем.
-- В игре 1-я волна: 8 basic L0; цикл 1: 8/9/10/11 basic L0, 5-я волна — 12 basic L0 + босс heavy L10; с 6-й волны L1 и heavy; HUD «Атака N / 25».
-- Следующее: проверить в игре баланс циклов 2-3, читаемость жуков по цвету/размеру и босса; затем многоканальный урон башен, скрытность, подземелье — позже.
+- 2026-12-19: 027b — дебаг-спавн жуков (вкладка «Игра»: жук/уровень/босс/количество/дистанция/СОЗДАТЬ ЖУКА), тесты 107/107; ждёт проверки пользователем.
+- В игре 1-я волна: 8 basic L0; цикл 1: 8/9/10/11 basic L0, 5-я волна — 12 basic L0 + босс heavy L10; с 6-й волны L1 и heavy; HUD «Атака N / 25». Босс цикла 2 — eye_shooter L11 со стрельбой с 2 клеток.
+- Следующее: проверить в игре дальнюю стрельбу (дистанция остановки, видимость снаряда, урон по башням/базе, достаточно ли башни с радиусом ≥150), баланс циклов 2-3, читаемость жуков и босса; затем многоканальный урон башен, скрытность, подземелье — позже.
 - До релиза: fps в долгой партии 10-15 мин, 90 Гц, скрыть debug, релизный экспорт (keystore), сменить пакет com.example.$genname.
 
 ## Открытые вопросы
@@ -62,11 +63,11 @@
 - 2026-12-14..16: станция исследования (015/015b/015c), иконки доп. действий (016), тултипы характеристик (017); закрыто пользователем 2026-12-16.
 
 ## Последние изменения (максимум 5; архив: docs/archive/journal.md)
+- 2026-12-19 (027b): дебаг-спавн жуков — graybox_vertical_slice.gd (вкладка «Игра»: ЖУК 70-78, УРОВЕНЬ 0/5/10/15/20, БОСС, КОЛИЧЕСТВО 1/3/5, ДИСТАНЦИЯ 150/250/400 px, СОЗДАТЬ ЖУКА; сторона из «СПАВН», случайно — каждый раз; веер ±30 px, ближайшая проходимая клетка через nearest_walkable_cell; _spawn_bug(false) — ручные, волну не трогают), tests/test_debug_spawn.gd; 107/107. Проверить в игре: создать eye_shooter L11 на 250 px с башнями и без, снаряд виден, остановка на 66 px от цели.
+- 2026-12-19 (027): дальняя стрельба — scripts/bug_projectile.gd (BugProjectile: полёт в units карты, разброс ±8, скорость rA[12]*320/8192 px/с, урон-снимок, броня при попадании через take_damage, без сплэша/перенацеливания), graybox_bug.gd (range_cells/_roll_range_cells/attack_reach, снаряд для ranged_damage>0 вкл. acid_ram, бросок после выстрела), data/game_balance.gd (projectile_color), graybox_vertical_slice.gd (stuck report по attack_reach), tests/test_bug_ranged.gd; снаряды в сейв не пишутся; 104/104. Проверить в игре: eye_shooter босс цикла 2 и acid_ram стреляют с 2 клеток (acid_ram иногда с 1), видимый снаряд цвета профиля, урон как у ближнего, башни с радиусом ≥150 достают eye_shooter.
 - 2026-12-18 (026): волны как в оригинале — scripts/wave_generator.gd (WaveGenerator: бюджеты 75..171, 5 волн/цикл, босс 5-й волны, seed RNG), graybox_wave_manager (build_plan, current_spawn_entry, wave_seed в сейве), graybox_vertical_slice (CYCLES_TOTAL=5, AVAILABLE_BUG_ROWS [0..3], награда по L, level в сейве, HUD N/25), graybox_bug (level, is_boss, ХП/урон по L), game_balance (tint/visual_scale, GRAYBOX без enemy_reward/score/wave_counts), bug_sheet_visual_8dir + bug_hit_flash.gdshader (tint тела, вспышка цела, тени/свечение без масштаба), сцена без wave_counts; тесты test_wave_generator, test_wave_manager, test_save_validation, test_bug_resist; 97/97. Проверить в игре: 1-я волна 8 basic, 5-я — 12 basic + босс heavy L10, с 6-й L1/heavy, баланс циклов 2-3, цвета/размеры.
 - 2026-12-18 (025): резисты жуков как в оригинале — data/combat_math.gd (percent_resist, resisted_damage), graybox_bug.gd take_typed_damage через resisted_damage; tests/test_bug_resist.gd, случаи в test_combat_math.gd; 82/82. Проверить в игре: 1-5 волны с лазером/солдатами.
 - 2026-12-18 (024): процентная броня и профили жуков — data/combat_math.gd (CombatMath), graybox_tower/base через percent_armor, game_balance (9 профилей rA, wave_counts [8,10,12,13,14], ХП солдат 100, GRAYBOX_ENEMY_BALANCE удалён), graybox_bug на новых ключах, слайс без подмешивания; тесты 77/77.
-- 2026-12-18 (023): анализ урона жуков (только документы, код не менялся): docs/original/bugs_damage.md, bugs_table.md, bugs_damage_tables.md, bugs_resist.md, README и diff_registry обновлены; броня оригинала процентная, ENEMY_PROFILES перепутаны.
-- 2026-12-18 (022): своя броня башен в бою — graybox_tower.gd incoming_damage (defense_value + research_armor_bonus, мин. 1), правка старых тестов, tests/test_tower_armor.gd; 74/74; закрыто пользователем.
 
 ## Архив (только grep)
 - docs/archive/: PROJECT_STATE_full_2026-11-18.md, PROJECT_STATE_trim_2026-12-11.md, PROJECT_STATE_trim_2026-12-16.md (полный файл до сжатия), journal.md, journal_2026-12-09_trim.md.

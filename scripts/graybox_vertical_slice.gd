@@ -103,6 +103,11 @@ var debug_button: Button
 var debug_menu: DEBUG_MENU_TYPE
 var debug_fog_row: Button
 var debug_spawn_row: DEBUG_MENU_TYPE.DebugCycleRow
+var debug_bug_row: DEBUG_MENU_TYPE.DebugCycleRow
+var debug_level_row: DEBUG_MENU_TYPE.DebugCycleRow
+var debug_boss_row: DEBUG_MENU_TYPE.DebugToggleRow
+var debug_count_row: DEBUG_MENU_TYPE.DebugCycleRow
+var debug_distance_row: DEBUG_MENU_TYPE.DebugCycleRow
 var debug_rocks_row: DEBUG_MENU_TYPE.DebugToggleRow
 var debug_selection_label: Label
 var debug_selection_cooldown: float = 0.0
@@ -140,6 +145,20 @@ var debug_cell_diamond_enabled: bool = false
 var debug_spawn_mode: int = 0
 const DEBUG_SPAWN_LABELS: Array[String] = ["СЛУЧАЙНО", "ВЕРХ", "ВЕРХ-ПРАВО", "ПРАВО", "НИЗ-ПРАВО", "НИЗ", "НИЗ-ЛЕВО", "ЛЕВО", "ВЕРХ-ЛЕВО"]
 const DEBUG_SPAWN_DIRECTIONS: Array[Vector2] = [Vector2(0, -1), Vector2(1, -1), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1), Vector2(-1, 1), Vector2(-1, 0), Vector2(-1, -1)]
+const DEBUG_BUG_IDS: Array[int] = [70, 71, 72, 73, 74, 75, 76, 77, 78]
+const DEBUG_LEVEL_LABELS: Array[String] = ["0", "5", "10", "15", "20"]
+const DEBUG_LEVEL_VALUES: Array[int] = [0, 5, 10, 15, 20]
+const DEBUG_COUNT_LABELS: Array[String] = ["1", "3", "5"]
+const DEBUG_COUNT_VALUES: Array[int] = [1, 3, 5]
+const DEBUG_DISTANCE_LABELS: Array[String] = ["150", "250", "400"]
+const DEBUG_DISTANCE_VALUES: Array[float] = [150.0, 250.0, 400.0]
+const DEBUG_SPAWN_FAN_OFFSET: float = 30.0
+const DEBUG_SPAWN_WALKABLE_RADIUS: int = 16
+var debug_bug_index: int = 0
+var debug_level_index: int = 0
+var debug_bug_is_boss: bool = false
+var debug_count_index: int = 0
+var debug_distance_index: int = 0
 var fog_reveal_infinite: bool = false
 @onready var test_hud_panel: Control = $TestHUD
 
@@ -648,6 +667,12 @@ func _setup_debug_controls() -> void:
 	menu.add_button(game_tab, "+5000 ДЕНЕГ", _on_debug_add_money_pressed)
 	debug_fog_row = menu.add_button(game_tab, "РАСКРЫТЬ ТУМАН НАВСЕГДА", _on_debug_fog_pressed)
 	debug_spawn_row = menu.add_cycle(game_tab, "СПАВН", DEBUG_SPAWN_LABELS, debug_spawn_mode, _on_debug_spawn_pressed)
+	debug_bug_row = menu.add_cycle(game_tab, "ЖУК", _debug_bug_labels(), debug_bug_index, _on_debug_bug_pressed)
+	debug_level_row = menu.add_cycle(game_tab, "УРОВЕНЬ", DEBUG_LEVEL_LABELS, debug_level_index, _on_debug_level_pressed)
+	debug_boss_row = menu.add_toggle(game_tab, "БОСС", debug_bug_is_boss, _on_debug_boss_pressed)
+	debug_count_row = menu.add_cycle(game_tab, "КОЛИЧЕСТВО", DEBUG_COUNT_LABELS, debug_count_index, _on_debug_count_pressed)
+	debug_distance_row = menu.add_cycle(game_tab, "ДИСТАНЦИЯ ОТ БАЗЫ", DEBUG_DISTANCE_LABELS, debug_distance_index, _on_debug_distance_pressed)
+	menu.add_button(game_tab, "СОЗДАТЬ ЖУКА", _on_debug_create_bug_pressed)
 	debug_rocks_row = menu.add_toggle(game_tab, "Скалы: след и блоки", rock_debug_overlay != null and rock_debug_overlay.visible, _on_debug_rocks_pressed)
 
 	var build_tab: VBoxContainer = menu.add_tab("Постр.")
@@ -937,7 +962,7 @@ func _perf_stuck_report() -> String:
 		var moved_far: bool = bug.global_position.distance_to(anchor) / map_unit > STUCK_RADIUS
 		var target_alive: bool = is_instance_valid(bug.target)
 		var distance_to_target: float = bug.global_position.distance_to(bug.target.global_position) / map_unit if target_alive else -1.0
-		var waiting_legitimately: bool = (target_alive and distance_to_target <= 34.0) or Time.get_ticks_msec() / 1000.0 < bug.paralyzed_until
+		var waiting_legitimately: bool = (target_alive and distance_to_target <= bug.attack_reach()) or Time.get_ticks_msec() / 1000.0 < bug.paralyzed_until
 		if moved_far or waiting_legitimately:
 			bug.set_meta("stuck_anchor", bug.global_position)
 			bug.set_meta("stuck_anchor_ms", now_ms)
@@ -1025,6 +1050,16 @@ func _refresh_debug_menu_state() -> void:
 		return
 	if is_instance_valid(debug_spawn_row):
 		debug_spawn_row.set_index(debug_spawn_mode)
+	if is_instance_valid(debug_bug_row):
+		debug_bug_row.set_index(debug_bug_index)
+	if is_instance_valid(debug_level_row):
+		debug_level_row.set_index(debug_level_index)
+	if is_instance_valid(debug_boss_row):
+		debug_boss_row.set_value(debug_bug_is_boss)
+	if is_instance_valid(debug_count_row):
+		debug_count_row.set_index(debug_count_index)
+	if is_instance_valid(debug_distance_row):
+		debug_distance_row.set_index(debug_distance_index)
 	if is_instance_valid(debug_rocks_row):
 		debug_rocks_row.set_value(rock_debug_overlay != null and rock_debug_overlay.visible)
 	if is_instance_valid(debug_fast_build_row):
@@ -1091,6 +1126,78 @@ func _on_debug_spawn_pressed() -> void:
 		active_spawn_position = DEBUG_SPAWN_DIRECTIONS[debug_spawn_mode - 1] * half_extent
 	_update_spawn_marker()
 	_update_hud("Дебаг: спавн жуков — " + DEBUG_SPAWN_LABELS[debug_spawn_mode].to_lower())
+
+func _debug_bug_labels() -> Array[String]:
+	var labels: Array[String] = []
+	for enemy_id: int in DEBUG_BUG_IDS:
+		var profile: Dictionary = GameBalance.ENEMY_PROFILES.get(enemy_id, {}) as Dictionary
+		labels.append("%d %s" % [enemy_id, String(profile.get("name", "?"))])
+	return labels
+
+func _on_debug_bug_pressed() -> void:
+	debug_bug_index = (debug_bug_index + 1) % DEBUG_BUG_IDS.size()
+	if is_instance_valid(debug_bug_row):
+		debug_bug_row.set_index(debug_bug_index)
+	_update_hud("Дебаг: жук — %d %s" % [DEBUG_BUG_IDS[debug_bug_index], String((GameBalance.ENEMY_PROFILES[DEBUG_BUG_IDS[debug_bug_index]] as Dictionary)["name"])])
+
+func _on_debug_level_pressed() -> void:
+	debug_level_index = (debug_level_index + 1) % DEBUG_LEVEL_VALUES.size()
+	if is_instance_valid(debug_level_row):
+		debug_level_row.set_index(debug_level_index)
+	_update_hud("Дебаг: уровень жука — %d" % DEBUG_LEVEL_VALUES[debug_level_index])
+
+func _on_debug_boss_pressed() -> void:
+	debug_bug_is_boss = not debug_bug_is_boss
+	if is_instance_valid(debug_boss_row):
+		debug_boss_row.set_value(debug_bug_is_boss)
+	_update_hud("Дебаг: босс — " + ("да" if debug_bug_is_boss else "нет"))
+
+func _on_debug_count_pressed() -> void:
+	debug_count_index = (debug_count_index + 1) % DEBUG_COUNT_VALUES.size()
+	if is_instance_valid(debug_count_row):
+		debug_count_row.set_index(debug_count_index)
+	_update_hud("Дебаг: количество жуков — %d" % DEBUG_COUNT_VALUES[debug_count_index])
+
+func _on_debug_distance_pressed() -> void:
+	debug_distance_index = (debug_distance_index + 1) % DEBUG_DISTANCE_VALUES.size()
+	if is_instance_valid(debug_distance_row):
+		debug_distance_row.set_index(debug_distance_index)
+	_update_hud("Дебаг: дистанция от базы — %d px" % int(DEBUG_DISTANCE_VALUES[debug_distance_index]))
+
+func _on_debug_create_bug_pressed() -> void:
+	var direction_index: int = debug_spawn_mode - 1
+	if debug_spawn_mode == 0:
+		direction_index = randi_range(0, DEBUG_SPAWN_DIRECTIONS.size() - 1)
+	var direction: Vector2 = DEBUG_SPAWN_DIRECTIONS[direction_index].normalized()
+	_spawn_debug_bugs(
+		DEBUG_BUG_IDS[debug_bug_index],
+		DEBUG_LEVEL_VALUES[debug_level_index],
+		debug_bug_is_boss,
+		DEBUG_COUNT_VALUES[debug_count_index],
+		DEBUG_DISTANCE_VALUES[debug_distance_index],
+		direction
+	)
+
+## Создаёт ручных жуков (не волновых) веером от базы на выбранной дистанции и стороне.
+func _spawn_debug_bugs(enemy_id: int, level: int, is_boss: bool, count: int, distance: float, direction: Vector2) -> void:
+	var side_axis: Vector2 = Vector2(-direction.y, direction.x)
+	var anchor: Vector2 = base.position + direction * distance
+	for i: int in range(count):
+		var lateral: float = (float(i) - float(count - 1) * 0.5) * DEBUG_SPAWN_FAN_OFFSET
+		var spawn_position: Vector2 = _debug_spawn_position(anchor + side_axis * lateral)
+		_spawn_bug(spawn_position, false, enemy_id, level, is_boss)
+	_update_hud("Дебаг: создано жуков — %d" % count)
+
+## Позиция в координатах Entities: свободная клетка остаётся как есть, непроходимая заменяется ближайшей проходимой.
+func _debug_spawn_position(candidate: Vector2) -> Vector2:
+	var cell: Vector2i = _cell_from_position(candidate)
+	cell = Vector2i(clampi(cell.x, 0, MapGrid.WIDTH - 1), clampi(cell.y, 0, MapGrid.HEIGHT - 1))
+	if grid.is_walkable(cell):
+		return candidate
+	var walkable_cell: Vector2i = navigation.nearest_walkable_cell(cell, DEBUG_SPAWN_WALKABLE_RADIUS, cell)
+	if walkable_cell == Vector2i(-1, -1):
+		return _slice_world_from_cell(cell)
+	return _slice_world_from_cell(walkable_cell)
 
 func _on_debug_rocks_pressed() -> void:
 	# Включает отладочную отрисовку скал: эллипс следа, центр картинки и заблокированные клетки сетки.
