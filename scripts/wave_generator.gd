@@ -3,6 +3,7 @@ extends RefCounted
 
 ## Генератор волн как в оригинале (C.java:4110-4216, R()/FA()).
 ## Цикл = 5 волн, босс на 5-й; zB = 0 (урон по зданиям в бюджет не входит).
+## Режим выживания: 25 циклов = 125 волн (победа после 125-й).
 const WAVES_PER_CYCLE: int = 5
 const START_BUDGET: int = 75
 const MAX_BUG_SLOTS: int = 30
@@ -87,6 +88,8 @@ static func generate(seed_value: int, cycles: int, available_rows: Array[int]) -
 			var boss_entry: Dictionary = {}
 			if has_boss:
 				var boss_row: int = cycle_number
+				# Временное поведение: если строки цикла нет в пуле (у нас пул 0..3),
+				# босс берёт максимальную доступную строку (acid_ram).
 				if not rows_pool.has(boss_row):
 					boss_row = int(rows_pool.max())
 				boss_entry = {"enemy_id": BASE_BUG_ID + boss_row, "level": gc + 10, "boss": true}

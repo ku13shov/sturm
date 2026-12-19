@@ -15,10 +15,14 @@ const BUILD_PALETTE_SUPPORTED_IDS: Array[int] = BUILDING_REGISTRY.PALETTE_IDS
 const BALANCE: Dictionary = preload("res://data/game_balance.gd").GRAYBOX
 const BUILDING_REGISTRY: Script = preload("res://data/building_registry.gd")
 const DEBUG_MENU_TYPE: Script = preload("res://scripts/ui/debug_menu.gd")
+const SPAWN_SIDE_PLANNER_TYPE: Script = preload("res://scripts/spawn_side_planner.gd")
 const TEMPORARY_TOWER_COST: int = BALANCE["tower_cost"]
 const WAVE_GENERATOR_SCRIPT: Script = preload("res://scripts/wave_generator.gd")
-## Генератор волн (026): 5 циклов по 5 волн; доступные строки жуков rA 0..3.
-const CYCLES_TOTAL: int = 5
+## Генератор волн (026/029): 25 циклов по 5 волн = 125 волн, победа после 125-й.
+## Строки 4-8 (flying_shooter, queen, venom_bug, hidden_bug, sand_worm) включаются после
+## воздушных целей, скрытности/радара и подземелья; пока босс после цикла 4 — максимальная
+## доступная строка (acid_ram, 73).
+const CYCLES_TOTAL: int = 25
 const AVAILABLE_BUG_ROWS: Array[int] = [0, 1, 2, 3]
 const REPAIR_COST_PER_HP: float = 3.0
 const REPAIR_RATE_HP_PER_SECOND: float = 2.0
@@ -280,6 +284,14 @@ var construction_states: Dictionary = {}
 var repair_states: Dictionary = {}
 var spawn_points: Array[Vector2] = []
 var active_spawn_position: Vector2 = Vector2.ZERO
+## 029b: стороны спавна по стадиям оригинала. Точки сторон фиксированы на всю партию.
+var spawn_planner = SPAWN_SIDE_PLANNER_TYPE.new()
+var side_spawn_positions: Array[Vector2] = []
+var spawn_side_markers: Array[Label] = []
+var _marker_sides_visible: Array[bool] = [false, false, false, false]
+var _current_wave_side_plan: Array = []
+var _current_wave_side_counts: Array[int] = []
+const COMMANDER_NEW_SIDE_LINE: String = "Внимание! Существа могут атаковать с нового направления."
 const SPAWN_MARGIN: float = 48.0
 const BUG_TARGET_RADIUS: float = 90.0
 ## Уже выбранную башню жук не бросает, пока она в радиусе BUG_TARGET_RADIUS * BUG_TARGET_HOLD_FACTOR и не осталась
@@ -577,6 +589,10 @@ func _apply_save_data(save_data: Dictionary) -> void:
 		wave_manager.restore_state(saved_wave_state as Dictionary, restored_wave_enemy_count)
 	else:
 		wave_manager.start()
+	# 029b: расписание сторон спавна восстанавливается из того же сида, что и волны.
+	_setup_spawn_planner(wave_manager.wave_seed)
+	if wave_manager.running and wave_manager.wave_number >= 1 and wave_manager.wave_number <= wave_manager.wave_counts.size():
+		_apply_wave_side_plan(wave_manager.wave_number, wave_manager.wave_counts[wave_manager.wave_number - 1])
 	_update_building_picker_unlocks()
 	_refresh_progression_ui()
 
@@ -1165,7 +1181,7 @@ func _on_debug_spawn_pressed() -> void:
 	if is_instance_valid(debug_spawn_row):
 		debug_spawn_row.set_index(debug_spawn_mode)
 	if debug_spawn_mode == 0:
-		active_spawn_position = _random_edge_spawn()
+		active_spawn_position = side_spawn_positions[spawn_planner.main_side] if not side_spawn_positions.is_empty() else _random_edge_spawn()
 	else:
 		var half_extent: float = float(MapGrid.WIDTH) * MapGrid.CELL_SIZE * 0.5 + SPAWN_MARGIN
 		active_spawn_position = DEBUG_SPAWN_DIRECTIONS[debug_spawn_mode - 1] * half_extent
@@ -1343,8 +1359,9 @@ func _ready() -> void:
 	hud_skin.setup(playfield, $Playfield/MiniMap as ColorRect, $Playfield/CreditsBadge as Control, credits_text, pause_button, actions_button, debug_button, cancel_build_button)
 	randomize()
 	wave_manager.build_plan(randi(), CYCLES_TOTAL, AVAILABLE_BUG_ROWS)
+	_setup_spawn_side_markers()
+	_setup_spawn_planner(wave_manager.wave_seed)
 	survival_started_at = Time.get_ticks_msec()
-	active_spawn_position = _random_edge_spawn()
 	$HUD/Title.text = "ОБОРОНА МАРСА"
 	$HUD/Subtitle.text = "Защищай центральную базу и переживи атаки"
 	$HUD/Instructions.text = "Коснись постройки • Построить • выбери свободную клетку\nКоснись объекта, чтобы выбрать его • Escape отмена режима"
@@ -2285,7 +2302,7 @@ func _process(_delta: float) -> void:
 		next_wave_button.text = "Начать атаку %d  •  %.0f" % [wave_manager.wave_number + 1, ceilf(wave_manager.next_wave_timer)]
 	elif next_wave_button.visible:
 		next_wave_button.text = "Начать атаку %d" % (wave_manager.wave_number + 1)
-	attack_marker.visible = attack_alarm_active and fmod(float(Time.get_ticks_msec()), 700.0) < 350.0
+	_update_spawn_marker_blink()
 	_update_hud_alarm()
 	if not fog_reveal_infinite and action_active_until > 0.0 and Time.get_ticks_msec() / 1000.0 >= action_active_until:
 		for fog_name: String in ["FogTop", "FogBottom", "FogLeft", "FogRight"]:
@@ -3651,26 +3668,73 @@ func _try_build_tower(screen_position: Vector2) -> void:
 	var placed_profile: Dictionary = GameBalance.BUILDINGS.get(selected_building_id, {})
 	_update_hud("%s built at cell %s" % [str(placed_profile.get("name", "building")).replace("_", " "), cell])
 
-func _update_spawn_marker() -> void:
+func _setup_spawn_side_markers() -> void:
+	spawn_side_markers.clear()
+	spawn_side_markers.append(attack_marker)
+	for side: int in range(1, SPAWN_SIDE_PLANNER_TYPE.SIDES_TOTAL):
+		var extra: Label = attack_marker.duplicate() as Label
+		extra.name = "AttackMarker%d" % side
+		extra.visible = false
+		minimap_control.add_child(extra)
+		spawn_side_markers.append(extra)
+
+## Главная сторона, порядок открытия и точки сторон фиксируются сидом на всю партию.
+func _setup_spawn_planner(seed_value: int) -> void:
+	spawn_planner.setup(seed_value, CYCLES_TOTAL)
+	side_spawn_positions.clear()
+	for side: int in range(SPAWN_SIDE_PLANNER_TYPE.SIDES_TOTAL):
+		side_spawn_positions.append(_edge_spawn_for_side(side, spawn_planner.side_offsets[side]))
+	active_spawn_position = side_spawn_positions[spawn_planner.main_side]
+	_current_wave_side_plan.clear()
+	_current_wave_side_counts.clear()
+	for side: int in range(_marker_sides_visible.size()):
+		_marker_sides_visible[side] = false
+	_update_spawn_marker()
+
+func _edge_spawn_for_side(side: int, offset: float) -> Vector2:
 	var half_extent: float = float(MapGrid.WIDTH) * MapGrid.CELL_SIZE * 0.5
-	var normalized: Vector2 = (active_spawn_position + Vector2(half_extent, half_extent)) / (half_extent * 2.0)
+	var along: float = clampf(offset, -1.0, 1.0) * half_extent
+	match side:
+		0:
+			return Vector2(along, -half_extent - SPAWN_MARGIN)
+		1:
+			return Vector2(half_extent + SPAWN_MARGIN, along)
+		2:
+			return Vector2(along, half_extent + SPAWN_MARGIN)
+		_:
+			return Vector2(-half_extent - SPAWN_MARGIN, along)
+
+func _position_spawn_marker(marker: Label, world_position: Vector2) -> void:
+	var half_extent: float = float(MapGrid.WIDTH) * MapGrid.CELL_SIZE * 0.5
+	var normalized: Vector2 = (world_position + Vector2(half_extent, half_extent)) / (half_extent * 2.0)
 	var minimap: Control = $Playfield/MiniMap
-	var marker_size: Vector2 = attack_marker.size
+	var marker_size: Vector2 = marker.size
 	var raw_position: Vector2 = normalized * minimap.size - marker_size * 0.5
 	var max_position: Vector2 = Vector2(maxf(minimap.size.x - marker_size.x, 0.0), maxf(minimap.size.y - marker_size.y, 0.0))
-	attack_marker.position = Vector2(clampf(raw_position.x, 0.0, max_position.x), clampf(raw_position.y, 0.0, max_position.y))
+	marker.position = Vector2(clampf(raw_position.x, 0.0, max_position.x), clampf(raw_position.y, 0.0, max_position.y))
+
+func _update_spawn_marker() -> void:
+	if spawn_side_markers.is_empty():
+		return
+	if debug_spawn_mode > 0:
+		_position_spawn_marker(attack_marker, active_spawn_position)
+		return
+	for side: int in range(mini(side_spawn_positions.size(), spawn_side_markers.size())):
+		_position_spawn_marker(spawn_side_markers[side], side_spawn_positions[side])
+
+## Мигающая метка: показывает точки всех сторон, задействованных в текущей волне.
+func _update_spawn_marker_blink() -> void:
+	var blink: bool = attack_alarm_active and fmod(float(Time.get_ticks_msec()), 700.0) < 350.0
+	if debug_spawn_mode > 0:
+		for index: int in range(spawn_side_markers.size()):
+			spawn_side_markers[index].visible = blink and index == 0
+		return
+	for side: int in range(spawn_side_markers.size()):
+		spawn_side_markers[side].visible = blink and _marker_sides_visible[side]
 
 func _random_edge_spawn() -> Vector2:
-	var half_extent: float = float(MapGrid.WIDTH) * MapGrid.CELL_SIZE * 0.5
 	var side: int = randi_range(0, 3)
-	var along: float = randf_range(-half_extent, half_extent)
-	if side == 0:
-		return Vector2(along, -half_extent - SPAWN_MARGIN)
-	if side == 1:
-		return Vector2(half_extent + SPAWN_MARGIN, along)
-	if side == 2:
-		return Vector2(along, half_extent + SPAWN_MARGIN)
-	return Vector2(-half_extent - SPAWN_MARGIN, along)
+	return _edge_spawn_for_side(side, randf_range(-1.0, 1.0))
 
 func _target_for_bug(world_position: Vector2, current_target: Node2D, bug: GrayboxBug = null) -> Node2D:
 	# The base has priority whenever it is inside the bug's interest radius.
@@ -3747,9 +3811,12 @@ func _target_for_bug(world_position: Vector2, current_target: Node2D, bug: Grayb
 			return corridor_target
 	return base
 
-func _spawn_bug(spawn_position: Vector2, is_wave_enemy: bool, enemy_id: int = 70, level: int = 0, is_boss: bool = false) -> void:
+func _spawn_bug(spawn_position: Vector2, is_wave_enemy: bool, enemy_id: int = 70, level: int = 0, is_boss: bool = false, spawn_side: int = -1) -> void:
 	if is_wave_enemy:
-		spawn_position = active_spawn_position
+		if debug_spawn_mode == 0 and spawn_side >= 0 and spawn_side < side_spawn_positions.size():
+			spawn_position = side_spawn_positions[spawn_side]
+		else:
+			spawn_position = active_spawn_position
 		var to_base: Vector2 = base.position - spawn_position
 		var travel_direction: Vector2 = to_base.normalized() if to_base.length_squared() > 0.01 else Vector2.DOWN
 		var lateral_direction: Vector2 = Vector2(-travel_direction.y, travel_direction.x)
@@ -3777,22 +3844,80 @@ func _spawn_bug(spawn_position: Vector2, is_wave_enemy: bool, enemy_id: int = 70
 		bug.speed *= speed_variation
 	_update_hud("Enemy spawned with grid path" if is_wave_enemy else "Manual enemy spawned")
 
+func _side_for_spawn_index(index_in_wave: int) -> int:
+	if _current_wave_side_plan.is_empty() or _current_wave_side_counts.is_empty():
+		return spawn_planner.main_side
+	var remaining: int = maxi(index_in_wave, 0)
+	for entry_index: int in range(_current_wave_side_plan.size()):
+		var count: int = _current_wave_side_counts[entry_index] if entry_index < _current_wave_side_counts.size() else 0
+		if remaining < count:
+			return int((_current_wave_side_plan[entry_index] as Dictionary).get("side", spawn_planner.main_side))
+		remaining -= count
+	var last: Dictionary = _current_wave_side_plan[_current_wave_side_plan.size() - 1] as Dictionary
+	return int(last.get("side", spawn_planner.main_side))
+
 func _on_wave_spawn_requested(_requested_spawn_index: int) -> void:
 	var entry: Dictionary = wave_manager.current_spawn_entry()
+	var is_boss: bool = bool(entry.get("boss", false))
+	var spawn_side: int = -1
+	if debug_spawn_mode == 0:
+		# Босс 5-й волны уходит с первой (главной) стороны, как первый вызов R() в оригинале.
+		if is_boss:
+			spawn_side = spawn_planner.main_side
+		else:
+			var wave_index: int = wave_manager.wave_number - 1
+			var wave_total: int = wave_manager.wave_counts[wave_index] if wave_index >= 0 and wave_index < wave_manager.wave_counts.size() else 0
+			var index_in_wave: int = maxi(wave_total - wave_manager.pending_spawns - 1, 0)
+			spawn_side = _side_for_spawn_index(index_in_wave)
 	_spawn_bug(
 		Vector2.ZERO,
 		true,
 		int(entry.get("enemy_id", 70)),
 		int(entry.get("level", 0)),
-		bool(entry.get("boss", false))
+		is_boss,
+		spawn_side
 	)
 
+## Строит план текущей волны: стороны, задействованные в ней, и доли жуков.
+## Возвращает сторону, открытую в этом цикле (или -1).
+func _apply_wave_side_plan(wave_number: int, enemy_count: int) -> int:
+	_current_wave_side_plan = spawn_planner.wave_plan_for_wave_number(wave_number)
+	_current_wave_side_counts = SPAWN_SIDE_PLANNER_TYPE.distribute_counts(enemy_count, _current_wave_side_plan)
+	for side: int in range(_marker_sides_visible.size()):
+		_marker_sides_visible[side] = false
+	for item: Dictionary in _current_wave_side_plan:
+		var item_side: int = int(item.get("side", 0))
+		if item_side >= 0 and item_side < _marker_sides_visible.size():
+			_marker_sides_visible[item_side] = true
+	var cycle_index: int = (wave_number - 1) / SPAWN_SIDE_PLANNER_TYPE.WAVES_PER_CYCLE
+	var opened_side: int = spawn_planner.opened_side_for_cycle(cycle_index)
+	if opened_side >= 0 and opened_side < _marker_sides_visible.size():
+		_marker_sides_visible[opened_side] = true
+	active_spawn_position = side_spawn_positions[spawn_planner.main_side] if not side_spawn_positions.is_empty() else Vector2.ZERO
+	return opened_side
+
 func _on_wave_started(started_wave: int, enemy_count: int) -> void:
-	# The initial edge is chosen once per survival session; all waves use it.
+	# 029b: стороны спавна по стадиям оригинала (SpawnSidePlanner, C.java:10431).
+	# Главная сторона и открытые точки фиксированы на всю партию; на стадиях 15+ волна делится долями.
+	# В дебаг-режиме с выбранной стороной света вся волна идёт с неё (дебаг имеет приоритет).
+	var opened_side: int = -1
+	if debug_spawn_mode == 0:
+		opened_side = _apply_wave_side_plan(started_wave, enemy_count)
+	else:
+		_current_wave_side_plan.clear()
+		_current_wave_side_counts.clear()
+		for side: int in range(_marker_sides_visible.size()):
+			_marker_sides_visible[side] = false
 	_update_spawn_marker()
 	_set_attack_alarm(true)
 	next_wave_button.visible = false
-	_update_hud("Атака %d началась • противников: %d" % [started_wave, enemy_count])
+	var wave_in_cycle: int = (started_wave - 1) % SPAWN_SIDE_PLANNER_TYPE.WAVES_PER_CYCLE
+	var cycle_index: int = (started_wave - 1) / SPAWN_SIDE_PLANNER_TYPE.WAVES_PER_CYCLE
+	if debug_spawn_mode == 0 and opened_side >= 0 and wave_in_cycle == 0 and cycle_index > 0:
+		# Новая точка спавна: минимальная реплика командира в существующем канале HUD.
+		_update_hud(COMMANDER_NEW_SIDE_LINE)
+	else:
+		_update_hud("Атака %d началась • противников: %d" % [started_wave, enemy_count])
 
 func _on_wave_cleared(cleared_wave: int) -> void:
 	_set_attack_alarm(false)
@@ -3803,7 +3928,8 @@ func _set_attack_alarm(on: bool) -> void:
 	attack_alarm_active = on
 	if not on:
 		_set_hud_alarm(false)
-		attack_marker.visible = false
+		for marker: Label in spawn_side_markers:
+			marker.visible = false
 
 ## Мигалка и красное свечение миникарты: горят, пока жуки наносят урон зданию или базе (последний удар не старше 2.5 с).
 const HUD_ALARM_HOLD_MS: int = 2500
