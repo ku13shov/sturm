@@ -391,6 +391,18 @@ func _physics_process(delta: float) -> void:
 			attack_cooldown = attack_interval
 			attack_animation_remaining = attack_animation_duration
 
+func projectile_shot_style() -> String:
+	return String(profile.get("shot_style", "bolt"))
+
+## Точка вылета выстрела: над ногами жука на eye_lift (единицы карты × map_scale).
+func projectile_origin_global() -> Vector2:
+	return global_position + Vector2(0.0, -GameBalance.BUG_SHOT_EYE_LIFT * map_scale())
+
+## Точка попадания: база — над attack_aim_global на base_hit_lift, остальные здания — над global_position на tower_hit_lift.
+func projectile_end_global(aim_global: Vector2) -> Vector2:
+	var lift: float = GameBalance.bug_shot_base_hit_lift if target is GrayboxBase else GameBalance.bug_shot_tower_hit_lift
+	return aim_global + Vector2(0.0, -lift * map_scale())
+
 ## Дальний удар: снаряд летит к точке цели на момент выстрела с уроном-снимком source_damage.
 func _fire_projectile(aim_global: Vector2) -> void:
 	if not is_inside_tree():
@@ -399,9 +411,12 @@ func _fire_projectile(aim_global: Vector2) -> void:
 	if not is_instance_valid(parent_node):
 		return
 	var frame: Node2D = parent_node as Node2D
-	var aim_local: Vector2 = frame.to_local(aim_global) if frame != null else aim_global
+	var origin_global: Vector2 = projectile_origin_global()
+	var end_global: Vector2 = projectile_end_global(aim_global)
+	var origin_local: Vector2 = frame.to_local(origin_global) if frame != null else origin_global
+	var aim_local: Vector2 = frame.to_local(end_global) if frame != null else end_global
 	var projectile: Variant = BUG_PROJECTILE_SCRIPT.new()
-	projectile.call("setup", position, aim_local, target, source_damage, float(profile.get("projectile_speed", 2400.0)), _projectile_color())
+	projectile.call("setup", origin_local, aim_local, target, source_damage, float(profile.get("projectile_speed", 2400.0)), _projectile_color(), projectile_shot_style())
 	parent_node.add_child(projectile as Node)
 
 ## Урон по жуку: резист процентный, целые числа, минимум 1 (один канал башни).

@@ -264,6 +264,7 @@ var debug_research_row: DEBUG_MENU_TYPE.DebugToggleRow
 var debug_base_attack_row: DEBUG_MENU_TYPE.DebugToggleRow
 var debug_base_view_row: DEBUG_MENU_TYPE.DebugCycleRow
 var debug_shield_copy_button: Button
+var debug_bug_shot_copy_button: Button
 var action_charges: Dictionary = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0, 10: 0, 11: 0, 12: 0}
 var unlocked_action_ids: Array[int] = []
 var unlocked_building_ids: Array[int] = BUILDING_REGISTRY.INITIAL_IDS.duplicate()
@@ -674,6 +675,7 @@ func _setup_debug_controls() -> void:
 	debug_distance_row = menu.add_cycle(game_tab, "ДИСТАНЦИЯ ОТ БАЗЫ", DEBUG_DISTANCE_LABELS, debug_distance_index, _on_debug_distance_pressed)
 	menu.add_button(game_tab, "СОЗДАТЬ ЖУКА", _on_debug_create_bug_pressed)
 	debug_rocks_row = menu.add_toggle(game_tab, "Скалы: след и блоки", rock_debug_overlay != null and rock_debug_overlay.visible, _on_debug_rocks_pressed)
+	_setup_debug_bug_shot_rows(menu, game_tab)
 
 	var build_tab: VBoxContainer = menu.add_tab("Постр.")
 	debug_selection_label = menu.add_info_label(build_tab)
@@ -789,6 +791,49 @@ func _apply_shield_fit_to_all() -> void:
 		var tower: GrayboxTower = tower_node as GrayboxTower
 		if is_instance_valid(tower) and tower.shield_dome != null:
 			tower.shield_dome.refresh_fit()
+
+## Вкладка «Игра»: живые высоты попадания выстрелов жуков (база / башни), значения читаются в момент выстрела.
+func _setup_debug_bug_shot_rows(menu: DEBUG_MENU_TYPE, tab: VBoxContainer) -> void:
+	menu.add_header(tab, "ВЫСТРЕЛ ЖУКА: ВЫСОТЫ")
+	menu.bug_shot_sliders.clear()
+	var base_slider: HSlider = menu.add_slider_row(tab, "цель: база", 0.0, 200.0, 1.0, GameBalance.bug_shot_base_hit_lift, 0, _on_bug_shot_lift_changed.bind("base"))
+	var tower_slider: HSlider = menu.add_slider_row(tab, "цель: здания", 0.0, 120.0, 1.0, GameBalance.bug_shot_tower_hit_lift, 0, _on_bug_shot_lift_changed.bind("tower"))
+	base_slider.drag_ended.connect(_on_bug_shot_lift_drag_ended.bind("base"))
+	tower_slider.drag_ended.connect(_on_bug_shot_lift_drag_ended.bind("tower"))
+	menu.bug_shot_sliders.append(base_slider)
+	menu.bug_shot_sliders.append(tower_slider)
+	menu.add_button(tab, "Сбросить высоты", _on_debug_bug_shot_reset_pressed)
+	debug_bug_shot_copy_button = menu.add_button(tab, "Копировать высоты", _on_debug_bug_shot_copy_pressed)
+
+func _debug_bug_shot_text() -> String:
+	return "bug shot lifts: base %.0f tower %.0f" % [GameBalance.bug_shot_base_hit_lift, GameBalance.bug_shot_tower_hit_lift]
+
+func _on_bug_shot_lift_changed(value: float, which: String) -> void:
+	if which == "base":
+		GameBalance.bug_shot_base_hit_lift = value
+	else:
+		GameBalance.bug_shot_tower_hit_lift = value
+
+func _on_bug_shot_lift_drag_ended(_value_changed: bool, _which: String) -> void:
+	print(_debug_bug_shot_text())
+
+func _on_debug_bug_shot_reset_pressed() -> void:
+	GameBalance.reset_bug_shot_heights()
+	if debug_menu.bug_shot_sliders.size() >= 2:
+		debug_menu.set_slider_value(debug_menu.bug_shot_sliders[0], GameBalance.bug_shot_base_hit_lift)
+		debug_menu.set_slider_value(debug_menu.bug_shot_sliders[1], GameBalance.bug_shot_tower_hit_lift)
+	print(_debug_bug_shot_text())
+
+func _on_debug_bug_shot_copy_pressed() -> void:
+	var text: String = _debug_bug_shot_text()
+	DisplayServer.clipboard_set(text)
+	print(text)
+	if is_instance_valid(debug_bug_shot_copy_button):
+		var button: Button = debug_bug_shot_copy_button
+		button.text = "СКОПИРОВАНО"
+		get_tree().create_timer(1.2).timeout.connect(func() -> void:
+			if is_instance_valid(button):
+				button.text = "Копировать высоты")
 
 func _on_debug_building_action(action: int) -> void:
 	if action == 4:

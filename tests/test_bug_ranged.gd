@@ -243,3 +243,150 @@ func test_acid_ram_roll_two_keeps_distance_and_roll_one_approaches() -> void:
 	near_bug.queue_free()
 	target.queue_free()
 	await get_tree().process_frame
+
+
+func test_enemy_profiles_shot_style() -> void:
+	assert(String(GameBalance.ENEMY_PROFILES[72]["shot_style"]) == "beam")
+	assert(String(GameBalance.ENEMY_PROFILES[73]["shot_style"]) == "bolt")
+	for enemy_id: int in GameBalance.ENEMY_PROFILES.keys():
+		if enemy_id != 72:
+			assert(String(GameBalance.ENEMY_PROFILES[enemy_id].get("shot_style", "bolt")) == "bolt")
+
+
+func test_projectile_points_apply_lifts() -> void:
+	GameBalance.reset_bug_shot_heights()
+	var frame := Node2D.new()
+	frame.position = Vector2(50.0, 70.0)
+	get_tree().root.add_child(frame)
+	var bug: GrayboxBug = BUG_SCENE.instantiate() as GrayboxBug
+	bug.enemy_id = 72
+	bug.position = Vector2(100.0, 200.0)
+	frame.add_child(bug)
+	await get_tree().process_frame
+	bug.set_physics_process(false)
+	assert(is_equal_approx(bug.map_scale(), 1.0))
+	var origin: Vector2 = bug.projectile_origin_global()
+	assert(is_equal_approx(origin.x, bug.global_position.x))
+	assert(is_equal_approx(origin.y, bug.global_position.y - GameBalance.BUG_SHOT_EYE_LIFT * bug.map_scale()))
+
+	var base: GrayboxBase = GrayboxBase.new()
+	get_tree().root.add_child(base)
+	await get_tree().process_frame
+	base.position = Vector2(300.0, 260.0)
+	base.set_attack_front(Vector2(0.0, 20.0))
+	bug.target = base
+	var base_aim: Vector2 = base.attack_aim_global(bug.get_instance_id())
+	var base_end: Vector2 = bug.projectile_end_global(base_aim)
+	assert(is_equal_approx(base_end.x, base_aim.x))
+	assert(is_equal_approx(base_end.y, base_aim.y - GameBalance.BUG_SHOT_BASE_HIT_LIFT_DEFAULT))
+	assert(is_equal_approx(base_end.y, base_aim.y - GameBalance.bug_shot_base_hit_lift * bug.map_scale()))
+	GameBalance.bug_shot_base_hit_lift = 85.0
+	assert(is_equal_approx(bug.projectile_end_global(base_aim).y, base_aim.y - 85.0 * bug.map_scale()))
+
+	var soldier: GrayboxTower = SOLDIER_SCENE.instantiate() as GrayboxTower
+	get_tree().root.add_child(soldier)
+	await get_tree().process_frame
+	soldier.combat_enabled = false
+	soldier.position = Vector2(400.0, 300.0)
+	bug.target = soldier
+	var tower_aim: Vector2 = soldier.global_position
+	var tower_end: Vector2 = bug.projectile_end_global(tower_aim)
+	assert(is_equal_approx(tower_end.x, tower_aim.x))
+	assert(is_equal_approx(tower_end.y, tower_aim.y - GameBalance.BUG_SHOT_TOWER_HIT_LIFT_DEFAULT))
+	assert(is_equal_approx(tower_end.y, tower_aim.y - GameBalance.bug_shot_tower_hit_lift * bug.map_scale()))
+	GameBalance.bug_shot_tower_hit_lift = 40.0
+	assert(is_equal_approx(bug.projectile_end_global(tower_aim).y, tower_aim.y - 40.0 * bug.map_scale()))
+
+	frame.scale = Vector2(0.5, 0.5)
+	await get_tree().process_frame
+	assert(is_equal_approx(bug.map_scale(), 0.5))
+	origin = bug.projectile_origin_global()
+	assert(is_equal_approx(origin.y, bug.global_position.y - GameBalance.BUG_SHOT_EYE_LIFT * 0.5))
+	assert(is_equal_approx(bug.projectile_end_global(tower_aim).y, tower_aim.y - 40.0 * 0.5))
+
+	GameBalance.reset_bug_shot_heights()
+	assert(is_equal_approx(GameBalance.bug_shot_base_hit_lift, GameBalance.BUG_SHOT_BASE_HIT_LIFT_DEFAULT))
+	assert(is_equal_approx(GameBalance.bug_shot_tower_hit_lift, GameBalance.BUG_SHOT_TOWER_HIT_LIFT_DEFAULT))
+	bug.queue_free()
+	frame.queue_free()
+	base.queue_free()
+	soldier.queue_free()
+	await get_tree().process_frame
+
+
+func test_beam_projectile_delays_damage_and_ignores_dead_target() -> void:
+	var target: DummyTarget = DummyTarget.new()
+	get_tree().root.add_child(target)
+	await get_tree().process_frame
+
+	var beam: Variant = PROJECTILE_SCRIPT.new()
+	beam.setup(Vector2.ZERO, Vector2(30.0, 0.0), target, 8.0, 8600.0, Color(1.0, 0.15, 0.1), "beam")
+	assert(beam.style == "beam")
+	beam._physics_process(0.04)
+	assert(target.damage_calls.is_empty())
+	beam._physics_process(0.03)
+	assert(target.damage_calls.is_empty())
+	beam._physics_process(0.02)
+	assert(target.damage_calls.size() == 1)
+	assert(is_equal_approx(target.damage_calls[0], 8.0))
+	assert(beam.has_hit)
+	beam._physics_process(0.5)
+	assert(target.damage_calls.size() == 1)
+	beam.free()
+
+	target.damage_calls.clear()
+	target.health = 0.0
+	var missed: Variant = PROJECTILE_SCRIPT.new()
+	missed.setup(Vector2.ZERO, Vector2(30.0, 0.0), target, 8.0, 8600.0, Color(1.0, 0.15, 0.1), "beam")
+	for _i: int in 20:
+		missed._physics_process(0.01)
+	assert(target.damage_calls.is_empty())
+	assert(missed.has_hit)
+	missed.free()
+
+	target.health = 100.0
+	target.damage_calls.clear()
+	var timed: Variant = PROJECTILE_SCRIPT.new()
+	timed.setup(Vector2.ZERO, Vector2(30.0, 0.0), target, 8.0, 8600.0, Color(1.0, 0.15, 0.1), "beam")
+	for _i: int in 20:
+		if not target.damage_calls.is_empty():
+			break
+		timed._physics_process(0.01)
+	assert(target.damage_calls.size() == 1)
+	timed.free()
+
+	target.health = 100.0
+	target.damage_calls.clear()
+	var bolt: Variant = PROJECTILE_SCRIPT.new()
+	bolt.setup(Vector2.ZERO, Vector2(30.0, 0.0), target, 8.0, 8600.0, Color(0.5, 1.0, 0.3))
+	assert(bolt.style == "bolt")
+	bolt._physics_process(0.01)
+	assert(target.damage_calls.is_empty())
+	bolt._physics_process(10.0)
+	assert(target.damage_calls.size() == 1)
+	bolt.free()
+
+	target.queue_free()
+	await get_tree().process_frame
+
+
+func test_eye_shooter_fires_beam_from_eye_level() -> void:
+	var target: DummyTarget = DummyTarget.new()
+	target.position = Vector2(200.0, 100.0)
+	get_tree().root.add_child(target)
+	await get_tree().process_frame
+	var bug: GrayboxBug = _spawn_bug(72, Vector2(50.0, 100.0))
+	await get_tree().process_frame
+	bug.target = target
+	var projectile: Variant = await _wait_for_projectile(get_tree().root, 180)
+	assert(projectile != null)
+	assert(projectile.style == "beam")
+	assert(projectile.has_method("setup"))
+	assert(is_equal_approx(projectile.position.y, bug.global_position.y - GameBalance.BUG_SHOT_EYE_LIFT * bug.map_scale()))
+	var expected_end: Vector2 = bug.projectile_end_global(target.global_position)
+	assert(absf(projectile._destination.y - expected_end.y) <= 8.001)
+	assert(absf(projectile._destination.x - expected_end.x) <= 8.001)
+	projectile.free()
+	bug.queue_free()
+	target.queue_free()
+	await get_tree().process_frame

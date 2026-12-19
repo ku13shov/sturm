@@ -57,6 +57,7 @@ class DebugCycleRow extends Button:
 
 var tabs: Array[VBoxContainer] = []
 var shield_sliders: Array[HSlider] = []
+var bug_shot_sliders: Array[HSlider] = []
 var active_tab: int = -1
 ## Нижняя граница панели (обычно debug_button.position.y - 10).
 var bottom_y: float = 660.0

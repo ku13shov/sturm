@@ -71,3 +71,4 @@
 - 2026-12-18 (023): анализ урона жуков (только документы, код не менялся): docs/original/bugs_damage.md, bugs_table.md, bugs_damage_tables.md, bugs_resist.md, README и diff_registry обновлены; броня оригинала процентная, ENEMY_PROFILES перепутаны.
 - 2026-12-18 (022): своя броня башен в бою — graybox_tower.gd incoming_damage (defense_value + research_armor_bonus, мин. 1), правка старых тестов, tests/test_tower_armor.gd; 74/74; закрыто пользователем.
 - 2026-12-18 (024): процентная броня и профили жуков — data/combat_math.gd (CombatMath), graybox_tower/base через percent_armor, game_balance (9 профилей rA, wave_counts [8,10,12,13,14], ХП солдат 100, GRAYBOX_ENEMY_BALANCE удалён), graybox_bug на новых ключах, слайс без подмешивания; тесты 77/77.
+- 2026-12-18 (025): резисты жуков как в оригинале — data/combat_math.gd (percent_resist, resisted_damage), graybox_bug.gd take_typed_damage через resisted_damage; tests/test_bug_resist.gd, случаи в test_combat_math.gd; 82/82.
