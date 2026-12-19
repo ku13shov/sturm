@@ -97,8 +97,11 @@ func _roll_range_cells() -> int:
 func reroll_range_cells() -> void:
 	range_cells = _roll_range_cells()
 
-## Порог остановки: дальность в клетках плюс 2 единицы карты (ближние остаются на 34.0).
+## Порог остановки: с 2 клеток — радиус атаки башен из BuildingRegistry (Р2 = 150 px),
+## ближние остаются на клетке плюс 2 единицы карты (34.0).
 func attack_reach() -> float:
+	if range_cells >= 2:
+		return BuildingRegistry.attack_range_for_radius(float(range_cells))
 	return float(range_cells) * MapGrid.CELL_SIZE + 2.0
 
 func is_ranged_attacker() -> bool:
@@ -326,7 +329,7 @@ func _physics_process(delta: float) -> void:
 		return
 	if target_provider.is_valid() and not base_engaged and not secondary_target_engaged:
 		var fallback_target: Node2D = target if is_instance_valid(target) else null
-		var nearby_target: Variant = target_provider.call(global_position, fallback_target)
+		var nearby_target: Variant = target_provider.call(global_position, fallback_target, self)
 		if nearby_target is Node2D:
 			target = nearby_target as Node2D
 	if not is_instance_valid(target) or not _target_is_alive():
@@ -378,11 +381,12 @@ func _physics_process(delta: float) -> void:
 		if _sheet_8dir_active() and attack_cooldown <= ATTACK_VISUAL_LEAD:
 			sheet_bug_8dir.call("play_attack", target.global_position - global_position)
 		if attack_cooldown <= 0.0:
-			if is_ranged_attacker():
+			if is_ranged_attacker() and range_cells >= 2:
 				_fire_projectile(aim_position)
-				reroll_range_cells()
 			else:
 				target.call("take_damage", source_damage)
+			if is_ranged_attacker():
+				reroll_range_cells()
 			last_hit_ms = Time.get_ticks_msec()
 			attack_cooldown = attack_interval
 			attack_animation_remaining = attack_animation_duration

@@ -3627,10 +3627,12 @@ func _random_edge_spawn() -> Vector2:
 		return Vector2(along, half_extent + SPAWN_MARGIN)
 	return Vector2(-half_extent - SPAWN_MARGIN, along)
 
-func _target_for_bug(world_position: Vector2, current_target: Node2D) -> Node2D:
+func _target_for_bug(world_position: Vector2, current_target: Node2D, bug: GrayboxBug = null) -> Node2D:
 	# The base has priority whenever it is inside the bug's interest radius.
 	# A secondary building is considered only when the base is still outside it.
 	var interest_radius: float = BUG_TARGET_RADIUS
+	if is_instance_valid(bug) and bug.is_ranged_attacker():
+		interest_radius = maxf(interest_radius, bug.attack_reach() + 10.0)
 	# Distances are measured in map units (entities-local), not screen pixels,
 	# so changing the map zoom does not change what a bug notices.
 	world_position = entities.to_local(world_position)

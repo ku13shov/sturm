@@ -72,9 +72,16 @@ func _target_is_alive() -> bool:
 	var health_value: Variant = target.get("health")
 	return health_value != null and float(health_value) > 0.0
 
+const TAIL_LENGTH: float = 16.0
+const CORE_WIDTH: float = 2.5
+
 func _draw() -> void:
-	var glow := Color(color.r, color.g, color.b, 0.35)
-	draw_line(-direction * 9.0, Vector2.ZERO, glow, 4.5)
-	draw_line(-direction * 7.0, Vector2.ZERO, color, 2.0)
-	draw_circle(Vector2.ZERO, 2.5, color)
-	draw_circle(Vector2.ZERO, 1.2, Color(1, 1, 1, 0.9))
+	var glow := Color(color.r, color.g, color.b, 0.3)
+	var inner_glow := Color(color.r, color.g, color.b, 0.55)
+	draw_line(-direction * TAIL_LENGTH, Vector2.ZERO, glow, 8.0)
+	draw_line(-direction * TAIL_LENGTH, Vector2.ZERO, inner_glow, 4.5)
+	draw_line(-direction * TAIL_LENGTH, Vector2.ZERO, color, CORE_WIDTH)
+	draw_line(-direction * (TAIL_LENGTH - 3.0), Vector2.ZERO, Color(1.0, 1.0, 1.0, 0.85), 1.2)
+	draw_circle(Vector2.ZERO, 4.5, glow)
+	draw_circle(Vector2.ZERO, CORE_WIDTH, color)
+	draw_circle(Vector2.ZERO, 1.3, Color(1.0, 1.0, 1.0, 1.0))

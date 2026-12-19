@@ -56,7 +56,8 @@ func test_attack_reach_by_profile() -> void:
 	var eye: GrayboxBug = _spawn_bug(72, Vector2.ZERO)
 	await get_tree().process_frame
 	assert(eye.range_cells == 2)
-	assert(is_equal_approx(eye.attack_reach(), 66.0))
+	assert(is_equal_approx(eye.attack_reach(), BuildingRegistry.attack_range_for_radius(2.0)))
+	assert(is_equal_approx(eye.attack_reach(), 150.0))
 	assert(eye.is_ranged_attacker())
 	eye.queue_free()
 	await get_tree().process_frame
@@ -65,13 +66,14 @@ func test_attack_reach_by_profile() -> void:
 	await get_tree().process_frame
 	assert(acid_near.range_cells == 1)
 	assert(is_equal_approx(acid_near.attack_reach(), 34.0))
+	assert(acid_near.is_ranged_attacker())
 	acid_near.queue_free()
 	await get_tree().process_frame
 
 	var acid_far: GrayboxBug = _spawn_bug(73, Vector2.ZERO, 2)
 	await get_tree().process_frame
 	assert(acid_far.range_cells == 2)
-	assert(is_equal_approx(acid_far.attack_reach(), 66.0))
+	assert(is_equal_approx(acid_far.attack_reach(), BuildingRegistry.attack_range_for_radius(2.0)))
 	acid_far.queue_free()
 	await get_tree().process_frame
 
@@ -172,24 +174,25 @@ func test_projectile_ignores_dead_target_and_hits_once() -> void:
 	await get_tree().process_frame
 
 
-func test_eye_shooter_fires_projectile_from_two_cells_and_snapshots_damage() -> void:
+func test_eye_shooter_stops_at_150_fires_projectile_and_snapshots_damage() -> void:
 	var target: DummyTarget = DummyTarget.new()
 	target.position = Vector2(200.0, 100.0)
 	get_tree().root.add_child(target)
 	await get_tree().process_frame
 
-	var bug: GrayboxBug = _spawn_bug(72, Vector2(160.0, 100.0))
+	var bug: GrayboxBug = _spawn_bug(72, Vector2(0.0, 100.0))
 	await get_tree().process_frame
 	bug.target = target
-	var projectile: Variant = await _wait_for_projectile(get_tree().root)
+	var projectile: Variant = await _wait_for_projectile(get_tree().root, 180)
 	assert(projectile != null)
 	var distance_at_shot: float = bug.global_position.distance_to(target.global_position)
-	assert(distance_at_shot > 34.0 and distance_at_shot <= 66.0)
+	assert(distance_at_shot > 34.0 and distance_at_shot <= 150.5)
+	assert(distance_at_shot >= 145.0)
 	assert(target.damage_calls.is_empty())
 	assert(projectile.get_parent() == bug.get_parent())
 	assert(projectile.z_index > bug.z_index)
 	assert(is_equal_approx(projectile.damage, bug.source_damage))
-	assert(projectile.color.is_equal_approx(Color(1.0, 0.9, 0.3)))
+	assert(projectile.color.is_equal_approx(Color(1.0, 0.15, 0.1)))
 
 	bug.level = 5
 	bug._apply_profile_stats()
@@ -216,7 +219,7 @@ func test_acid_ram_roll_two_keeps_distance_and_roll_one_approaches() -> void:
 	var far_projectile: Variant = await _wait_for_projectile(get_tree().root, 30)
 	assert(far_projectile != null)
 	var far_distance: float = far_bug.global_position.distance_to(target.global_position)
-	assert(far_distance > 34.0 and far_distance <= 66.0)
+	assert(far_distance > 34.0 and far_distance <= 150.5)
 	assert(far_projectile.color.is_equal_approx(Color(0.5, 1.0, 0.3)))
 	far_projectile._physics_process(10.0)
 	assert(target.damage_calls.size() == 1)
@@ -228,12 +231,15 @@ func test_acid_ram_roll_two_keeps_distance_and_roll_one_approaches() -> void:
 	var near_bug: GrayboxBug = _spawn_bug(73, Vector2(340.0, 100.0), 1)
 	await get_tree().process_frame
 	near_bug.target = target
-	var near_projectile: Variant = await _wait_for_projectile(get_tree().root, 90)
-	assert(near_projectile != null)
+	for _i: int in 90:
+		if not target.damage_calls.is_empty():
+			break
+		await get_tree().physics_frame
+	assert(target.damage_calls.size() == 1)
+	assert(is_equal_approx(target.damage_calls[0], near_bug.source_damage))
 	var near_distance: float = near_bug.global_position.distance_to(target.global_position)
 	assert(near_distance <= 34.5)
-	near_projectile._physics_process(10.0)
-	assert(target.damage_calls.size() == 1)
+	assert(_find_projectile(get_tree().root) == null)
 	near_bug.queue_free()
 	target.queue_free()
 	await get_tree().process_frame
