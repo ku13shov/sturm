@@ -15,7 +15,27 @@ const FIGHT_MAX_SEC: float = 4.0
 const SCAN_INTERVAL_SEC: float = 0.25
 ## Сколько секунд жук идёт к клетке атаки, прежде чем сдаться и вернуться в WALK.
 const APPROACH_TIMEOUT_SEC: float = 6.0
+## Зазор между ближником и видимым контуром базы, когда он останавливается для удара (единицы карты).
+## Точка прицела лежит на 20 px внутри арта, а порог остановки ближника 34 px даёт те же 14 px снаружи.
+const BASE_ATTACK_GAP: float = 14.0
 const NO_CELL: Vector2i = Vector2i(-1, -1)
+## Сколько клеток впереди по пути считаются «перед жуком»: здание на них — обязательная цель.
+const BLOCKING_AHEAD_CELLS: int = 2
+
+
+## Клетка у базы для пути: минимум суммы «старт → клетка + клетка → точка края базы».
+## Так жук идёт к ближайшей стороне базы почти по прямой, без крюка к угловой клетке.
+static func base_goal_cell(start_cell: Vector2i, start_world: Vector2, edge_world: Vector2, candidates: Array, cell_world: Callable) -> Vector2i:
+	var best: Vector2i = NO_CELL
+	var best_score: float = INF
+	for candidate_value: Variant in candidates:
+		var candidate: Vector2i = candidate_value as Vector2i
+		var candidate_world: Vector2 = cell_world.call(candidate) as Vector2
+		var score: float = start_world.distance_to(candidate_world) + edge_world.distance_to(candidate_world)
+		if score < best_score:
+			best_score = score
+			best = candidate
+	return best
 
 
 ## Здания, центр которых лежит в окне bug_cell ± WINDOW_RADIUS_CELLS по обеим осям.
@@ -44,6 +64,55 @@ static func cell_distance(cell: Vector2i, building: Dictionary) -> int:
 		var building_cell: Vector2i = building_cell_value as Vector2i
 		best = mini(best, maxi(absi(building_cell.x - cell.x), absi(building_cell.y - cell.y)))
 	return best
+
+
+## Клетки пути в пределах ahead_cells впереди жука, по порядку следования (клетка старта не входит).
+## Путь в path_points сглажен, поэтому отрезки от текущей позиции до точек пути разбиваются на клетки.
+static func path_cells_ahead(start_position: Vector2, path_points: Array, path_index: int, cell_of: Callable, ahead_cells: int = BLOCKING_AHEAD_CELLS) -> Array:
+	var result: Array = []
+	if not cell_of.is_valid() or ahead_cells <= 0:
+		return result
+	var start_cell: Vector2i = cell_of.call(start_position) as Vector2i
+	var seen: Dictionary = {start_cell: true}
+	var cursor: Vector2 = start_position
+	var sample_step: float = float(MapGrid.CELL_SIZE) * 0.5
+	for index: int in range(maxi(path_index, 0), path_points.size()):
+		var point_value: Variant = path_points[index]
+		if not (point_value is Vector2):
+			continue
+		var point: Vector2 = point_value as Vector2
+		var step: Vector2 = point - cursor
+		var length: float = step.length()
+		var samples: int = maxi(int(ceil(length / maxf(sample_step, 1.0))), 1)
+		for sample: int in range(1, samples + 1):
+			var sample_point: Vector2 = cursor + step * (float(sample) / float(samples))
+			var cell: Vector2i = cell_of.call(sample_point) as Vector2i
+			if seen.has(cell):
+				continue
+			if result.size() >= ahead_cells:
+				return result
+			seen[cell] = true
+			result.append(cell)
+		cursor = point
+	return result
+
+
+## Здание на клетках пути в пределах BLOCKING_AHEAD_CELLS впереди жука: обязательная цель, сквозь него не пройти.
+## Берётся здание на самой ранней клетке пути; база не считается (её жук бьёт в конце пути).
+static func blocking_building(bug_position: Vector2, path_points: Array, path_index: int, buildings: Array, cell_of: Callable, ahead_cells: int = BLOCKING_AHEAD_CELLS) -> Dictionary:
+	var ahead: Array = path_cells_ahead(bug_position, path_points, path_index, cell_of, ahead_cells)
+	for ahead_value: Variant in ahead:
+		var ahead_cell: Vector2i = ahead_value as Vector2i
+		for building_value: Variant in buildings:
+			var building: Dictionary = building_value as Dictionary
+			if bool(building.get("is_base", false)):
+				continue
+			var cells: Array = building.get("cells", []) as Array
+			if cells.is_empty():
+				cells = [building.get("cell", NO_CELL)]
+			if cells.has(ahead_cell):
+				return building
+	return {}
 
 
 static func _center_distance_sq(cell: Vector2i, building: Dictionary) -> int:

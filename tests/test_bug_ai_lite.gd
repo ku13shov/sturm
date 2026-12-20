@@ -36,7 +36,8 @@ class FakeEnv:
 			"buildings": alive,
 			"occupied": occupied,
 			"is_passable": Callable(self, "passable"),
-			"cell_center_local": Callable(self, "center")
+			"cell_center_local": Callable(self, "center"),
+			"cell_of_local": Callable(self, "cell_of")
 		}
 
 	func passable(cell: Vector2i) -> bool:
@@ -192,9 +193,9 @@ func _spawn_dummy(position: Vector2, health: float) -> DummyBuilding:
 	return dummy
 
 
-func _spawn_ai_bug(cell: Vector2i, base_dummy: Node2D, fake: FakeEnv) -> GrayboxBug:
+func _spawn_ai_bug(cell: Vector2i, base_dummy: Node2D, fake: FakeEnv, enemy_id: int = 70) -> GrayboxBug:
 	var bug: GrayboxBug = BUG_SCENE.instantiate() as GrayboxBug
-	bug.enemy_id = 70
+	bug.enemy_id = enemy_id
 	bug.position = fake.center(cell)
 	get_tree().root.add_child(bug)
 	bug.target = base_dummy
@@ -300,3 +301,209 @@ func test_bug_does_not_take_cell_occupied_by_another_bug() -> void:
 	tower.queue_free()
 	base_dummy.queue_free()
 	await get_tree().process_frame
+
+
+static func _test_cell_world(cell: Vector2i) -> Vector2:
+	return Vector2(cell) * 32.0 + Vector2(16.0, 16.0)
+
+
+static func _test_cell_of(position: Vector2) -> Vector2i:
+	return Vector2i(floori(position.x / 32.0), floori(position.y / 32.0))
+
+
+func test_blocking_building_on_path_ahead_two_cells() -> void:
+	var bug_position: Vector2 = _test_cell_world(Vector2i(5, 5))
+	var path_points: Array[Vector2] = [bug_position, _test_cell_world(Vector2i(20, 5))]
+	var cell_of: Callable = Callable(self, "_test_cell_of")
+	var cell_7: Dictionary = _building(Vector2i(7, 5), 5.0, 4.0)
+	var cell_8: Dictionary = _building(Vector2i(8, 5), 5.0, 4.0)
+	var off_path: Dictionary = _building(Vector2i(7, 7), 5.0, 4.0)
+	var base_on_path: Dictionary = _building(Vector2i(7, 5), 0.0, 0.0, true)
+	assert(BugAiLite.blocking_building(bug_position, path_points, 0, [cell_8, cell_7], cell_of) == cell_7)
+	assert(BugAiLite.blocking_building(bug_position, path_points, 0, [cell_8], cell_of).is_empty())
+	assert(BugAiLite.blocking_building(bug_position, path_points, 0, [off_path], cell_of).is_empty())
+	assert(BugAiLite.blocking_building(bug_position, path_points, 0, [base_on_path], cell_of).is_empty())
+	# Ближняя клетка впереди: первое здание по ходу пути.
+	var cell_6: Dictionary = _building(Vector2i(6, 5), 5.0, 4.0)
+	assert(BugAiLite.blocking_building(bug_position, path_points, 0, [cell_7, cell_6], cell_of) == cell_6)
+
+
+func test_blocking_building_on_path_is_mandatory_target() -> void:
+	var fake: FakeEnv = FakeEnv.new()
+	var base_dummy: DummyBuilding = _spawn_dummy(fake.center(Vector2i(60, 5)), 1000.0)
+	var blocking_tower: DummyBuilding = _spawn_dummy(fake.center(Vector2i(7, 5)), 100.0)
+	var weak_tower: DummyBuilding = _spawn_dummy(fake.center(Vector2i(5, 7)), 3.0)
+	fake.buildings = [
+		{"node": blocking_tower, "cell": Vector2i(7, 5), "cells": [Vector2i(7, 5)], "defense": 50.0, "damage": 10.0, "is_base": false},
+		{"node": weak_tower, "cell": Vector2i(5, 7), "cells": [Vector2i(5, 7)], "defense": 0.0, "damage": 0.0, "is_base": false},
+		{"node": base_dummy, "cell": Vector2i(60, 5), "cells": [Vector2i(60, 5)], "defense": 25.0, "damage": 0.0, "is_base": true}
+	]
+	var bug: GrayboxBug = _spawn_ai_bug(Vector2i(5, 5), base_dummy, fake)
+	var base_path: Array[Vector2] = [fake.center(Vector2i(5, 5)), fake.center(Vector2i(20, 5))]
+	bug.set_path(base_path)
+	await get_tree().process_frame
+	var approached: bool = await _wait_until(func() -> bool: return bug.ai_state == GrayboxBug.AiState.APPROACH, 80)
+	assert(approached)
+	assert(bug.ai_target == blocking_tower)
+	assert(bug.ai_target_is_blocking)
+	var fighting: bool = await _wait_until(func() -> bool: return bug.ai_state == GrayboxBug.AiState.FIGHT, 300)
+	assert(fighting)
+	var hit: bool = await _wait_until(func() -> bool: return not blocking_tower.damage_calls.is_empty(), 200)
+	assert(hit)
+	assert(weak_tower.damage_calls.is_empty())
+	assert(bug.global_position.x < blocking_tower.global_position.x)
+	bug.queue_free()
+	blocking_tower.queue_free()
+	weak_tower.queue_free()
+	base_dummy.queue_free()
+	await get_tree().process_frame
+
+
+func test_base_goal_cell_picks_nearest_visible_edge_side() -> void:
+	var center: Vector2 = _test_cell_world(Vector2i(20, 20))
+	var candidates: Array = []
+	for dy: int in range(-1, 2):
+		for dx: int in range(-1, 2):
+			if dx != 0 or dy != 0:
+				candidates.append(Vector2i(20 + dx, 20 + dy))
+	var cell_world: Callable = Callable(self, "_test_cell_world")
+	var right: Vector2i = BugAiLite.base_goal_cell(Vector2i(30, 20), _test_cell_world(Vector2i(30, 20)), center + Vector2(40.0, 0.0), candidates, cell_world)
+	var left: Vector2i = BugAiLite.base_goal_cell(Vector2i(10, 20), _test_cell_world(Vector2i(10, 20)), center + Vector2(-40.0, 0.0), candidates, cell_world)
+	var top: Vector2i = BugAiLite.base_goal_cell(Vector2i(20, 10), _test_cell_world(Vector2i(20, 10)), center + Vector2(0.0, -40.0), candidates, cell_world)
+	var bottom: Vector2i = BugAiLite.base_goal_cell(Vector2i(20, 30), _test_cell_world(Vector2i(20, 30)), center + Vector2(0.0, 40.0), candidates, cell_world)
+	assert(right == Vector2i(21, 20))
+	assert(left == Vector2i(19, 20))
+	assert(top == Vector2i(20, 19))
+	assert(bottom == Vector2i(20, 21))
+	assert(BugAiLite.base_goal_cell(Vector2i(30, 20), center, center, [], cell_world) == BugAiLite.NO_CELL)
+
+
+func test_base_attack_edge_geometry() -> void:
+	var base: GrayboxBase = GrayboxBase.new()
+	base.position = Vector2(200.0, 300.0)
+	base.set_attack_edge_rect(Rect2(-40.0, -30.0, 80.0, 60.0))
+	assert(base.attack_edge_set)
+	assert(base.attack_edge_point_global(Vector2(400.0, 300.0)) == Vector2(240.0, 300.0))
+	assert(base.attack_edge_point_global(Vector2(0.0, 0.0)) == Vector2(160.0, 270.0))
+	assert(is_equal_approx(base.attack_edge_distance_global(Vector2(390.0, 300.0)), 150.0))
+	assert(is_equal_approx(base.attack_edge_distance_global(Vector2(0.0, 0.0)), Vector2(160.0, 270.0).distance_to(Vector2(0.0, 0.0))))
+	assert(is_equal_approx(base.attack_edge_distance_global(Vector2(210.0, 300.0)), 0.0))
+	base.free()
+
+
+func test_base_attack_edge_polygon_cuts_empty_corners() -> void:
+	var base: GrayboxBase = GrayboxBase.new()
+	base.position = Vector2.ZERO
+	base.set_attack_edge_rect(Rect2(-40.0, -60.0, 80.0, 90.0))
+	base.set_attack_edge_polygon(PackedVector2Array([Vector2(-10.0, -60.0), Vector2(10.0, -60.0), Vector2(40.0, -20.0), Vector2(40.0, 30.0), Vector2(-40.0, 30.0), Vector2(-40.0, -20.0)]))
+	# Точка над левым верхним углом прямоугольника: по прямоугольнику это 0 px, по контуру купол далеко.
+	var corner_point: Vector2 = Vector2(-38.0, -58.0)
+	assert(base.attack_edge_distance_global(corner_point) > 10.0)
+	assert(base.attack_edge_distance_global(Vector2(0.0, 0.0)) == 0.0)
+	assert(base.attack_edge_distance_global(Vector2(0.0, -74.0)) > 13.9 and base.attack_edge_distance_global(Vector2(0.0, -74.0)) < 14.1)
+	assert(base.attack_edge_point_global(Vector2(0.0, -74.0)).is_equal_approx(Vector2(0.0, -60.0)))
+	base.free()
+
+
+func test_base_footprint_diamond_differs_from_hull_and_falls_back() -> void:
+	var base: GrayboxBase = GrayboxBase.new()
+	base.position = Vector2(200.0, 300.0)
+	assert(not base.has_attack_footprint())
+	var hull: PackedVector2Array = PackedVector2Array([Vector2(0.0, -142.0), Vector2(60.0, 40.0), Vector2(-60.0, 40.0)])
+	base.set_attack_edge_rect(Rect2(-60.0, -142.0, 120.0, 182.0))
+	base.set_attack_edge_polygon(hull)
+	# Без ромба фолбэк на контур арта.
+	assert(is_equal_approx(base.attack_footprint_distance_global(Vector2(200.0, 100.0)), base.attack_edge_distance_global(Vector2(200.0, 100.0))))
+	assert(base.attack_footprint_point_global(Vector2(200.0, 100.0)).is_equal_approx(base.attack_edge_point_global(Vector2(200.0, 100.0))))
+	base.set_attack_footprint_polygon(PackedVector2Array([Vector2(0.0, -34.0), Vector2(66.0, 8.0), Vector2(0.0, 50.0), Vector2(-66.0, 8.0)]))
+	assert(base.has_attack_footprint())
+	# Сверху ромб (задний край на -34) дальше от точки, чем верхушка купола (-142).
+	var above: Vector2 = Vector2(200.0, 100.0)
+	assert(is_equal_approx(base.attack_footprint_distance_global(above), 166.0))
+	assert(is_equal_approx(base.attack_edge_distance_global(above), 58.0))
+	assert(base.attack_footprint_distance_global(above) > base.attack_edge_distance_global(above) + 100.0)
+	assert(base.attack_footprint_point_global(above).is_equal_approx(Vector2(200.0, 266.0)))
+	# Внутри ромба расстояние 0, ближайшая точка — сама точка.
+	var inside: Vector2 = Vector2(210.0, 305.0)
+	assert(is_equal_approx(base.attack_footprint_distance_global(inside), 0.0))
+	assert(base.attack_footprint_point_global(inside) == inside)
+	assert(is_equal_approx(base.attack_footprint_distance_global(Vector2(200.0, 350.0)), 0.0))
+	# Сбоку — боковой угол ромба.
+	var right: Vector2 = Vector2(400.0, 308.0)
+	assert(base.attack_footprint_point_global(right).is_equal_approx(Vector2(266.0, 308.0)))
+	assert(is_equal_approx(base.attack_footprint_distance_global(right), 134.0))
+	base.free()
+
+
+func test_melee_base_uses_footprint_and_ranged_keeps_hull() -> void:
+	var fake: FakeEnv = FakeEnv.new()
+	var base: GrayboxBase = GrayboxBase.new()
+	base.position = Vector2(500.0, 500.0)
+	base.set_attack_edge_rect(Rect2(-40.0, -60.0, 80.0, 90.0))
+	base.set_attack_edge_polygon(PackedVector2Array([Vector2(0.0, -60.0), Vector2(40.0, 30.0), Vector2(-40.0, 30.0)]))
+	base.set_attack_footprint_polygon(PackedVector2Array([Vector2(0.0, -34.0), Vector2(66.0, 8.0), Vector2(0.0, 50.0), Vector2(-66.0, 8.0)]))
+	var diamond_top: Vector2 = Vector2(500.0, 466.0)
+	var melee: GrayboxBug = _spawn_ai_bug(Vector2i(0, 0), base, fake)
+	melee.target = base
+	assert(melee.range_cells == 1)
+	# Точка внутри контура купола (до края арта 0 px), но в 14 px над ромбом: ближник уже достаёт.
+	melee.global_position = diamond_top + Vector2(0.0, -14.0)
+	assert(is_equal_approx(base.attack_edge_distance_global(melee.global_position), 0.0))
+	assert(melee._lite_base_in_reach())
+	assert(melee._lite_base_aim_global().is_equal_approx(diamond_top))
+	assert(melee._lite_base_walk_point().is_equal_approx(diamond_top))
+	# 15 px над ромбом: порог 14 px не пройден, хотя до края арта всё ещё 0 px.
+	melee.global_position = diamond_top + Vector2(0.0, -15.0)
+	assert(not melee._lite_base_in_reach())
+	# Сбоку ближник меряет до бокового угла ромба (566,508).
+	var diamond_right: Vector2 = Vector2(566.0, 508.0)
+	melee.global_position = diamond_right + Vector2(13.0, 0.0)
+	assert(melee._lite_base_in_reach())
+	assert(melee._lite_base_aim_global().is_equal_approx(diamond_right))
+
+	var eye: GrayboxBug = _spawn_ai_bug(Vector2i(0, 0), base, fake, 72)
+	eye.target = base
+	assert(eye.range_cells == 2)
+	# Дальник по-прежнему от контура арта: верхушка купола (500,440), дистанция 150 px.
+	var hull_top: Vector2 = Vector2(500.0, 440.0)
+	eye.global_position = hull_top + Vector2(0.0, -149.0)
+	assert(eye._lite_base_in_reach())
+	assert(eye._lite_base_aim_global().is_equal_approx(hull_top))
+	eye.global_position = hull_top + Vector2(0.0, -151.0)
+	assert(not eye._lite_base_in_reach())
+
+	melee.queue_free()
+	eye.queue_free()
+	await get_tree().process_frame
+	base.free()
+
+
+func test_lite_base_reach_from_visible_edge_for_melee_and_ranged() -> void:
+	var fake: FakeEnv = FakeEnv.new()
+	var base: GrayboxBase = GrayboxBase.new()
+	base.position = Vector2(500.0, 500.0)
+	base.set_attack_edge_rect(Rect2(-40.0, -30.0, 80.0, 60.0))
+	var edge_right: Vector2 = base.attack_edge_point_global(Vector2(900.0, 500.0))
+	var melee: GrayboxBug = _spawn_ai_bug(Vector2i(0, 0), base, fake)
+	melee.target = base
+	assert(melee.range_cells == 1)
+	melee.global_position = edge_right + Vector2(13.0, 0.0)
+	assert(melee._lite_base_in_reach())
+	assert(melee._lite_base_aim_global() == edge_right)
+	melee.global_position = edge_right + Vector2(15.0, 0.0)
+	assert(not melee._lite_base_in_reach())
+
+	var eye: GrayboxBug = _spawn_ai_bug(Vector2i(0, 0), base, fake, 72)
+	eye.target = base
+	assert(eye.range_cells == 2)
+	assert(is_equal_approx(eye.attack_reach(), 150.0))
+	eye.global_position = edge_right + Vector2(149.0, 0.0)
+	assert(eye._lite_base_in_reach())
+	assert(eye._lite_base_aim_global() == edge_right)
+	eye.global_position = edge_right + Vector2(151.0, 0.0)
+	assert(not eye._lite_base_in_reach())
+
+	melee.queue_free()
+	eye.queue_free()
+	await get_tree().process_frame
+	base.free()

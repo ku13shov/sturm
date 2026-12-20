@@ -293,6 +293,8 @@ var _current_wave_side_plan: Array = []
 var _current_wave_side_counts: Array[int] = []
 const COMMANDER_NEW_SIDE_LINE: String = "Внимание! Существа могут атаковать с нового направления."
 const SPAWN_MARGIN: float = 48.0
+## Разброс точки спавна волны как в оригинале (C.java:4247-4250): ±4096 при клетке 8192 = ±0.5 клетки по обеим осям.
+const WAVE_SPAWN_SPREAD_PX: float = MapGrid.CELL_SIZE * 0.5
 const BUG_TARGET_RADIUS: float = 90.0
 ## Уже выбранную башню жук не бросает, пока она в радиусе BUG_TARGET_RADIUS * BUG_TARGET_HOLD_FACTOR и не осталась
 ## позади него дальше чем на BUG_TARGET_HOLD_MARGIN (иначе на границе радиуса жук метался бы между башней и базой).
@@ -644,7 +646,7 @@ func _restore_enemy(enemy_data: Dictionary) -> bool:
 	enemy.set_target(base)
 	# Те же провайдеры, что у жуков при спавне: выбор цели, путь в обход скал и версия сетки.
 	enemy.set_target_provider(Callable(self, "_target_for_bug"))
-	enemy.set_path_provider(Callable(self, "_path_for_bug"))
+	enemy.set_path_provider(Callable(self, "_path_for_bug").bind(enemy))
 	enemy.set_grid_version_provider(Callable(self, "_grid_version"))
 	_apply_bug_ai_mode(enemy)
 	enemy.registered_with_wave = bool(enemy_data.get("registered_with_wave", false))
@@ -656,7 +658,9 @@ func _restore_enemy(enemy_data: Dictionary) -> bool:
 				var point_data: Dictionary = point_value as Dictionary
 				saved_path.append(Vector2(float(point_data.get("x", 0.0)), float(point_data.get("y", 0.0))))
 	if saved_path.is_empty():
-		saved_path = _path_to_base(enemy.position)
+		saved_path = _path_to_base(enemy.position, enemy)
+	elif GameBalance.BUG_AI_MODE == GameBalance.BUG_AI_MODE_LITE:
+		_base_goal_cell_for(enemy, _clamped_start_cell(enemy.position))
 	enemy.set_path(saved_path)
 	enemy.died.connect(_on_bug_died.bind(bool(enemy_data.get("registered_with_wave", false)), enemy))
 	enemies.add_child(enemy)
@@ -2201,6 +2205,20 @@ const ATTACK_AIM_INSIDE: float = 20.0
 const BASE_ART_HALF_WIDTH: float = 70.0
 const BASE_ART_TOP: float = 142.0
 const BASE_ART_BOTTOM: float = 51.0
+## Выпуклый контур видимого арта (купол модуля + основание L3), px от узла вида, по часовой стрелке. Замерен по непрозрачным пикселям:
+## купол сверху узкий (±16 на верхушке, ±67 на 50 px ниже), прямоугольник арта даёт пустые углы, из-за которых жуки сверху били с далека.
+const BASE_VISIBLE_HULL: Array[Vector2] = [
+	Vector2(-16.0, -142.0), Vector2(16.0, -142.0), Vector2(52.0, -127.0), Vector2(64.0, -112.0), Vector2(67.0, -90.0),
+	Vector2(66.0, 0.0), Vector2(65.0, 13.0), Vector2(54.0, 26.0), Vector2(46.0, 35.0), Vector2(37.0, 44.0), Vector2(13.0, 50.0),
+	Vector2(-13.0, 50.0), Vector2(-37.0, 44.0), Vector2(-46.0, 35.0), Vector2(-54.0, 26.0), Vector2(-65.0, 13.0),
+	Vector2(-66.0, 0.0), Vector2(-67.0, -90.0), Vector2(-64.0, -112.0), Vector2(-52.0, -127.0),
+]
+## Ромб площадки (земли) под базой, px от узла вида: верх, право, низ, лево по часовой.
+## Замерен по силуэту base_l3.webp (низ плоский на y=50, бока ±65.3 при y=6..13): центр (0,8), полудиагонали 66 и 42.
+## По нему ближники меряют дистанцию удара; сверху упираются в задний край (середина башни), а не в верхушку купола.
+const BASE_FOOTPRINT_DIAMOND: Array[Vector2] = [
+	Vector2(0.0, -34.0), Vector2(66.0, 8.0), Vector2(0.0, 50.0), Vector2(-66.0, 8.0),
+]
 ## Зона нажатия на базу: прямоугольник по арту, чуть меньше его (px от края арта).
 const BASE_HIT_INSET_SIDE: float = 6.0
 const BASE_HIT_INSET_TOP: float = 10.0
@@ -2251,27 +2269,54 @@ func _base_front_goal_cell() -> Vector2i:
 	for dy: int in 4:
 		for dx: int in [0, -1, 1, -2, 2, -3, 3]:
 			var candidate: Vector2i = Vector2i(center_x + dx, rect.end.y + dy)
-			if grid.is_valid_cell(candidate) and grid.is_walkable(candidate):
+			if grid.is_valid_cell(candidate) and _bug_path_cell_walkable(candidate):
 				return candidate
 	return Vector2i(center_x, rect.end.y)
 
-## Проходимая клетка вплотную к базе, ближайшая к start_cell: жук идёт к ближайшей стороне базы, а не всегда под неё.
-func _base_goal_cell_nearest(start_cell: Vector2i) -> Vector2i:
+## Видимый контур базы (арт без прозрачных полей) в координатах Entities.
+func _base_visible_rect() -> Rect2:
+	var art_center: Vector2 = base.position + GrayboxBase.VISUAL_OFFSET
+	return Rect2(art_center.x - BASE_ART_HALF_WIDTH, art_center.y - BASE_ART_TOP, BASE_ART_HALF_WIDTH * 2.0, BASE_ART_TOP + BASE_ART_BOTTOM)
+
+## Проходимая клетка вплотную к базе для пути жука: та, через которую путь от start_cell к ближайшей точке края базы
+## самый короткий (BugAiLite.base_goal_cell). Жук идёт к ближайшей стороне базы почти по прямой, а не под неё и не к угловой клетке.
+## Ближник (range_cells < 2) целится в ромб площадки, остальные — в видимый край арта. Клетка цели всегда вне блока базы и достижима.
+func _base_goal_cell_nearest(start_cell: Vector2i, bug: GrayboxBug = null) -> Vector2i:
 	var rect: Rect2i = _base_block_rect()
-	var best: Vector2i = Vector2i(-1, -1)
-	var best_score: int = 1000000000
+	var candidates: Array = []
 	for y: int in range(rect.position.y - 1, rect.end.y + 1):
 		for x: int in range(rect.position.x - 1, rect.end.x + 1):
 			var candidate: Vector2i = Vector2i(x, y)
-			if rect.has_point(candidate) or not grid.is_valid_cell(candidate) or not grid.is_walkable(candidate):
+			if rect.has_point(candidate) or not grid.is_valid_cell(candidate) or not _bug_path_cell_walkable(candidate):
 				continue
-			var delta: Vector2i = candidate - start_cell
-			var score: int = delta.x * delta.x + delta.y * delta.y
-			if score < best_score:
-				best_score = score
-				best = candidate
-	if best == Vector2i(-1, -1):
+			candidates.append(candidate)
+	if candidates.is_empty():
 		return _base_front_goal_cell()
+	var start_world: Vector2 = _slice_world_from_cell(start_cell)
+	var edge_world: Vector2
+	if bug != null and bug.range_cells < 2 and is_instance_valid(base):
+		edge_world = entities.to_local(base.attack_footprint_point_global(entities.to_global(start_world)))
+	else:
+		var visible: Rect2 = _base_visible_rect()
+		edge_world = Vector2(
+			clampf(start_world.x, visible.position.x, visible.end.x),
+			clampf(start_world.y, visible.position.y, visible.end.y)
+		)
+	var cell_world: Callable = Callable(self, "_slice_world_from_cell")
+	var best: Vector2i = BugAiLite.base_goal_cell(start_cell, start_world, edge_world, candidates, cell_world)
+	var ignore_buildings: bool = _bug_path_ignores_buildings()
+	if best == BugAiLite.NO_CELL:
+		return _base_front_goal_cell()
+	if navigation.find_path(start_cell, best, ignore_buildings).is_empty():
+		# Кандидат по геометрии отрезан скалами: выбираем лучший из реально достижимых от старта.
+		var reachable: Array = []
+		for candidate_value: Variant in candidates:
+			var candidate: Vector2i = candidate_value as Vector2i
+			if not navigation.find_path(start_cell, candidate, ignore_buildings).is_empty():
+				reachable.append(candidate)
+		best = BugAiLite.base_goal_cell(start_cell, start_world, edge_world, reachable, cell_world)
+		if best == BugAiLite.NO_CELL:
+			return _base_front_goal_cell()
 	return best
 
 func _occupy_base_cells() -> void:
@@ -2280,12 +2325,29 @@ func _occupy_base_cells() -> void:
 			grid.set_occupied(base_cell, true)
 	# Точка атаки жуков: внутри арта у лицевого края. Жук останавливается за 34 px до неё, то есть почти вплотную к основанию.
 	base.set_attack_front(Vector2(GrayboxBase.VISUAL_OFFSET.x, GrayboxBase.VISUAL_OFFSET.y + BASE_ART_BOTTOM - ATTACK_AIM_INSIDE))
+	# Видимый контур базы: ближники режима original_lite останавливаются у его края, а не у точки прицела внутри арта.
+	base.set_attack_edge_rect(Rect2(
+		GrayboxBase.VISUAL_OFFSET.x - BASE_ART_HALF_WIDTH,
+		GrayboxBase.VISUAL_OFFSET.y - BASE_ART_TOP,
+		BASE_ART_HALF_WIDTH * 2.0,
+		BASE_ART_TOP + BASE_ART_BOTTOM
+	))
+	var hull: PackedVector2Array = PackedVector2Array()
+	for hull_point: Vector2 in BASE_VISIBLE_HULL:
+		hull.append(GrayboxBase.VISUAL_OFFSET + hull_point)
+	base.set_attack_edge_polygon(hull)
+	# Ромб площадки: ближники бьют базу от земли (ромба), дальники остаются на контуре арта.
+	var footprint: PackedVector2Array = PackedVector2Array()
+	for footprint_point: Vector2 in BASE_FOOTPRINT_DIAMOND:
+		footprint.append(GrayboxBase.VISUAL_OFFSET + footprint_point)
+	base.set_attack_footprint_polygon(footprint)
 
 func _update_bug_depth_vs_base() -> void:
 	if not is_instance_valid(base):
 		return
 	var bp: Vector2 = base.global_position
 	var sc: float = base.get_global_transform().get_scale().y
+	var lite_mode: bool = GameBalance.BUG_AI_MODE == GameBalance.BUG_AI_MODE_LITE
 	for enemy_node: Node in get_tree().get_nodes_in_group("graybox_enemies"):
 		var enemy: GrayboxBug = enemy_node as GrayboxBug
 		if not is_instance_valid(enemy):
@@ -2293,8 +2355,17 @@ func _update_bug_depth_vs_base() -> void:
 		var d: Vector2 = enemy.global_position - bp
 		var behind: bool = d.y < 0.0 and d.y > -BASE_DEPTH_HEIGHT * sc and absf(d.x) < BASE_DEPTH_HALF_WIDTH * sc
 		var want: int = BUG_Z_BEHIND_BASE if behind else BUG_Z_NORMAL
-		if enemy.z_index != want:
-			enemy.z_index = want
+		var fighting_base: bool = lite_mode and enemy.ai_state == GrayboxBug.AiState.FIGHT and is_instance_valid(enemy.ai_target) and enemy.ai_target == enemy.ai_base and float(enemy.ai_target.get("health")) > 0.0
+		if fighting_base:
+			# Бой с базой: жук выбирается из-за неё на передний план (fade-in только при смене слоя).
+			want = BUG_Z_NORMAL
+		if enemy.z_index == want:
+			continue
+		if want == BUG_Z_BEHIND_BASE:
+			enemy.cancel_base_fade_in()
+		elif fighting_base and enemy.z_index == BUG_Z_BEHIND_BASE:
+			enemy.start_base_fade_in()
+		enemy.z_index = want
 
 func _process(_delta: float) -> void:
 	if not is_instance_valid(fps_label):
@@ -3759,6 +3830,29 @@ func _random_edge_spawn() -> Vector2:
 	var side: int = randi_range(0, 3)
 	return _edge_spawn_for_side(side, randf_range(-1.0, 1.0))
 
+## Детерминированный разброс точки спавна от сида волны и номера жука: ±0.5 клетки по X и Y.
+func _wave_spawn_offset(spawn_index: int) -> Vector2:
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = (wave_manager.wave_seed & 0x7fffffff) * 2654435761 + spawn_index * 40503 + 17
+	return Vector2(
+		rng.randf_range(-WAVE_SPAWN_SPREAD_PX, WAVE_SPAWN_SPREAD_PX),
+		rng.randf_range(-WAVE_SPAWN_SPREAD_PX, WAVE_SPAWN_SPREAD_PX)
+	)
+
+## Точка спавна жука волны: выбранная сторона (или активная в дебаге) плюс разброс.
+## В original_lite — детерминированный ±0.5 клетки по обеим осям; в classic — прежний веер ±60 px поперёк пути.
+func _wave_spawn_position(side: int, index_in_wave: int) -> Vector2:
+	var point: Vector2 = active_spawn_position
+	if debug_spawn_mode == 0 and side >= 0 and side < side_spawn_positions.size():
+		point = side_spawn_positions[side]
+	if GameBalance.BUG_AI_MODE == GameBalance.BUG_AI_MODE_LITE:
+		return point + _wave_spawn_offset(index_in_wave)
+	var to_base: Vector2 = base.position - point
+	var travel_direction: Vector2 = to_base.normalized() if to_base.length_squared() > 0.01 else Vector2.DOWN
+	var lateral_direction: Vector2 = Vector2(-travel_direction.y, travel_direction.x)
+	var lane_offset: float = float((index_in_wave % 5) - 2) * 30.0
+	return point + lateral_direction * lane_offset
+
 func _target_for_bug(world_position: Vector2, current_target: Node2D, bug: GrayboxBug = null) -> Node2D:
 	# The base has priority whenever it is inside the bug's interest radius.
 	# A secondary building is considered only when the base is still outside it.
@@ -3836,15 +3930,7 @@ func _target_for_bug(world_position: Vector2, current_target: Node2D, bug: Grayb
 
 func _spawn_bug(spawn_position: Vector2, is_wave_enemy: bool, enemy_id: int = 70, level: int = 0, is_boss: bool = false, spawn_side: int = -1) -> void:
 	if is_wave_enemy:
-		if debug_spawn_mode == 0 and spawn_side >= 0 and spawn_side < side_spawn_positions.size():
-			spawn_position = side_spawn_positions[spawn_side]
-		else:
-			spawn_position = active_spawn_position
-		var to_base: Vector2 = base.position - spawn_position
-		var travel_direction: Vector2 = to_base.normalized() if to_base.length_squared() > 0.01 else Vector2.DOWN
-		var lateral_direction: Vector2 = Vector2(-travel_direction.y, travel_direction.x)
-		var lane_offset: float = float((wave_manager.spawn_index % 5) - 2) * 30.0
-		spawn_position += lateral_direction * lane_offset
+		spawn_position = _wave_spawn_position(spawn_side, wave_manager.spawn_index)
 	var bug: GrayboxBug = BUG_SCENE.instantiate() as GrayboxBug
 	# spawn_position is in the same grid-local space as the navigation path and
 	# placed buildings. It must NOT be shifted by the presentation offset, or the
@@ -3857,10 +3943,10 @@ func _spawn_bug(spawn_position: Vector2, is_wave_enemy: bool, enemy_id: int = 70
 	bug.registered_with_wave = is_wave_enemy
 	bug.set_target(base)
 	bug.set_target_provider(Callable(self, "_target_for_bug"))
-	bug.set_path_provider(Callable(self, "_path_for_bug"))
+	bug.set_path_provider(Callable(self, "_path_for_bug").bind(bug))
 	bug.set_grid_version_provider(Callable(self, "_grid_version"))
 	_apply_bug_ai_mode(bug)
-	bug.set_path(_path_to_base(spawn_position))
+	bug.set_path(_path_to_base(spawn_position, bug))
 	bug.died.connect(_on_bug_died.bind(is_wave_enemy, bug))
 	enemies.add_child(bug)
 	if is_wave_enemy:
@@ -4086,27 +4172,54 @@ func _slice_world_from_cell(cell: Vector2i) -> Vector2:
 	var origin_y: float = -float(MapGrid.HEIGHT) * MapGrid.CELL_SIZE * 0.5
 	return Vector2(origin_x, origin_y) + Vector2(cell) * MapGrid.CELL_SIZE + Vector2(MapGrid.CELL_SIZE * 0.5, MapGrid.CELL_SIZE * 0.5)
 
-func _path_to_base(start_position: Vector2) -> Array[Vector2]:
+func _clamped_start_cell(position: Vector2) -> Vector2i:
+	var raw: Vector2i = _cell_from_position(position)
+	return Vector2i(clampi(raw.x, 0, MapGrid.WIDTH - 1), clampi(raw.y, 0, MapGrid.HEIGHT - 1))
+
+## Слой движения жука: in original_lite (и будущем original_full) путь к базе идёт только вокруг скал,
+## здания не искривляют маршрут; classic остаётся на старой сетке с обходом зданий.
+func _bug_path_ignores_buildings() -> bool:
+	return GameBalance.BUG_AI_MODE != GameBalance.BUG_AI_MODE_CLASSIC
+
+## Проходима ли клетка для слоя движения жука в текущем режиме.
+func _bug_path_cell_walkable(cell: Vector2i) -> bool:
+	if not grid.is_valid_cell(cell):
+		return false
+	if _bug_path_ignores_buildings():
+		return grid.is_walkable_ignoring_buildings(cell)
+	return grid.is_walkable(cell)
+
+## Клетка цели у базы: classic — лицо базы, original_lite — ближайшая сторона, выбранная один раз на жука.
+## В original_lite здание на клетке цели не повод её менять: оно станет блокирующим и будет разбито.
+## Цель выбирается заново, только если клетку заняла скала (ядро/буфер) или она внутри блока базы.
+func _base_goal_cell_for(bug: GrayboxBug, start_cell: Vector2i) -> Vector2i:
+	if GameBalance.BUG_AI_MODE != GameBalance.BUG_AI_MODE_LITE:
+		return _base_front_goal_cell()
+	if bug != null and bug.base_goal_cell != BugAiLite.NO_CELL:
+		var saved: Vector2i = bug.base_goal_cell
+		if _bug_path_cell_walkable(saved) and not _base_block_rect().has_point(saved):
+			return saved
+		bug.base_goal_cell = BugAiLite.NO_CELL
+	var chosen: Vector2i = _base_goal_cell_nearest(start_cell, bug)
+	if bug != null:
+		bug.base_goal_cell = chosen
+	return chosen
+
+func _path_to_base(start_position: Vector2, bug: GrayboxBug = null) -> Array[Vector2]:
 	# Wave enemies spawn just outside the grid. Clamp the navigation start to
 	# the nearest valid edge cell so A* can build an entry route around rocks.
-	var raw_start_cell: Vector2i = _cell_from_position(start_position)
-	var start_cell: Vector2i = Vector2i(
-		clampi(raw_start_cell.x, 0, MapGrid.WIDTH - 1),
-		clampi(raw_start_cell.y, 0, MapGrid.HEIGHT - 1)
-	)
-	var base_cell: Vector2i = _cell_from_position(base.position)
-	var goal_cell: Vector2i = _base_front_goal_cell()
-	if GameBalance.BUG_AI_MODE == GameBalance.BUG_AI_MODE_LITE:
-		goal_cell = _base_goal_cell_nearest(start_cell)
-	var cell_path: Array[Vector2i] = navigation.find_path(start_cell, goal_cell)
+	var start_cell: Vector2i = _clamped_start_cell(start_position)
+	var goal_cell: Vector2i = _base_goal_cell_for(bug, start_cell)
+	var ignore_buildings: bool = _bug_path_ignores_buildings()
+	var cell_path: Array[Vector2i] = navigation.find_path(start_cell, goal_cell, ignore_buildings)
 	var world_path: Array[Vector2] = []
 	for cell: Vector2i in cell_path:
 		world_path.append(_slice_world_from_cell(cell))
-	return _smooth_world_path(start_position, world_path)
+	return _smooth_world_path(start_position, world_path, ignore_buildings)
 
 ## Выпрямляет путь по сетке: оставляет только те точки, между которыми есть прямая видимость по проходимым клеткам.
 ## Поиск в ширину по 8 направлениям даёт крюки далеко от прямой, а так жук идёт к углу базы почти по прямой.
-func _smooth_world_path(start_position: Vector2, path: Array[Vector2]) -> Array[Vector2]:
+func _smooth_world_path(start_position: Vector2, path: Array[Vector2], buildings_passable: bool = false) -> Array[Vector2]:
 	if path.size() < 3:
 		return path
 	var smoothed: Array[Vector2] = []
@@ -4116,7 +4229,7 @@ func _smooth_world_path(start_position: Vector2, path: Array[Vector2]) -> Array[
 		var far: int = i
 		var j: int = mini(path.size() - 1, i + 40)
 		while j > i:
-			if _line_walkable(anchor, path[j]):
+			if _line_walkable(anchor, path[j], buildings_passable):
 				far = j
 				break
 			j -= 1
@@ -4126,7 +4239,7 @@ func _smooth_world_path(start_position: Vector2, path: Array[Vector2]) -> Array[
 	return smoothed
 
 ## Прямая между точками проходит только по проходимым клеткам (с запасом 12 px вбок на ширину жука).
-func _line_walkable(from_point: Vector2, to_point: Vector2) -> bool:
+func _line_walkable(from_point: Vector2, to_point: Vector2, buildings_passable: bool = false) -> bool:
 	var delta: Vector2 = to_point - from_point
 	var length: float = delta.length()
 	if length < 1.0:
@@ -4138,8 +4251,10 @@ func _line_walkable(from_point: Vector2, to_point: Vector2) -> bool:
 		var point: Vector2 = from_point + direction * minf(float(s) * 8.0, length)
 		for offset: Vector2 in [Vector2.ZERO, side, -side]:
 			var cell: Vector2i = _cell_from_position(point + offset)
-			if grid.is_valid_cell(cell) and not grid.is_walkable(cell):
-				return false
+			if grid.is_valid_cell(cell):
+				var walkable: bool = grid.is_walkable_ignoring_buildings(cell) if buildings_passable else grid.is_walkable(cell)
+				if not walkable:
+					return false
 	return true
 
 ## Сколько клеток вокруг здания искать проходимую клетку для подхода (клетки зданий с зазором заняты).
@@ -4153,23 +4268,20 @@ func _grid_version() -> int:
 ## База: путь к клетке у базы. Здание: путь до ближайшей проходимой клетки рядом с ним, со стороны жука;
 ## дальше жук идёт к зданию напрямую. Пустой массив значит «идти напрямую»: прямая видимость свободна,
 ## либо пути нет (редкий случай, тогда жук идёт по прямой, как раньше).
-func _path_for_bug(from_global_position: Vector2, target_node: Node2D) -> Array[Vector2]:
+func _path_for_bug(from_global_position: Vector2, target_node: Node2D, bug: GrayboxBug = null) -> Array[Vector2]:
 	var start_position: Vector2 = entities.to_local(from_global_position)
 	if not (target_node is GrayboxTower) or not is_instance_valid(target_node):
-		return _path_to_base(start_position)
-	var raw_start_cell: Vector2i = _cell_from_position(start_position)
-	var start_cell: Vector2i = Vector2i(
-		clampi(raw_start_cell.x, 0, MapGrid.WIDTH - 1),
-		clampi(raw_start_cell.y, 0, MapGrid.HEIGHT - 1)
-	)
+		return _path_to_base(start_position, bug)
+	var start_cell: Vector2i = _clamped_start_cell(start_position)
+	var ignore_buildings: bool = _bug_path_ignores_buildings()
 	var target_cell: Vector2i = _cell_from_position(entities.to_local(target_node.global_position))
-	var goal_cell: Vector2i = navigation.nearest_walkable_cell(target_cell, BUG_TOWER_APPROACH_RADIUS, start_cell)
+	var goal_cell: Vector2i = navigation.nearest_walkable_cell(target_cell, BUG_TOWER_APPROACH_RADIUS, start_cell, ignore_buildings)
 	var world_path: Array[Vector2] = []
 	if goal_cell == Vector2i(-1, -1):
 		return world_path
-	if navigation.has_line_of_sight(start_cell, goal_cell):
+	if navigation.has_line_of_sight(start_cell, goal_cell, ignore_buildings):
 		return world_path
-	for cell: Vector2i in navigation.find_path(start_cell, goal_cell):
+	for cell: Vector2i in navigation.find_path(start_cell, goal_cell, ignore_buildings):
 		world_path.append(_slice_world_from_cell(cell))
 	return world_path
 
@@ -4242,7 +4354,7 @@ func _bug_ai_buildings() -> Array:
 	return result
 
 func _bug_ai_cell_passable(cell: Vector2i) -> bool:
-	return grid.is_valid_cell(cell) and grid.is_walkable(cell)
+	return _bug_path_cell_walkable(cell)
 
 ## Данные для BugAiLite: клетка жука, здания, клетки других жуков и их целей, проходимость и центр клетки.
 func _bug_ai_env(bug: GrayboxBug) -> Dictionary:
@@ -4263,7 +4375,8 @@ func _bug_ai_env(bug: GrayboxBug) -> Dictionary:
 		"buildings": _bug_ai_buildings(),
 		"occupied": occupied,
 		"is_passable": Callable(self, "_bug_ai_cell_passable"),
-		"cell_center_local": Callable(self, "_slice_world_from_cell")
+		"cell_center_local": Callable(self, "_slice_world_from_cell"),
+		"cell_of_local": Callable(self, "_cell_from_position")
 	}
 
 ## Путь жука к клетке атаки в рамке entities. Пустой массив: прямая видимость свободна (идти напрямую).
@@ -4275,22 +4388,23 @@ func _bug_ai_attack_path(from_global_position: Vector2, goal_cell: Vector2i) -> 
 		clampi(raw_start_cell.x, 0, MapGrid.WIDTH - 1),
 		clampi(raw_start_cell.y, 0, MapGrid.HEIGHT - 1)
 	)
+	var ignore_buildings: bool = _bug_path_ignores_buildings()
 	var world_path: Array[Vector2] = []
 	if start_cell == goal_cell:
 		return world_path
 	# Клетка атаки может лежать в зазоре здания (на сетке занят). Идём до ближайшей проходимой, остаток жук проходит напрямую.
 	var walk_goal: Vector2i = goal_cell
 	if not _bug_ai_cell_passable(walk_goal):
-		walk_goal = navigation.nearest_walkable_cell(goal_cell, 3, start_cell)
+		walk_goal = navigation.nearest_walkable_cell(goal_cell, 3, start_cell, ignore_buildings)
 		if walk_goal == Vector2i(-1, -1):
 			return null
 	if not _bug_ai_cell_passable(start_cell):
-		start_cell = navigation.nearest_walkable_cell(start_cell, 3, walk_goal)
+		start_cell = navigation.nearest_walkable_cell(start_cell, 3, walk_goal, ignore_buildings)
 		if start_cell == Vector2i(-1, -1):
 			return world_path
-	if start_cell == walk_goal or navigation.has_line_of_sight(start_cell, walk_goal):
+	if start_cell == walk_goal or navigation.has_line_of_sight(start_cell, walk_goal, ignore_buildings):
 		return world_path
-	var cell_path: Array[Vector2i] = navigation.find_path(start_cell, walk_goal)
+	var cell_path: Array[Vector2i] = navigation.find_path(start_cell, walk_goal, ignore_buildings)
 	if cell_path.is_empty():
 		return null
 	for cell: Vector2i in cell_path:

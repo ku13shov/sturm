@@ -77,7 +77,11 @@ var ai_attack_path_provider: Callable
 var ai_state: int = AiState.WALK
 var ai_base: Node2D
 var ai_target: Node2D
+## Текущая цель — блокирующее здание на пути: бьём именно его, пока идёт бой (или таймер 2-4 с).
+var ai_target_is_blocking: bool = false
 var ai_attack_cell: Vector2i = BugAiLite.NO_CELL
+## Выбранная на спавне клетка цели у базы (original_lite): путь к базе всегда идёт к ней и не прыгает по сторонам.
+var base_goal_cell: Vector2i = BugAiLite.NO_CELL
 var ai_base_priority: bool = false
 var ai_debug_log: bool = false
 var ai_rng: RandomNumberGenerator = RandomNumberGenerator.new()
@@ -93,6 +97,9 @@ var _ai_ignore_timer: float = 0.0
 const AI_IGNORE_SEC: float = 5.0
 ## Жук считается дошедшим до клетки атаки, когда он в пределах этого отклонения от её центра (единицы карты).
 const AI_ARRIVE_TOLERANCE: float = 14.0
+## Сколько секунд жук проявляется из прозрачности, когда в бою с базой выбирается из-за неё на передний план.
+const BASE_FADE_IN_SEC: float = 0.2
+var _base_fade_remaining: float = 0.0
 
 func _apply_profile_stats() -> void:
 	profile = GameBalance.ENEMY_PROFILES.get(enemy_id, GameBalance.ENEMY_PROFILES[70]) as Dictionary
@@ -172,6 +179,22 @@ func _ready() -> void:
 	health_bar.value = health
 	health_bar.visible = false
 	health_changed.emit(health, max_health)
+
+## Появление из прозрачности при выходе из-за базы в бой (короткий fade-in, без новых узлов).
+func start_base_fade_in() -> void:
+	_base_fade_remaining = BASE_FADE_IN_SEC
+	modulate.a = 0.0
+
+## Возврат за базу без анимации: сразу полностью видим (и снова скрыт ею по z).
+func cancel_base_fade_in() -> void:
+	_base_fade_remaining = 0.0
+	modulate.a = 1.0
+
+func _tick_base_fade(delta: float) -> void:
+	if _base_fade_remaining <= 0.0:
+		return
+	_base_fade_remaining = maxf(_base_fade_remaining - delta, 0.0)
+	modulate.a = 1.0 - _base_fade_remaining / BASE_FADE_IN_SEC
 
 ## Масштаб карты (зум): родитель жука масштабируется, а CharacterBody2D двигается
 ## в глобальных пикселях. Все скорости и дистанции считаем в единицах карты и
@@ -344,6 +367,7 @@ func _target_is_alive() -> bool:
 	return float(target.get("health")) > 0.0
 
 func _physics_process(delta: float) -> void:
+	_tick_base_fade(delta)
 	attack_animation_remaining = maxf(attack_animation_remaining - delta, 0.0)
 	if secondary_target_engaged and not _target_is_alive():
 		# A destroyed diversion must never leave the bug idle.
@@ -416,6 +440,10 @@ func _steer_to(destination: Vector2, delta: float) -> void:
 		var other_bug: GrayboxBug = other_node as GrayboxBug
 		if not is_instance_valid(other_bug) or other_bug == self:
 			continue
+		# В original_lite дерущийся жук стоит на месте: не отталкиваем от него идущих, иначе подошедший к базе
+		# не может встать рядом с уже дерущимися и отскакивает назад (разворот у края).
+		if ai_env_provider.is_valid() and other_bug.ai_state == AiState.FIGHT:
+			continue
 		var offset: Vector2 = global_position - other_bug.global_position
 		var distance: float = offset.length() / map_zoom_scale
 		if distance > 0.01 and distance < 34.0:
@@ -440,6 +468,7 @@ func enable_ai_lite(env_provider: Callable, attack_path_provider: Callable, base
 	ai_base_priority = base_priority
 	ai_debug_log = debug_log
 	ai_base = target
+	ai_target_is_blocking = false
 	ai_rng.randomize()
 	# Разброс на жука, чтобы проверки окна не совпадали по кадрам.
 	_ai_scan_timer = ai_rng.randf() * BugAiLite.SCAN_INTERVAL_SEC
@@ -494,25 +523,94 @@ func _lite_process(delta: float) -> void:
 		_:
 			_lite_fight(delta)
 
-## WALK: путь к базе как в classic, но цель не меняется. Раз в 0.25 с проверка окна 7x7.
+## WALK: путь к базе идёт только вокруг скал, здания его не искривляют (слой движения original_lite).
+## Раз в 0.25 с: сначала блокирующее здание на пути впереди (обязательная цель), затем окно 7x7.
 func _lite_walk(delta: float) -> void:
 	if not _ai_base_alive():
 		velocity = Vector2.ZERO
 		return
 	target = ai_base
-	_ai_scan_timer -= delta
-	if _ai_scan_timer <= 0.0 and _ai_blocked_timer <= 0.0:
-		_ai_scan_timer = BugAiLite.SCAN_INTERVAL_SEC + ai_rng.randf_range(-0.03, 0.03)
-		if _ai_try_start_approach():
-			return
 	_refresh_path_for_target()
 	_refresh_path_if_stale()
-	var aim_position: Vector2 = _aim_global()
-	if global_position.distance_to(aim_position) / map_scale() <= attack_reach():
-		# Страховка: дошли до базы по прямой, а клетку атаки взять не вышло. Бьём базу, не стоим без дела.
+	_ai_scan_timer -= delta
+	if _ai_scan_timer <= 0.0:
+		_ai_scan_timer = BugAiLite.SCAN_INTERVAL_SEC + ai_rng.randf_range(-0.03, 0.03)
+		var blocking_result: int = _ai_try_start_blocking()
+		if blocking_result == 1:
+			return
+		if blocking_result == 2:
+			velocity = velocity.move_toward(Vector2.ZERO, MOVEMENT_DECELERATION * map_scale() * delta)
+			_update_visual_direction()
+			return
+		if _ai_blocked_timer <= 0.0 and _ai_try_start_approach():
+			return
+	if _lite_base_in_reach():
+		# Дошли до базы: бьём. Ближник стоит у видимого края базы, дальник на своей дистанции от края.
 		_ai_begin_fight(ai_base)
 		return
-	_walk_step(aim_position, delta)
+	_walk_step(_lite_base_walk_point(), delta)
+
+## Точка прицела лежит внутри арта у лицевой стороны, и жук с боковой стороны шёл бы поперёк базы.
+## Поэтому в original_lite все жуки идут к ближайшей точке края базы; classic остаётся на attack_aim_global.
+func _lite_base_edge_active() -> bool:
+	return is_instance_valid(ai_base) and (ai_base is GrayboxBase) and (ai_base as GrayboxBase).attack_edge_set
+
+## Ромб площадки под базой: ближники меряют дистанцию удара и точку подхода по нему.
+func _lite_base_footprint_active() -> bool:
+	return is_instance_valid(ai_base) and (ai_base is GrayboxBase) and (ai_base as GrayboxBase).has_attack_footprint()
+
+## Точка, к которой жук идёт после конца пути к базе: ближник к ромбу площадки, дальник к видимому краю арта.
+func _lite_base_walk_point() -> Vector2:
+	if range_cells < 2 and _lite_base_footprint_active():
+		return (ai_base as GrayboxBase).attack_footprint_point_global(global_position)
+	if _lite_base_edge_active():
+		return (ai_base as GrayboxBase).attack_edge_point_global(global_position)
+	return _aim_global()
+
+## Точка прицела выстрела/удара по базе: ближник бьёт по ромбу площадки, дальник — по краю арта с его стороны.
+func _lite_base_aim_global() -> Vector2:
+	if range_cells < 2 and _lite_base_footprint_active():
+		return (ai_base as GrayboxBase).attack_footprint_point_global(global_position)
+	if _lite_base_edge_active():
+		return (ai_base as GrayboxBase).attack_edge_point_global(global_position)
+	return _aim_global()
+
+## Жук достаёт базу: ближник (range_cells < 2) на расстоянии BASE_ATTACK_GAP от ромба площадки,
+## остальные на attack_reach от видимого края арта.
+func _lite_base_in_reach() -> bool:
+	if not is_instance_valid(ai_base):
+		return false
+	if range_cells < 2 and _lite_base_footprint_active():
+		return (ai_base as GrayboxBase).attack_footprint_distance_global(global_position) / map_scale() <= BugAiLite.BASE_ATTACK_GAP
+	if _lite_base_edge_active():
+		var edge_distance: float = (ai_base as GrayboxBase).attack_edge_distance_global(global_position) / map_scale()
+		if range_cells < 2:
+			return edge_distance <= BugAiLite.BASE_ATTACK_GAP
+		return edge_distance <= attack_reach()
+	return global_position.distance_to(ai_base.global_position) / map_scale() <= attack_reach()
+
+## Дальник в текущем броске радиуса: останавливается и стреляет с attack_reach() от здания.
+func _ai_is_ranged_now() -> bool:
+	return is_ranged_attacker() and range_cells >= 2
+
+## Блокирующее здание на клетках пути впереди.
+## 0 — нет, 1 — перешли в APPROACH к нему, 2 — оно есть, но подойти нельзя (стоим, сквозь не идём).
+func _ai_try_start_blocking() -> int:
+	if path_points.is_empty():
+		return 0
+	var env: Dictionary = _ai_env()
+	if env.is_empty():
+		return 0
+	var cell_of: Callable = env.get("cell_of_local", Callable()) as Callable
+	if not cell_of.is_valid():
+		return 0
+	var buildings: Array = env.get("buildings", []) as Array
+	var blocking: Dictionary = BugAiLite.blocking_building(position, path_points, path_index, buildings, cell_of)
+	if blocking.is_empty():
+		return 0
+	if _ai_start_building_approach(blocking, env, true):
+		return 1
+	return 2
 
 ## Выбирает здание и клетку атаки в окне. true, если жук перешёл в APPROACH.
 func _ai_try_start_approach() -> bool:
@@ -533,12 +631,42 @@ func _ai_try_start_approach() -> bool:
 		# Клетка у края прямоугольника базы нарисованной базе не соответствует, жук бил бы слишком далеко.
 		return false
 	var attack_cell: Vector2i = choice["cell"] as Vector2i
+	if _ai_is_ranged_now():
+		attack_cell = BugAiLite.NO_CELL
+	return _ai_start_building_approach(building, env, false, attack_cell)
+
+## APPROACH к зданию: путь к клетке атаки у ближника или к центру здания у дальника (останавливается на attack_reach).
+## forced = true для блокирующего здания: оно приоритетнее окна, а дальник не занимает клетку атаки.
+func _ai_start_building_approach(building: Dictionary, env: Dictionary, forced: bool, chosen_attack_cell: Vector2i = BugAiLite.NO_CELL) -> bool:
 	var node: Node2D = building.get("node") as Node2D
 	if not is_instance_valid(node):
 		return false
+	var ranged_now: bool = _ai_is_ranged_now()
+	var attack_cell: Vector2i = BugAiLite.NO_CELL
+	var path_goal_cell: Vector2i = BugAiLite.NO_CELL
+	if ranged_now:
+		path_goal_cell = building.get("cell", BugAiLite.NO_CELL) as Vector2i
+		if path_goal_cell == BugAiLite.NO_CELL:
+			return false
+	else:
+		var bug_cell: Vector2i = env.get("bug_cell", BugAiLite.NO_CELL) as Vector2i
+		var passable: Callable = env.get("is_passable", Callable()) as Callable
+		var reach: int = _ai_reach_cells()
+		attack_cell = chosen_attack_cell
+		if attack_cell == BugAiLite.NO_CELL:
+			var occupied: Array = env.get("occupied", []) as Array
+			var bodies: Array = []
+			for other_value: Variant in env.get("buildings", []) as Array:
+				bodies.append_array((other_value as Dictionary).get("cells", []) as Array)
+			attack_cell = BugAiLite.pick_attack_cell(bug_cell, building, reach, passable, occupied, bodies)
+			if attack_cell == BugAiLite.NO_CELL and forced:
+				attack_cell = BugAiLite.pick_attack_cell(bug_cell, building, reach, passable, [], bodies)
+		if attack_cell == BugAiLite.NO_CELL:
+			return false
+		path_goal_cell = attack_cell
 	var path_result: Variant = []
 	if ai_attack_path_provider.is_valid():
-		path_result = ai_attack_path_provider.call(global_position, attack_cell)
+		path_result = ai_attack_path_provider.call(global_position, path_goal_cell)
 	if not (path_result is Array):
 		# Пути к клетке нет: не дёргаем поиск пути каждые 0.25 с.
 		_ai_blocked_timer = 1.0
@@ -553,12 +681,13 @@ func _ai_try_start_approach() -> bool:
 	_ai_skip_path_start_if_behind()
 	var cell_center: Callable = env.get("cell_center_local", Callable()) as Callable
 	if cell_center.is_valid():
-		_ai_attack_dest_local = cell_center.call(attack_cell) as Vector2
+		_ai_attack_dest_local = cell_center.call(path_goal_cell) as Vector2
 	elif not new_points.is_empty():
 		_ai_attack_dest_local = new_points[new_points.size() - 1]
 	ai_target = node
 	ai_attack_cell = attack_cell
-	_ai_approach_reach = reach
+	ai_target_is_blocking = forced
+	_ai_approach_reach = _ai_reach_cells()
 	_ai_approach_elapsed = 0.0
 	_ai_scan_timer = BugAiLite.SCAN_INTERVAL_SEC
 	_ai_set_state(AiState.APPROACH)
@@ -573,7 +702,9 @@ func _ai_skip_path_start_if_behind() -> void:
 	if here.distance_to(path_points[1]) <= path_points[0].distance_to(path_points[1]):
 		path_index = 1
 
-## APPROACH: идём к клетке атаки. Цель погибла, клетку заняли или вышло время: назад в WALK с повторной проверкой окна.
+## APPROACH: идём к клетке атаки (ближник) или на дистанцию attack_reach (дальник).
+## Цель погибла, клетку заняли или вышло время: назад в WALK с повторной проверкой окна.
+## Если на пути впереди появилось другое блокирующее здание — переключаемся на него.
 func _lite_approach(delta: float) -> void:
 	if not _ai_target_alive():
 		_ai_return_to_walk(true)
@@ -586,17 +717,39 @@ func _lite_approach(delta: float) -> void:
 	_ai_scan_timer -= delta
 	if _ai_scan_timer <= 0.0:
 		_ai_scan_timer = BugAiLite.SCAN_INTERVAL_SEC
-		var occupied: Array = _ai_env().get("occupied", []) as Array
-		if occupied.has(ai_attack_cell):
-			_ai_return_to_walk(true)
-			return
+		var env: Dictionary = _ai_env()
+		if not env.is_empty():
+			var cell_of: Callable = env.get("cell_of_local", Callable()) as Callable
+			if cell_of.is_valid() and not path_points.is_empty():
+				var blocking: Dictionary = BugAiLite.blocking_building(position, path_points, path_index, env.get("buildings", []) as Array, cell_of)
+				if not blocking.is_empty():
+					var blocking_node: Node2D = blocking.get("node") as Node2D
+					if is_instance_valid(blocking_node) and blocking_node != ai_target:
+						if _ai_start_building_approach(blocking, env, true):
+							return
+						velocity = velocity.move_toward(Vector2.ZERO, MOVEMENT_DECELERATION * map_scale() * delta)
+						_update_visual_direction()
+						return
+			if ai_attack_cell != BugAiLite.NO_CELL:
+				var occupied: Array = env.get("occupied", []) as Array
+				if occupied.has(ai_attack_cell):
+					_ai_return_to_walk(true)
+					return
 	var frame: Node2D = get_parent() as Node2D
-	var here_local: Vector2 = frame.to_local(global_position) if frame != null else global_position
-	var offset: Vector2 = here_local - _ai_attack_dest_local
-	if maxf(absf(offset.x), absf(offset.y)) <= AI_ARRIVE_TOLERANCE:
-		_ai_begin_fight(ai_target)
-		return
+	var ranged_building: bool = _ai_is_ranged_now() and not (ai_target is GrayboxBase)
+	if ranged_building:
+		if global_position.distance_to(ai_target.global_position) / map_scale() <= attack_reach():
+			_ai_begin_fight(ai_target)
+			return
+	else:
+		var here_local: Vector2 = frame.to_local(global_position) if frame != null else global_position
+		var offset: Vector2 = here_local - _ai_attack_dest_local
+		if maxf(absf(offset.x), absf(offset.y)) <= AI_ARRIVE_TOLERANCE:
+			_ai_begin_fight(ai_target)
+			return
 	var dest_global: Vector2 = frame.to_global(_ai_attack_dest_local) if frame != null else _ai_attack_dest_local
+	if ranged_building:
+		dest_global = ai_target.global_position
 	var destination: Vector2 = dest_global
 	if path_index < path_points.size():
 		destination = _path_point_to_global(path_index)
@@ -607,6 +760,8 @@ func _lite_approach(delta: float) -> void:
 
 func _ai_begin_fight(node: Node2D) -> void:
 	ai_target = node
+	if node == ai_base:
+		ai_target_is_blocking = false
 	_ai_fight_remaining = BugAiLite.roll_fight_duration(ai_rng)
 	_ai_set_state(AiState.FIGHT)
 
@@ -627,24 +782,55 @@ func _lite_fight_shot() -> void:
 	var bug_cell: Vector2i = env.get("bug_cell", BugAiLite.NO_CELL) as Vector2i
 	var buildings: Array = env.get("buildings", []) as Array
 	var reach: int = maxi(_ai_approach_reach, _ai_reach_cells())
-	var in_reach: Array = BugAiLite.buildings_in_reach(bug_cell, buildings, reach)
-	var chosen: Dictionary = BugAiLite.pick_weakest(in_reach, bug_cell, ai_base_priority)
+	var ranged_now: bool = _ai_is_ranged_now()
 	var node: Node2D = null
 	var cells_away: int = 1
-	if not chosen.is_empty():
-		node = chosen.get("node") as Node2D
-		cells_away = BugAiLite.cell_distance(bug_cell, chosen)
-	if not is_instance_valid(node) and _ai_base_alive():
-		# Страховка для базы: по клеткам не достаём, но по точке прицела в радиусе удара.
-		target = ai_base
-		if global_position.distance_to(_aim_global()) / map_scale() <= attack_reach():
-			node = ai_base
+	if ai_target_is_blocking:
+		if is_instance_valid(ai_target) and float(ai_target.get("health")) > 0.0:
+			node = ai_target
+			for building_value: Variant in buildings:
+				var building: Dictionary = building_value as Dictionary
+				if building.get("node") == ai_target:
+					cells_away = BugAiLite.cell_distance(bug_cell, building)
+					break
+		else:
+			ai_target_is_blocking = false
+	if not is_instance_valid(node):
+		var chosen: Dictionary = {}
+		if ranged_now:
+			var ranged_in_reach: Array = []
+			for building_value: Variant in buildings:
+				var building: Dictionary = building_value as Dictionary
+				if bool(building.get("is_base", false)):
+					if _lite_base_in_reach():
+						ranged_in_reach.append(building)
+					continue
+				var building_node: Node2D = building.get("node") as Node2D
+				if is_instance_valid(building_node) and global_position.distance_to(building_node.global_position) / map_scale() <= attack_reach():
+					ranged_in_reach.append(building)
+			chosen = BugAiLite.pick_weakest(ranged_in_reach, bug_cell, ai_base_priority)
+			cells_away = 2
+		else:
+			var in_reach: Array = []
+			for building_value: Variant in BugAiLite.buildings_in_reach(bug_cell, buildings, reach):
+				var building: Dictionary = building_value as Dictionary
+				if bool(building.get("is_base", false)) and not _lite_base_in_reach():
+					continue
+				in_reach.append(building)
+			chosen = BugAiLite.pick_weakest(in_reach, bug_cell, ai_base_priority)
+			if not chosen.is_empty():
+				cells_away = BugAiLite.cell_distance(bug_cell, chosen)
+		if not chosen.is_empty():
+			node = chosen.get("node") as Node2D
+	if not is_instance_valid(node) and _ai_base_alive() and _lite_base_in_reach():
+		# Страховка для базы: по клеткам не достаём, но по расстоянию до края/точки прицела в радиусе удара.
+		node = ai_base
 	if not is_instance_valid(node):
 		_ai_fight_remaining = 0.0
 		return
 	ai_target = node
 	target = node
-	var aim_position: Vector2 = _aim_global()
+	var aim_position: Vector2 = _lite_base_aim_global() if node is GrayboxBase else _aim_global()
 	if is_ranged_attacker() and (range_cells >= 2 or cells_away > 1):
 		_fire_projectile(aim_position)
 	else:
@@ -663,9 +849,13 @@ func _ai_after_fight() -> void:
 
 func _ai_return_to_walk(rescan_now: bool) -> void:
 	ai_target = null
+	ai_target_is_blocking = false
 	ai_attack_cell = BugAiLite.NO_CELL
 	target = ai_base
-	path_target = null
+	# Путь к базе, по которому жук пришёл, остаётся: после боя у базы его не пересчитываем (цель пути не прыгает).
+	# После подхода к зданию путь был заменён на путь к клетке атаки, тогда строим новый путь к базе.
+	if path_target != ai_base:
+		path_target = null
 	_path_retarget_allowed_at_ms = 0
 	_ai_scan_timer = 0.0 if rescan_now else BugAiLite.SCAN_INTERVAL_SEC
 	_ai_set_state(AiState.WALK)

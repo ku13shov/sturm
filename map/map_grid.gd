@@ -37,6 +37,13 @@ func is_walkable(cell: Vector2i) -> bool:
 	var index: int = _index(cell)
 	return _walkable[index] and not _occupied[index] and not _rock_core[index] and not _rock_buffer[index]
 
+## Проходима ли клетка для слоя движения жука в original_lite и далее: только скалы, здания не препятствие.
+func is_walkable_ignoring_buildings(cell: Vector2i) -> bool:
+	if not is_valid_cell(cell):
+		return false
+	var index: int = _index(cell)
+	return _walkable[index] and not _rock_core[index] and not _rock_buffer[index]
+
 ## Можно ли строить в клетке: без зданий и ядра скал. Буфер скал строить не запрещает.
 func is_buildable(cell: Vector2i) -> bool:
 	if not is_valid_cell(cell):

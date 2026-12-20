@@ -112,6 +112,88 @@ func attack_aim_global(bug_id: int) -> Vector2:
 	var slot: int = absi(bug_id) % ATTACK_SLOTS - ATTACK_SLOTS / 2
 	return to_global(attack_front_local + Vector2(float(slot) * ATTACK_SLOT_STEP, 0.0))
 
+## Видимый контур базы в локальных координатах (арт без прозрачных полей): по нему ближники встают к краю.
+var attack_edge_rect_local: Rect2 = Rect2()
+var attack_edge_set: bool = false
+
+func set_attack_edge_rect(local_rect: Rect2) -> void:
+	attack_edge_rect_local = local_rect
+	attack_edge_set = true
+
+## Выпуклый контур видимого арта (купол + основание) в локальных координатах. Прямоугольник attack_edge_rect_local
+## имеет пустые углы (купол сверху узкий), и жуки сверху останавливались далеко от базы; если контур задан, считаем по нему.
+var attack_edge_polygon_local: PackedVector2Array = PackedVector2Array()
+
+func set_attack_edge_polygon(local_polygon: PackedVector2Array) -> void:
+	attack_edge_polygon_local = local_polygon
+
+## Ромб площадки (земли под базой) в локальных координатах: ближники меряют дистанцию удара до него, а не до купола арта.
+## Если не задан, attack_footprint_* считают по видимому контуру арта.
+var attack_footprint_polygon_local: PackedVector2Array = PackedVector2Array()
+
+func set_attack_footprint_polygon(local_polygon: PackedVector2Array) -> void:
+	attack_footprint_polygon_local = local_polygon
+
+func has_attack_footprint() -> bool:
+	return attack_footprint_polygon_local.size() >= 3
+
+## Ближайшая точка выпуклого контура (локальные координаты): внутри — сама точка, иначе ближайшая точка отрезков.
+## Без контура (меньше 3 точек) — зажим в прямоугольник.
+func _convex_nearest_local(local_point: Vector2, polygon: PackedVector2Array, fallback_rect: Rect2) -> Vector2:
+	if polygon.size() >= 3:
+		if Geometry2D.is_point_in_polygon(local_point, polygon):
+			return local_point
+		var best: Vector2 = polygon[0]
+		var best_distance: float = INF
+		var count: int = polygon.size()
+		for index: int in count:
+			var candidate: Vector2 = Geometry2D.get_closest_point_to_segment(local_point, polygon[index], polygon[(index + 1) % count])
+			var distance: float = local_point.distance_squared_to(candidate)
+			if distance < best_distance:
+				best_distance = distance
+				best = candidate
+		return best
+	return Vector2(
+		clampf(local_point.x, fallback_rect.position.x, fallback_rect.end.x),
+		clampf(local_point.y, fallback_rect.position.y, fallback_rect.end.y)
+	)
+
+## Ближайшая точка видимого края (локальные координаты): по контуру, если он задан, иначе по прямоугольнику.
+func _attack_edge_nearest_local(local_point: Vector2) -> Vector2:
+	return _convex_nearest_local(local_point, attack_edge_polygon_local, attack_edge_rect_local)
+
+## Ближайшая точка ромба площадки (локальные координаты); без ромба — видимый край арта.
+func _attack_footprint_nearest_local(local_point: Vector2) -> Vector2:
+	if not has_attack_footprint():
+		return _attack_edge_nearest_local(local_point)
+	return _convex_nearest_local(local_point, attack_footprint_polygon_local, attack_edge_rect_local)
+
+## Ближайшая точка видимого края базы к позиции жука (глобальные координаты).
+func attack_edge_point_global(from_global: Vector2) -> Vector2:
+	if not attack_edge_set:
+		return to_global(attack_front_local) if attack_front_set else global_position
+	return to_global(_attack_edge_nearest_local(to_local(from_global)))
+
+## Расстояние от точки до видимого края базы в глобальных пикселях (0 внутри контура).
+func attack_edge_distance_global(point_global: Vector2) -> float:
+	if not attack_edge_set:
+		return point_global.distance_to(to_global(attack_front_local)) if attack_front_set else point_global.distance_to(global_position)
+	var local_point: Vector2 = to_local(point_global)
+	return to_global(local_point).distance_to(to_global(_attack_edge_nearest_local(local_point)))
+
+## Ближайшая точка ромба площадки к позиции жука (глобальные координаты). Без ромба — край арта.
+func attack_footprint_point_global(from_global: Vector2) -> Vector2:
+	if not has_attack_footprint():
+		return attack_edge_point_global(from_global)
+	return to_global(_attack_footprint_nearest_local(to_local(from_global)))
+
+## Расстояние от точки до ромба площадки в глобальных пикселях (0 внутри ромба). Без ромба — до края арта.
+func attack_footprint_distance_global(point_global: Vector2) -> float:
+	if not has_attack_footprint():
+		return attack_edge_distance_global(point_global)
+	var local_point: Vector2 = to_local(point_global)
+	return to_global(local_point).distance_to(to_global(_attack_footprint_nearest_local(local_point)))
+
 func take_damage(amount: float) -> void:
 	if amount <= 0.0 or health <= 0.0:
 		return

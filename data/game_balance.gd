@@ -59,7 +59,9 @@ static var bug_shot_tower_hit_lift: float = 24.0
 ## WALK / APPROACH / FIGHT из scripts/bug_ai_lite.gd. Откат на старое поведение: поставить "classic".
 const BUG_AI_MODE_CLASSIC: String = "classic"
 const BUG_AI_MODE_LITE: String = "original_lite"
-const BUG_AI_MODE: String = "original_lite"
+## static var (а не const), чтобы tools/bug_sim.gd мог сравнить classic и original_lite на одном сиде.
+## Откат на старое поведение: поставить "classic". По умолчанию "original_lite".
+static var BUG_AI_MODE: String = "original_lite"
 ## true: база выбирается первой, если она в окне 7x7 вокруг жука. В оригинале приоритета нет (false).
 const BASE_PRIORITY_IN_WINDOW: bool = false
 ## true: print по переходам состояний жука.

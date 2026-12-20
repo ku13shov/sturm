@@ -277,3 +277,296 @@ func test_debug_spawn_side_stays_fixed_between_waves() -> void:
 		assert(game.active_spawn_position == fixed_position)
 	game.queue_free()
 	await get_tree().process_frame
+
+
+func test_wave_spawn_spread_is_deterministic_and_within_half_cell() -> void:
+	var game: GrayboxVerticalSlice = GAME_SCENE.instantiate() as GrayboxVerticalSlice
+	get_tree().root.add_child(game)
+	await get_tree().process_frame
+	var old_mode: String = GameBalance.BUG_AI_MODE
+	GameBalance.BUG_AI_MODE = GameBalance.BUG_AI_MODE_LITE
+	game.debug_spawn_mode = 0
+	game.wave_manager.set_process(false)
+	game.wave_manager.wave_seed = 4242
+	for side: int in [0, 1, 2, 3]:
+		var origin: Vector2 = game.side_spawn_positions[side]
+		for index: int in range(12):
+			game.wave_manager.spawn_index = index
+			var point: Vector2 = game._wave_spawn_position(side, index)
+			assert(absi(game._side_for_spawn_index(index)) >= 0)
+			assert(absf(point.x - origin.x) <= GrayboxVerticalSlice.WAVE_SPAWN_SPREAD_PX + 0.001)
+			assert(absf(point.y - origin.y) <= GrayboxVerticalSlice.WAVE_SPAWN_SPREAD_PX + 0.001)
+			if index == 0:
+				game.wave_manager.spawn_index = 0
+				assert(game._wave_spawn_position(side, 0) == point)
+	game.wave_manager.wave_seed = 777
+	game.wave_manager.spawn_index = 0
+	assert(game._wave_spawn_position(1, 0) != game._wave_spawn_position(1, 1))
+	GameBalance.BUG_AI_MODE = old_mode
+	game.queue_free()
+	await get_tree().process_frame
+
+
+func test_classic_wave_spawn_keeps_lane_offsets() -> void:
+	var game: GrayboxVerticalSlice = GAME_SCENE.instantiate() as GrayboxVerticalSlice
+	get_tree().root.add_child(game)
+	await get_tree().process_frame
+	var old_mode: String = GameBalance.BUG_AI_MODE
+	GameBalance.BUG_AI_MODE = GameBalance.BUG_AI_MODE_CLASSIC
+	game.debug_spawn_mode = 0
+	game.wave_manager.set_process(false)
+	game.wave_manager.wave_seed = 4242
+	var side: int = 1
+	var origin: Vector2 = game.side_spawn_positions[side]
+	var to_base: Vector2 = game.base.position - origin
+	var travel: Vector2 = to_base.normalized()
+	var lateral: Vector2 = Vector2(-travel.y, travel.x)
+	var points: Array[Vector2] = []
+	for index: int in range(7):
+		points.append(game._wave_spawn_position(side, index))
+	game.wave_manager.spawn_index = 0
+	game._spawn_bug(Vector2.ZERO, true, 70, 0, false, side)
+	var bug: GrayboxBug = game.enemies.get_child(game.enemies.get_child_count() - 1) as GrayboxBug
+	var spawned_position: Vector2 = bug.position
+	GameBalance.BUG_AI_MODE = old_mode
+	for index: int in range(7):
+		var expected: Vector2 = origin + lateral * float((index % 5) - 2) * 30.0
+		assert(points[index].is_equal_approx(expected))
+	assert(spawned_position.is_equal_approx(points[0]))
+	game.queue_free()
+	await get_tree().process_frame
+
+
+func test_lite_base_goal_persists_when_path_rebuilds() -> void:
+	var game: GrayboxVerticalSlice = await _make_game()
+	var old_mode: String = GameBalance.BUG_AI_MODE
+	GameBalance.BUG_AI_MODE = GameBalance.BUG_AI_MODE_LITE
+	game.debug_spawn_mode = 0
+	game._setup_spawn_planner(20261219)
+	game.wave_manager.wave_seed = 4242
+	game.wave_manager.spawn_index = 0
+	game.wave_manager.wave_number = 1
+	game.wave_manager.pending_spawns = 8
+	game._on_wave_started(1, 8)
+	game._spawn_bug(Vector2.ZERO, true, 70, 0, false, 1)
+	var bug: GrayboxBug = game.enemies.get_child(game.enemies.get_child_count() - 1) as GrayboxBug
+	var origin: Vector2 = game.side_spawn_positions[1]
+	var first_goal: Vector2i = bug.base_goal_cell
+	var rect: Rect2i = game._base_block_rect()
+	var first_path: Array[Vector2] = game._path_to_base(bug.position, bug)
+	var second_path: Array[Vector2] = game._path_to_base(origin + Vector2(40.0, 40.0), bug)
+	GameBalance.BUG_AI_MODE = old_mode
+	assert(bug.position.distance_to(origin) <= Vector2(16.0, 16.0).length() + 0.001)
+	assert(first_goal != BugAiLite.NO_CELL)
+	assert(first_goal.x >= rect.end.x)
+	assert(bug.base_goal_cell == first_goal)
+	assert(game._base_goal_cell_for(bug, Vector2i(0, 0)) == first_goal)
+	assert(not first_path.is_empty())
+	assert(not second_path.is_empty())
+	game.queue_free()
+	await get_tree().process_frame
+
+
+func test_lite_base_goal_is_rechosen_when_blocked() -> void:
+	var game: GrayboxVerticalSlice = await _make_game()
+	var old_mode: String = GameBalance.BUG_AI_MODE
+	GameBalance.BUG_AI_MODE = GameBalance.BUG_AI_MODE_LITE
+	game.debug_spawn_mode = 0
+	game._setup_spawn_planner(20261219)
+	game.wave_manager.wave_seed = 4242
+	game.wave_manager.spawn_index = 0
+	game.wave_manager.wave_number = 1
+	game.wave_manager.pending_spawns = 8
+	game._on_wave_started(1, 8)
+	game._spawn_bug(Vector2.ZERO, true, 70, 0, false, 1)
+	var bug: GrayboxBug = game.enemies.get_child(game.enemies.get_child_count() - 1) as GrayboxBug
+	var first_goal: Vector2i = bug.base_goal_cell
+	var rect: Rect2i = game._base_block_rect()
+	var start_cell: Vector2i = game._clamped_start_cell(bug.position)
+	assert(first_goal != BugAiLite.NO_CELL)
+	assert(game.grid.is_walkable_ignoring_buildings(first_goal))
+	var first_path: Array[Vector2] = game._path_to_base(bug.position, bug)
+	assert(not first_path.is_empty())
+	# Здание на клетке цели в original_lite не меняет цель: оно станет блокирующим и будет разбито.
+	game.grid.set_occupied(first_goal, true)
+	assert(game._base_goal_cell_for(bug, start_cell) == first_goal)
+	var path_with_building: Array[Vector2] = game._path_to_base(bug.position, bug)
+	assert(not path_with_building.is_empty())
+	assert(game._cell_from_position(path_with_building[path_with_building.size() - 1]) == first_goal)
+	# Скала на клетке цели (ядро или буфер) — повод выбрать новую клетку.
+	game.grid.set_occupied(first_goal, false)
+	game.grid.set_rock_core(first_goal, true)
+	var new_goal: Vector2i = game._base_goal_cell_for(bug, start_cell)
+	var new_path: Array[Vector2] = game._path_to_base(bug.position, bug)
+	GameBalance.BUG_AI_MODE = old_mode
+	assert(new_goal != first_goal)
+	assert(bug.base_goal_cell == new_goal)
+	assert(game.grid.is_walkable_ignoring_buildings(new_goal))
+	assert(not rect.has_point(new_goal))
+	assert(not new_path.is_empty())
+	assert(game._cell_from_position(new_path[new_path.size() - 1]) == new_goal)
+	for point: Vector2 in new_path:
+		assert(game._cell_from_position(point) != first_goal)
+	game.queue_free()
+	await get_tree().process_frame
+
+
+func _polyline_length(start_point: Vector2, points: Array[Vector2]) -> float:
+	var total: float = 0.0
+	var previous: Vector2 = start_point
+	for point: Vector2 in points:
+		total += previous.distance_to(point)
+		previous = point
+	return total
+
+
+func test_lite_bug_path_ignores_buildings_while_classic_detours_column() -> void:
+	var game: GrayboxVerticalSlice = await _make_game()
+	var old_mode: String = GameBalance.BUG_AI_MODE
+	game._setup_spawn_planner(1)
+	GameBalance.BUG_AI_MODE = GameBalance.BUG_AI_MODE_LITE
+	var start_cell: Vector2i = game._clamped_start_cell(game.side_spawn_positions[1])
+	var start_world: Vector2 = game._slice_world_from_cell(start_cell)
+	var rect: Rect2i = game._base_block_rect()
+	var column_x: int = rect.end.x + 4
+	var start_y: int = rect.position.y + 1
+	var column_cells: Array[Vector2i] = []
+	for index: int in 5:
+		var column_cell: Vector2i = Vector2i(column_x, start_y + index * 2)
+		column_cells.append(column_cell)
+		for dy: int in range(-1, 2):
+			for dx: int in range(-1, 2):
+				var blocked_cell: Vector2i = column_cell + Vector2i(dx, dy)
+				if game.grid.is_valid_cell(blocked_cell):
+					game.grid.set_occupied(blocked_cell, true)
+	var goal_cell: Vector2i = game._base_goal_cell_nearest(start_cell)
+	assert(goal_cell != BugAiLite.NO_CELL)
+	assert(game._bug_path_ignores_buildings())
+
+	var lite_cells: Array[Vector2i] = game.navigation.find_path(start_cell, goal_cell, true)
+	var lite_world: Array[Vector2] = []
+	for cell: Vector2i in lite_cells:
+		lite_world.append(game._slice_world_from_cell(cell))
+	var lite_smoothed: Array[Vector2] = game._smooth_world_path(start_world, lite_world, true)
+	var lite_length: float = _polyline_length(start_world, lite_smoothed)
+	var direct_length: float = start_world.distance_to(game._slice_world_from_cell(goal_cell))
+	assert(not lite_cells.is_empty())
+	assert(lite_length / direct_length <= 1.15)
+	var crosses_column: bool = false
+	for column_cell: Vector2i in column_cells:
+		if lite_cells.has(column_cell):
+			crosses_column = true
+			break
+	assert(crosses_column)
+
+	GameBalance.BUG_AI_MODE = GameBalance.BUG_AI_MODE_CLASSIC
+	var classic_cells: Array[Vector2i] = game.navigation.find_path(start_cell, goal_cell, false)
+	var classic_world: Array[Vector2] = []
+	for cell: Vector2i in classic_cells:
+		classic_world.append(game._slice_world_from_cell(cell))
+	var classic_smoothed: Array[Vector2] = game._smooth_world_path(start_world, classic_world, false)
+	var classic_length: float = _polyline_length(start_world, classic_smoothed)
+	GameBalance.BUG_AI_MODE = old_mode
+	assert(not classic_cells.is_empty())
+	assert(classic_length > lite_length + 1.0)
+	for column_cell: Vector2i in column_cells:
+		assert(not classic_cells.has(column_cell))
+	game.queue_free()
+	await get_tree().process_frame
+
+
+func test_lite_melee_base_goal_cell_uses_diamond_footprint() -> void:
+	var game: GrayboxVerticalSlice = await _make_game()
+	var old_mode: String = GameBalance.BUG_AI_MODE
+	GameBalance.BUG_AI_MODE = GameBalance.BUG_AI_MODE_LITE
+	game.set_process(false)
+	# Старт сверху-справа от базы: по ромбу цель смещается к его верхней точке, а не к прямоугольнику арта.
+	var start_cell: Vector2i = game._cell_from_position(game.base.position + Vector2(120.0, -283.0))
+	var rect: Rect2i = game._base_block_rect()
+	var melee_probe: GrayboxBug = GrayboxBug.new()
+	melee_probe.range_cells = 1
+	var melee_goal: Vector2i = game._base_goal_cell_nearest(start_cell, melee_probe)
+	var ranged_goal: Vector2i = game._base_goal_cell_nearest(start_cell, null)
+	GameBalance.BUG_AI_MODE = old_mode
+	melee_probe.free()
+	assert(melee_goal != BugAiLite.NO_CELL)
+	assert(melee_goal != ranged_goal)
+	assert(not rect.has_point(melee_goal))
+	assert(game.grid.is_walkable_ignoring_buildings(melee_goal))
+	assert(not game.navigation.find_path(start_cell, melee_goal, true).is_empty())
+	game.queue_free()
+	await get_tree().process_frame
+
+
+func test_lite_base_fight_lifts_bug_layer_with_fade() -> void:
+	var game: GrayboxVerticalSlice = await _make_game()
+	var old_mode: String = GameBalance.BUG_AI_MODE
+	GameBalance.BUG_AI_MODE = GameBalance.BUG_AI_MODE_LITE
+	game.set_process(false)
+	game._spawn_bug(game.side_spawn_positions[0], false, 70, 0, false, 0)
+	var bug: GrayboxBug = game.enemies.get_child(game.enemies.get_child_count() - 1) as GrayboxBug
+	bug.set_physics_process(false)
+	var base: GrayboxBase = game.base
+	var scale_y: float = base.get_global_transform().get_scale().y
+	bug.global_position = base.global_position + Vector2(0.0, -60.0) * scale_y
+	bug.ai_base = base
+	bug.ai_state = GrayboxBug.AiState.WALK
+	bug.ai_target = null
+	bug.modulate.a = 1.0
+	game._update_bug_depth_vs_base()
+	# WALK за базой: под ней, без прозрачности.
+	assert(bug.z_index == GrayboxVerticalSlice.BUG_Z_BEHIND_BASE)
+	assert(is_equal_approx(bug.modulate.a, 1.0))
+	# FIGHT с базой: выходит на передний план с fade-in 0.2 с.
+	bug.ai_state = GrayboxBug.AiState.FIGHT
+	bug.ai_target = base
+	game._update_bug_depth_vs_base()
+	assert(bug.z_index == GrayboxVerticalSlice.BUG_Z_NORMAL)
+	assert(bug.modulate.a == 0.0)
+	bug._tick_base_fade(0.1)
+	assert(is_equal_approx(bug.modulate.a, 0.5))
+	bug._tick_base_fade(0.1)
+	assert(is_equal_approx(bug.modulate.a, 1.0))
+	game._update_bug_depth_vs_base()
+	assert(bug.z_index == GrayboxVerticalSlice.BUG_Z_NORMAL)
+	assert(is_equal_approx(bug.modulate.a, 1.0))
+	# Возврат в WALK: снова под базой, без анимации (даже если fade не доиграл).
+	bug.ai_state = GrayboxBug.AiState.FIGHT
+	bug.modulate.a = 1.0
+	bug.z_index = GrayboxVerticalSlice.BUG_Z_BEHIND_BASE
+	game._update_bug_depth_vs_base()
+	bug._tick_base_fade(0.05)
+	assert(bug.modulate.a > 0.0 and bug.modulate.a < 1.0)
+	bug.ai_state = GrayboxBug.AiState.WALK
+	bug.ai_target = null
+	game._update_bug_depth_vs_base()
+	assert(bug.z_index == GrayboxVerticalSlice.BUG_Z_BEHIND_BASE)
+	assert(is_equal_approx(bug.modulate.a, 1.0))
+	# Победа над базой (цель погибла): слой возвращается вниз.
+	bug.ai_state = GrayboxBug.AiState.FIGHT
+	bug.ai_target = base
+	game._update_bug_depth_vs_base()
+	assert(bug.z_index == GrayboxVerticalSlice.BUG_Z_NORMAL)
+	base.health = 0.0
+	game._update_bug_depth_vs_base()
+	assert(bug.z_index == GrayboxVerticalSlice.BUG_Z_BEHIND_BASE)
+	assert(is_equal_approx(bug.modulate.a, 1.0))
+	base.health = base.max_health
+	# Переключился на другое здание: тоже вниз.
+	game._update_bug_depth_vs_base()
+	assert(bug.z_index == GrayboxVerticalSlice.BUG_Z_NORMAL)
+	bug.ai_target = game
+	game._update_bug_depth_vs_base()
+	assert(bug.z_index == GrayboxVerticalSlice.BUG_Z_BEHIND_BASE)
+	# Classic не трогаем: FIGHT с базой за ней не поднимает.
+	GameBalance.BUG_AI_MODE = GameBalance.BUG_AI_MODE_CLASSIC
+	bug.ai_state = GrayboxBug.AiState.FIGHT
+	bug.ai_target = base
+	bug.modulate.a = 1.0
+	game._update_bug_depth_vs_base()
+	assert(bug.z_index == GrayboxVerticalSlice.BUG_Z_BEHIND_BASE)
+	assert(is_equal_approx(bug.modulate.a, 1.0))
+	GameBalance.BUG_AI_MODE = old_mode
+	bug.queue_free()
+	game.queue_free()
+	await get_tree().process_frame
