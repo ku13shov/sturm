@@ -55,6 +55,16 @@ const BUG_SHOT_TOWER_HIT_LIFT_DEFAULT: float = 24.0
 static var bug_shot_base_hit_lift: float = 60.0
 static var bug_shot_tower_hit_lift: float = 24.0
 
+## ИИ жуков (028-lite). "classic": прежнее поведение (цель из _target_for_bug). "original_lite": состояния
+## WALK / APPROACH / FIGHT из scripts/bug_ai_lite.gd. Откат на старое поведение: поставить "classic".
+const BUG_AI_MODE_CLASSIC: String = "classic"
+const BUG_AI_MODE_LITE: String = "original_lite"
+const BUG_AI_MODE: String = "original_lite"
+## true: база выбирается первой, если она в окне 7x7 вокруг жука. В оригинале приоритета нет (false).
+const BASE_PRIORITY_IN_WINDOW: bool = false
+## true: print по переходам состояний жука.
+const BUG_AI_DEBUG_LOG: bool = false
+
 static func reset_bug_shot_heights() -> void:
 	bug_shot_base_hit_lift = BUG_SHOT_BASE_HIT_LIFT_DEFAULT
 	bug_shot_tower_hit_lift = BUG_SHOT_TOWER_HIT_LIFT_DEFAULT

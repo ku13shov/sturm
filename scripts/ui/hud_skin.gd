@@ -30,6 +30,9 @@ const GLOW_CUT: float = 19.0
 const ALARM_COLOR: Color = Color(1.0, 0.12, 0.05, 1.0)
 const PULSE_SECONDS: float = 0.9
 const PLATE_SIZE: Vector2 = Vector2(140.0, 50.0)
+const WAVE_PLATE_SIZE: Vector2 = Vector2(140.0, 36.0)
+const WAVE_PLATE_GAP: float = 6.0
+const WAVE_COLOR: Color = Color(0.93, 0.87, 0.76, 1.0)
 const MONEY_COLOR: Color = Color(0.91, 0.573, 0.227, 1.0)
 ## Подпись «−N» после покупки: цвет красной цены из кита, держится ~0.55 с и гаснет за 0.45 с.
 const SPEND_COLOR: Color = Color(1.0, 0.353, 0.235, 1.0)
@@ -59,6 +62,8 @@ var _lamp_dim: TextureRect
 var _lamp_bright: TextureRect
 var _money_icon: TextureRect
 var _spend_label: Label
+var _wave_plate: Control
+var _wave_text: Label
 var _alarm: bool = false
 var _tween: Tween
 var _shake_tween: Tween
@@ -283,6 +288,38 @@ func show_spend(amount: int) -> void:
 	_spend_tween.tween_property(_spend_label, "modulate:a", 0.0, SPEND_FADE)
 
 
+## Плашка «Атака N / всего» под плашкой денег, в том же стиле (InfoPlate). Создаётся один раз после setup().
+func setup_wave_plate() -> void:
+	if _wave_plate != null or not is_instance_valid(_playfield):
+		return
+	var plate: Panel = Panel.new()
+	plate.name = "WavePlate"
+	plate.theme = UI_THEME
+	plate.theme_type_variation = &"InfoPlate"
+	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	plate.z_index = Z_HUD
+	_playfield.add_child(plate)
+	_wave_plate = plate
+	_wave_text = Label.new()
+	_wave_text.name = "WaveText"
+	_wave_text.theme = UI_THEME
+	_wave_text.add_theme_font_size_override("font_size", 18)
+	_wave_text.add_theme_color_override("font_color", WAVE_COLOR)
+	_wave_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_wave_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_wave_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	plate.add_child(_wave_text)
+	apply_layout()
+
+
+func set_wave(current: int, total: int) -> void:
+	if _wave_text == null:
+		return
+	var text: String = "Атака %d / %d" % [current, total]
+	if _wave_text.text != text:
+		_wave_text.text = text
+
+
 ## Вписывает иконку в квадрат с сохранением пропорций: у кнопок одинаковый визуальный размер значков
 ## (молния в исходнике высокая и узкая, из-за этого она казалась крупнее).
 static func _square_icon(source: Texture2D, side: int = 96) -> Texture2D:
@@ -354,6 +391,11 @@ func apply_layout() -> void:
 	_money_icon.size = Vector2(26.0, 26.0)
 	_credits_text.position = Vector2(52.0, 5.0)
 	_credits_text.size = Vector2(PLATE_SIZE.x - 52.0 - 20.0, PLATE_SIZE.y - 10.0)
+	if _wave_plate != null:
+		_wave_plate.size = WAVE_PLATE_SIZE
+		_wave_plate.position = Vector2(right - WAVE_PLATE_SIZE.x, top + PLATE_SIZE.y + WAVE_PLATE_GAP)
+		_wave_text.position = Vector2(8.0, 3.0)
+		_wave_text.size = Vector2(WAVE_PLATE_SIZE.x - 16.0, WAVE_PLATE_SIZE.y - 6.0)
 	if _spend_label != null:
 		_spend_label.size = Vector2(120.0, 30.0)
 		_spend_label.position = Vector2(

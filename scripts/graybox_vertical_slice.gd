@@ -646,6 +646,7 @@ func _restore_enemy(enemy_data: Dictionary) -> bool:
 	enemy.set_target_provider(Callable(self, "_target_for_bug"))
 	enemy.set_path_provider(Callable(self, "_path_for_bug"))
 	enemy.set_grid_version_provider(Callable(self, "_grid_version"))
+	_apply_bug_ai_mode(enemy)
 	enemy.registered_with_wave = bool(enemy_data.get("registered_with_wave", false))
 	var saved_path_data: Variant = enemy_data.get("path", [])
 	var saved_path: Array[Vector2] = []
@@ -1357,6 +1358,7 @@ func _ready() -> void:
 	hud_skin.name = "HudSkin"
 	add_child(hud_skin)
 	hud_skin.setup(playfield, $Playfield/MiniMap as ColorRect, $Playfield/CreditsBadge as Control, credits_text, pause_button, actions_button, debug_button, cancel_build_button)
+	hud_skin.setup_wave_plate()
 	randomize()
 	wave_manager.build_plan(randi(), CYCLES_TOTAL, AVAILABLE_BUG_ROWS)
 	_setup_spawn_side_markers()
@@ -2253,6 +2255,25 @@ func _base_front_goal_cell() -> Vector2i:
 				return candidate
 	return Vector2i(center_x, rect.end.y)
 
+## Проходимая клетка вплотную к базе, ближайшая к start_cell: жук идёт к ближайшей стороне базы, а не всегда под неё.
+func _base_goal_cell_nearest(start_cell: Vector2i) -> Vector2i:
+	var rect: Rect2i = _base_block_rect()
+	var best: Vector2i = Vector2i(-1, -1)
+	var best_score: int = 1000000000
+	for y: int in range(rect.position.y - 1, rect.end.y + 1):
+		for x: int in range(rect.position.x - 1, rect.end.x + 1):
+			var candidate: Vector2i = Vector2i(x, y)
+			if rect.has_point(candidate) or not grid.is_valid_cell(candidate) or not grid.is_walkable(candidate):
+				continue
+			var delta: Vector2i = candidate - start_cell
+			var score: int = delta.x * delta.x + delta.y * delta.y
+			if score < best_score:
+				best_score = score
+				best = candidate
+	if best == Vector2i(-1, -1):
+		return _base_front_goal_cell()
+	return best
+
 func _occupy_base_cells() -> void:
 	for base_cell: Vector2i in _base_block_cells():
 		if grid.is_valid_cell(base_cell):
@@ -2312,6 +2333,8 @@ func _process(_delta: float) -> void:
 	credits_label.text = "Расходы / ресурсы  %d $" % credits
 	credits_text.text = "$%d" % credits
 	wave_label.text = "Атака  %d / %d" % [wave_manager.wave_number, wave_manager.wave_counts.size()]
+	if is_instance_valid(hud_skin):
+		hud_skin.set_wave(wave_manager.wave_number, wave_manager.wave_counts.size())
 	base_bar.value = base.health
 	_update_action_buttons()
 	_process_research_popup_refresh(_delta)
@@ -3836,6 +3859,7 @@ func _spawn_bug(spawn_position: Vector2, is_wave_enemy: bool, enemy_id: int = 70
 	bug.set_target_provider(Callable(self, "_target_for_bug"))
 	bug.set_path_provider(Callable(self, "_path_for_bug"))
 	bug.set_grid_version_provider(Callable(self, "_grid_version"))
+	_apply_bug_ai_mode(bug)
 	bug.set_path(_path_to_base(spawn_position))
 	bug.died.connect(_on_bug_died.bind(is_wave_enemy, bug))
 	enemies.add_child(bug)
@@ -4072,6 +4096,8 @@ func _path_to_base(start_position: Vector2) -> Array[Vector2]:
 	)
 	var base_cell: Vector2i = _cell_from_position(base.position)
 	var goal_cell: Vector2i = _base_front_goal_cell()
+	if GameBalance.BUG_AI_MODE == GameBalance.BUG_AI_MODE_LITE:
+		goal_cell = _base_goal_cell_nearest(start_cell)
 	var cell_path: Array[Vector2i] = navigation.find_path(start_cell, goal_cell)
 	var world_path: Array[Vector2] = []
 	for cell: Vector2i in cell_path:
@@ -4144,6 +4170,130 @@ func _path_for_bug(from_global_position: Vector2, target_node: Node2D) -> Array[
 	if navigation.has_line_of_sight(start_cell, goal_cell):
 		return world_path
 	for cell: Vector2i in navigation.find_path(start_cell, goal_cell):
+		world_path.append(_slice_world_from_cell(cell))
+	return world_path
+
+## ИИ жуков 028-lite: включает состояния WALK / APPROACH / FIGHT, если GameBalance.BUG_AI_MODE = "original_lite".
+## Вызывать после set_target(base). В режиме "classic" ничего не делает.
+func _apply_bug_ai_mode(bug: GrayboxBug) -> void:
+	if GameBalance.BUG_AI_MODE != GameBalance.BUG_AI_MODE_LITE:
+		return
+	bug.enable_ai_lite(
+		Callable(self, "_bug_ai_env"),
+		Callable(self, "_bug_ai_attack_path"),
+		GameBalance.BASE_PRIORITY_IN_WINDOW,
+		GameBalance.BUG_AI_DEBUG_LOG
+	)
+
+var _bug_ai_buildings_frame: int = -1
+var _bug_ai_buildings_cache: Array = []
+
+## Центр прямоугольника клеток (целочисленный): для окна поиска не зависит от смещения арта здания.
+func _bug_ai_center_cell(cells: Array[Vector2i]) -> Vector2i:
+	var min_cell: Vector2i = cells[0]
+	var max_cell: Vector2i = cells[0]
+	for cell: Vector2i in cells:
+		min_cell = Vector2i(mini(min_cell.x, cell.x), mini(min_cell.y, cell.y))
+		max_cell = Vector2i(maxi(max_cell.x, cell.x), maxi(max_cell.y, cell.y))
+	return Vector2i((min_cell.x + max_cell.x) / 2, (min_cell.y + max_cell.y) / 2)
+
+## Живые здания для ИИ жуков: клетки, которые здание занимает на сетке (с зазором вокруг), защита и урон.
+## Список строится не чаще раза за физический кадр: его читают все жуки.
+func _bug_ai_buildings() -> Array:
+	var frame_number: int = Engine.get_physics_frames()
+	if frame_number == _bug_ai_buildings_frame:
+		return _bug_ai_buildings_cache
+	var result: Array = []
+	for tower_node: Node in towers.get_children():
+		var tower: GrayboxTower = tower_node as GrayboxTower
+		if not is_instance_valid(tower) or tower.health <= 0.0:
+			continue
+		var cells: Array[Vector2i] = []
+		var ring: Array[Vector2i] = []
+		var anchor_variant: Variant = tower_cells.get(tower, null)
+		if anchor_variant is Vector2i:
+			cells = _footprint_cells(anchor_variant as Vector2i, tower.building_id)
+			ring = _clearance_cells(anchor_variant as Vector2i, tower.building_id)
+		if cells.is_empty():
+			cells.append(_cell_from_position(entities.to_local(tower.global_position)))
+		result.append({
+			"node": tower,
+			"cell": _bug_ai_center_cell(cells),
+			"cells": cells,
+			"ring": ring,
+			"defense": tower.defense_value + tower.research_armor_bonus,
+			"damage": tower.attack_value(),
+			"is_base": false
+		})
+	if is_instance_valid(base) and base.health > 0.0:
+		var base_cells: Array[Vector2i] = _base_block_cells()
+		if base_cells.is_empty():
+			base_cells.append(_cell_from_position(base.position))
+		result.append({
+			"node": base,
+			"cell": _bug_ai_center_cell(base_cells),
+			"cells": base_cells,
+			"defense": base.defense,
+			"damage": 0.0,
+			"is_base": true
+		})
+	_bug_ai_buildings_frame = frame_number
+	_bug_ai_buildings_cache = result
+	return result
+
+func _bug_ai_cell_passable(cell: Vector2i) -> bool:
+	return grid.is_valid_cell(cell) and grid.is_walkable(cell)
+
+## Данные для BugAiLite: клетка жука, здания, клетки других жуков и их целей, проходимость и центр клетки.
+func _bug_ai_env(bug: GrayboxBug) -> Dictionary:
+	var occupied: Array[Vector2i] = []
+	for other_node: Node in get_tree().get_nodes_in_group("graybox_enemies"):
+		var other: GrayboxBug = other_node as GrayboxBug
+		if not is_instance_valid(other) or other == bug or other.is_dying:
+			continue
+		# Занимает клетку только дерущийся жук; идущие мимо жуки не должны сбивать чужой подход (иначе они мечутся).
+		if other.ai_state == GrayboxBug.AiState.FIGHT:
+			var other_cell: Vector2i = _cell_from_position(entities.to_local(other.global_position))
+			if not occupied.has(other_cell):
+				occupied.append(other_cell)
+		if other.ai_attack_cell != BugAiLite.NO_CELL and not occupied.has(other.ai_attack_cell):
+			occupied.append(other.ai_attack_cell)
+	return {
+		"bug_cell": _cell_from_position(entities.to_local(bug.global_position)),
+		"buildings": _bug_ai_buildings(),
+		"occupied": occupied,
+		"is_passable": Callable(self, "_bug_ai_cell_passable"),
+		"cell_center_local": Callable(self, "_slice_world_from_cell")
+	}
+
+## Путь жука к клетке атаки в рамке entities. Пустой массив: прямая видимость свободна (идти напрямую).
+## null: пути нет, жук остаётся в WALK.
+func _bug_ai_attack_path(from_global_position: Vector2, goal_cell: Vector2i) -> Variant:
+	var start_position: Vector2 = entities.to_local(from_global_position)
+	var raw_start_cell: Vector2i = _cell_from_position(start_position)
+	var start_cell: Vector2i = Vector2i(
+		clampi(raw_start_cell.x, 0, MapGrid.WIDTH - 1),
+		clampi(raw_start_cell.y, 0, MapGrid.HEIGHT - 1)
+	)
+	var world_path: Array[Vector2] = []
+	if start_cell == goal_cell:
+		return world_path
+	# Клетка атаки может лежать в зазоре здания (на сетке занят). Идём до ближайшей проходимой, остаток жук проходит напрямую.
+	var walk_goal: Vector2i = goal_cell
+	if not _bug_ai_cell_passable(walk_goal):
+		walk_goal = navigation.nearest_walkable_cell(goal_cell, 3, start_cell)
+		if walk_goal == Vector2i(-1, -1):
+			return null
+	if not _bug_ai_cell_passable(start_cell):
+		start_cell = navigation.nearest_walkable_cell(start_cell, 3, walk_goal)
+		if start_cell == Vector2i(-1, -1):
+			return world_path
+	if start_cell == walk_goal or navigation.has_line_of_sight(start_cell, walk_goal):
+		return world_path
+	var cell_path: Array[Vector2i] = navigation.find_path(start_cell, walk_goal)
+	if cell_path.is_empty():
+		return null
+	for cell: Vector2i in cell_path:
 		world_path.append(_slice_world_from_cell(cell))
 	return world_path
 
