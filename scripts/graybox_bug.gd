@@ -9,6 +9,8 @@ const ATTACK_VISUAL_LEAD: float = 0.18
 
 signal health_changed(current_health: float, maximum_health: float)
 signal died
+## Защита 035: дальний выстрел отменён (цель вне радиуса в момент выстрела или попадания).
+signal far_shot_cancelled
 
 @export var enemy_id: int = 70
 @export var max_health: float = 30.0
@@ -57,6 +59,8 @@ var path_grid_version: int = 0
 var _stale_repath_at_ms: int = -1
 @export var target_detection_radius: float = 150.0
 var attack_cooldown: float = 0.0
+## Счётчик защиты 035: сколько дальних выстрелов этого жука отменено (на выстреле и на попадании).
+var far_shots_cancelled: int = 0
 var last_hit_ms: int = -1000000
 var attack_animation_remaining: float = 0.0
 var paralyzed_until: float = 0.0
@@ -832,6 +836,12 @@ func _lite_fight_shot() -> void:
 	target = node
 	var aim_position: Vector2 = _lite_base_aim_global() if node is GrayboxBase else _aim_global()
 	if is_ranged_attacker() and (range_cells >= 2 or cells_away > 1):
+		if not _ai_shot_target_in_reach(node):
+			if node != ai_base:
+				_ai_ignore(node)
+			_register_far_shot_cancelled(node, _ai_shot_distance_map(node))
+			_ai_return_to_walk(true)
+			return
 		_fire_projectile(aim_position)
 	else:
 		node.call("take_damage", source_damage)
@@ -840,6 +850,34 @@ func _lite_fight_shot() -> void:
 	last_hit_ms = Time.get_ticks_msec()
 	attack_cooldown = attack_interval
 	attack_animation_remaining = attack_animation_duration
+
+## Защита 035: дальник стреляет, только если цель в радиусе удара в момент выстрела (запас на движение цели 0).
+func _ai_shot_target_in_reach(node: Node2D) -> bool:
+	if not is_instance_valid(node) or float(node.get("health")) <= 0.0:
+		return false
+	if node == ai_base:
+		return _lite_base_in_reach()
+	# Смешанный жук после переброса дальности в 1 добивает здание, к которому подошёл с дальностью 2 (035).
+	return global_position.distance_to(node.global_position) / map_scale() <= BuildingRegistry.attack_range_for_radius(float(maxi(range_cells, 2)))
+
+## Расстояние до цели в единицах карты (для лога защиты 035): до контура базы или до центра здания.
+func _ai_shot_distance_map(node: Node2D) -> float:
+	if not is_instance_valid(node):
+		return -1.0
+	var base_node: GrayboxBase = node as GrayboxBase
+	if base_node != null and base_node.attack_edge_set:
+		if range_cells < 2 and base_node.has_attack_footprint():
+			return base_node.attack_footprint_distance_global(global_position) / map_scale()
+		return base_node.attack_edge_distance_global(global_position) / map_scale()
+	return global_position.distance_to(node.global_position) / map_scale()
+
+func _register_far_shot_cancelled(node: Node2D, distance_map: float) -> void:
+	far_shots_cancelled += 1
+	print("[BugAI] %s: дальний выстрел отменён: цель %s в %.1f ед. карты, радиус %.1f" % [name, str(node.name) if is_instance_valid(node) else "нет", distance_map, attack_reach()])
+	far_shot_cancelled.emit()
+
+func _on_projectile_far_shot_cancelled() -> void:
+	_register_far_shot_cancelled(target, _ai_shot_distance_map(target))
 
 ## Бой закончился: если в окне есть здание, идём к нему, иначе продолжаем путь к базе.
 func _ai_after_fight() -> void:
@@ -886,6 +924,7 @@ func _fire_projectile(aim_global: Vector2) -> void:
 	var aim_local: Vector2 = frame.to_local(end_global) if frame != null else end_global
 	var projectile: Variant = BUG_PROJECTILE_SCRIPT.new()
 	projectile.call("setup", origin_local, aim_local, target, source_damage, float(profile.get("projectile_speed", 2400.0)), _projectile_color(), projectile_shot_style())
+	projectile.connect("far_shot_cancelled", Callable(self, "_on_projectile_far_shot_cancelled"))
 	parent_node.add_child(projectile as Node)
 
 ## Урон по жуку: резист процентный, целые числа, минимум 1 (один канал башни).

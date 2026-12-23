@@ -2,6 +2,7 @@ class_name BugAiLiteTests
 extends Node
 
 const BUG_SCENE: PackedScene = preload("res://scenes/graybox/graybox_bug.tscn")
+const PROJECTILE_SCRIPT: Script = preload("res://scripts/bug_projectile.gd")
 const CELL: float = 32.0
 
 
@@ -405,6 +406,23 @@ func test_base_attack_edge_polygon_cuts_empty_corners() -> void:
 	base.free()
 
 
+func test_far_point_on_ray_through_vertex_is_outside_base_hull() -> void:
+	var base: GrayboxBase = GrayboxBase.new()
+	base.position = Vector2.ZERO
+	var hull: PackedVector2Array = PackedVector2Array()
+	var slice_script: GDScript = load("res://scripts/graybox_vertical_slice.gd")
+	for point: Vector2 in slice_script.get_script_constant_map()["BASE_VISIBLE_HULL"]:
+		hull.append(point + GrayboxBase.VISUAL_OFFSET)
+	base.set_attack_edge_rect(Rect2(-70.0, -142.0, 140.0, 193.0))
+	base.set_attack_edge_polygon(Geometry2D.convex_hull(hull))
+	# Далёкая точка, которую Geometry2D.is_point_in_polygon считал внутренней (035).
+	var far_point: Vector2 = Vector2(-70.0, -444.0)
+	assert(base.attack_edge_distance_global(far_point) > 250.0)
+	assert(base.attack_edge_point_global(far_point) != far_point)
+	assert(is_equal_approx(base.attack_edge_distance_global(GrayboxBase.VISUAL_OFFSET), 0.0))
+	base.free()
+
+
 func test_base_footprint_diamond_differs_from_hull_and_falls_back() -> void:
 	var base: GrayboxBase = GrayboxBase.new()
 	base.position = Vector2(200.0, 300.0)
@@ -476,6 +494,56 @@ func test_melee_base_uses_footprint_and_ranged_keeps_hull() -> void:
 	eye.queue_free()
 	await get_tree().process_frame
 	base.free()
+
+
+func _has_projectile(parent: Node) -> bool:
+	for child: Node in parent.get_children():
+		if child.get_script() == PROJECTILE_SCRIPT and not child.is_queued_for_deletion():
+			return true
+	return false
+
+
+## 035: если цель-база в FIGHT оказалась дальше радиуса удара, выстрел отменён, жук возвращается в WALK.
+func test_far_base_shot_is_cancelled_and_bug_returns_to_walk() -> void:
+	var fake: FakeEnv = FakeEnv.new()
+	var base_dummy: DummyBuilding = _spawn_dummy(fake.center(Vector2i(40, 20)), 1000.0)
+	fake.buildings = [
+		{"node": base_dummy, "cell": Vector2i(40, 20), "cells": [Vector2i(40, 20)], "defense": 25.0, "damage": 0.0, "is_base": true}
+	]
+	var eye: GrayboxBug = _spawn_ai_bug(Vector2i(5, 20), base_dummy, fake, 72)
+	await get_tree().process_frame
+	eye.set_physics_process(false)
+	assert(eye.range_cells == 2)
+	var far_distance: float = eye.global_position.distance_to(base_dummy.global_position) / eye.map_scale()
+	assert(far_distance > eye.attack_reach() + 100.0)
+	var far_signals: Array[int] = [0]
+	eye.far_shot_cancelled.connect(func() -> void: far_signals[0] += 1)
+	# Принудительно ставим сбойную ситуацию: FIGHT с базой-целью, когда до неё далеко.
+	eye.ai_target = base_dummy
+	eye.ai_target_is_blocking = true
+	eye.target = base_dummy
+	eye._ai_fight_remaining = 2.0
+	eye.attack_cooldown = 0.0
+	eye.ai_state = GrayboxBug.AiState.FIGHT
+	eye._lite_fight_shot()
+	assert(eye.far_shots_cancelled == 1)
+	assert(far_signals[0] == 1)
+	assert(eye.ai_state == GrayboxBug.AiState.WALK)
+	assert(eye.target == base_dummy)
+	assert(eye.ai_target == null)
+	assert(not eye.ai_target_is_blocking)
+	assert(base_dummy.damage_calls.is_empty())
+	assert(is_equal_approx(base_dummy.health, 1000.0))
+	assert(not _has_projectile(eye.get_parent()))
+	# Жук снова в WALK и не стреляет.
+	for _i: int in 30:
+		await get_tree().physics_frame
+	assert(base_dummy.damage_calls.is_empty())
+	assert(not _has_projectile(eye.get_parent()))
+	assert(eye.far_shots_cancelled == 1)
+	eye.queue_free()
+	base_dummy.queue_free()
+	await get_tree().process_frame
 
 
 func test_lite_base_reach_from_visible_edge_for_melee_and_ranged() -> void:

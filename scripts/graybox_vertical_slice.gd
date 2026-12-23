@@ -122,6 +122,9 @@ var debug_dust_row: DEBUG_MENU_TYPE.DebugToggleRow
 ## P3-диагностика: кнопка по кругу прячет по одной группе объектов (только отрисовка, логика игры не меняется),
 ## чтобы по панели замеров увидеть, сколько draw calls и FPS стоит каждая группа.
 var debug_groups_row: DEBUG_MENU_TYPE.DebugCycleRow
+## Защита 035: счётчик отменённых дальних выстрелов по базе (лог + строка «Замеров»).
+var far_shots_cancelled: int = 0
+var debug_far_shots_label: Label
 var debug_hide_mode: int = 0
 var debug_hide_cooldown: float = 0.0
 const DEBUG_HIDE_LABELS: Array[String] = [
@@ -662,6 +665,7 @@ func _restore_enemy(enemy_data: Dictionary) -> bool:
 	elif GameBalance.BUG_AI_MODE == GameBalance.BUG_AI_MODE_LITE:
 		_base_goal_cell_for(enemy, _clamped_start_cell(enemy.position))
 	enemy.set_path(saved_path)
+	enemy.far_shot_cancelled.connect(_on_bug_far_shot_cancelled)
 	enemy.died.connect(_on_bug_died.bind(bool(enemy_data.get("registered_with_wave", false)), enemy))
 	enemies.add_child(enemy)
 	enemy.restore_saved_state(enemy_data)
@@ -717,6 +721,8 @@ func _setup_debug_controls() -> void:
 	debug_perf_row = menu.add_toggle(perf_tab, "Замеры FPS", perf_stats_enabled, _on_debug_perf_pressed)
 	debug_dust_row = menu.add_toggle(perf_tab, "Пыль и дымка", _debug_dust_effects_enabled(), _on_debug_dust_pressed)
 	debug_groups_row = menu.add_cycle(perf_tab, "Скрыть", DEBUG_HIDE_LABELS, debug_hide_mode, _on_debug_groups_pressed)
+	debug_far_shots_label = menu.add_info_label(perf_tab)
+	_update_far_shots_label()
 
 	var base_tab: VBoxContainer = menu.add_tab("База")
 	debug_base_hp_row = menu.add_cycle(base_tab, "HP базы", ["100%", "60%", "25%"], debug_base_hp_step, _on_debug_base_hp_pressed)
@@ -1040,6 +1046,15 @@ func _perf_stuck_report() -> String:
 				detail = "\n  цель %s, до цели %.0f, точка %d/%d, скорость %.0f" % [target_name, distance_to_target, bug.path_index, bug.path_points.size(), bug.velocity.length() / map_unit]
 	return "%d%s" % [stuck_count, detail]
 
+func _on_bug_far_shot_cancelled() -> void:
+	far_shots_cancelled += 1
+	_update_far_shots_label()
+
+func _update_far_shots_label() -> void:
+	var text: String = "дальние выстрелы отменены: %d" % far_shots_cancelled
+	if is_instance_valid(debug_far_shots_label) and debug_far_shots_label.text != text:
+		debug_far_shots_label.text = text
+
 func _on_debug_perf_pressed() -> void:
 	perf_stats_enabled = not perf_stats_enabled
 	if is_instance_valid(debug_perf_row):
@@ -1080,7 +1095,7 @@ func _update_perf_stats(delta: float) -> void:
 	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	var seconds: int = int(play_time)
 	var mb: float = 1048576.0
-	perf_stats_label.text = "t %d:%02d  атака %d\nFPS %d  худший кадр %.0f мс\nprocess ср %.1f / макс %.0f мс\nphysics ср %.1f / макс %.0f мс\nузлы %d  объекты %d\norphan %d  ресурсы %d\ndraw calls %d  объекты рендера %d\nрендер cpu %.1f / gpu %.1f мс\nпамять %.0f МБ  видео %.0f МБ\nжуки %d  здания %d\nзастряли: %s\nскрыто: %s\nсборка: %s" % [
+	perf_stats_label.text = "t %d:%02d  атака %d\nFPS %d  худший кадр %.0f мс\nprocess ср %.1f / макс %.0f мс\nphysics ср %.1f / макс %.0f мс\nузлы %d  объекты %d\norphan %d  ресурсы %d\ndraw calls %d  объекты рендера %d\nрендер cpu %.1f / gpu %.1f мс\nпамять %.0f МБ  видео %.0f МБ\nжуки %d  здания %d\nзастряли: %s\nдальние выстрелы отменены: %d\nскрыто: %s\nсборка: %s" % [
 		seconds / 60, seconds % 60, wave_manager.wave_number,
 		Engine.get_frames_per_second(), perf_worst_frame_ms,
 		perf_process_sum_ms / sample_count, perf_process_max_ms,
@@ -1095,7 +1110,7 @@ func _update_perf_stats(delta: float) -> void:
 		RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid()),
 		Performance.get_monitor(Performance.MEMORY_STATIC) / mb,
 		Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / mb,
-		enemies.get_child_count(), towers.get_child_count(), _perf_stuck_report(), DEBUG_HIDE_LABELS[debug_hide_mode], PERF_BUILD_TAG]
+		enemies.get_child_count(), towers.get_child_count(), _perf_stuck_report(), far_shots_cancelled, DEBUG_HIDE_LABELS[debug_hide_mode], PERF_BUILD_TAG]
 	perf_worst_frame_ms = 0.0
 	perf_process_sum_ms = 0.0
 	perf_process_max_ms = 0.0
@@ -3947,6 +3962,7 @@ func _spawn_bug(spawn_position: Vector2, is_wave_enemy: bool, enemy_id: int = 70
 	bug.set_grid_version_provider(Callable(self, "_grid_version"))
 	_apply_bug_ai_mode(bug)
 	bug.set_path(_path_to_base(spawn_position, bug))
+	bug.far_shot_cancelled.connect(_on_bug_far_shot_cancelled)
 	bug.died.connect(_on_bug_died.bind(is_wave_enemy, bug))
 	enemies.add_child(bug)
 	if is_wave_enemy:

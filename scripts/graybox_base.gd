@@ -137,11 +137,26 @@ func set_attack_footprint_polygon(local_polygon: PackedVector2Array) -> void:
 func has_attack_footprint() -> bool:
 	return attack_footprint_polygon_local.size() >= 3
 
+## Точка внутри выпуклого контура: по всем рёбрам одна и та же сторона (нулевые рёбра не в счёт).
+## Geometry2D.is_point_in_polygon считает пересечения луча и на луче через вершину даёт ложное «внутри» (035).
+func _is_inside_convex(point: Vector2, polygon: PackedVector2Array) -> bool:
+	var side: float = 0.0
+	var count: int = polygon.size()
+	for index: int in count:
+		var from: Vector2 = polygon[index]
+		var cross: float = (polygon[(index + 1) % count] - from).cross(point - from)
+		if is_zero_approx(cross):
+			continue
+		if side != 0.0 and signf(cross) != side:
+			return false
+		side = signf(cross)
+	return side != 0.0
+
 ## Ближайшая точка выпуклого контура (локальные координаты): внутри — сама точка, иначе ближайшая точка отрезков.
 ## Без контура (меньше 3 точек) — зажим в прямоугольник.
 func _convex_nearest_local(local_point: Vector2, polygon: PackedVector2Array, fallback_rect: Rect2) -> Vector2:
 	if polygon.size() >= 3:
-		if Geometry2D.is_point_in_polygon(local_point, polygon):
+		if _is_inside_convex(local_point, polygon):
 			return local_point
 		var best: Vector2 = polygon[0]
 		var best_distance: float = INF

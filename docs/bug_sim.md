@@ -16,13 +16,15 @@ godot --headless --fixed-fps 60 --path . res://tools/bug_sim.tscn -- \
 
 `--scenario column` — колонна из 5 солдат (id 163) справа от базы: `x = base_cell.x + 7`, `y = base_cell.y - 3, -1, +1, +3, +5` (шаг 2 клетки, соседние башни запрещены зазором). Ставится, когда башен нет (`--towers none` или пусто); нужна для проверки 030b. Пример: `--side right --bugs 8 --type basic --towers none --scenario column --mode original_lite --duration 40`.
 
+`--scenario far_shot` (задание 035) — проверка «дальнего выстрела по базе»: зум и камера игрока с другой стороны (`--zoom F`, 0.75..1.5, по умолчанию 1.0; фокус — точка спавна стороны), база по желанию со щитом (`--shield`, `building_shield.install(1)`). Если `--type`/`--level` не заданы, берётся `eye_shooter` 20 уровня (волна 80+). Пример: `--side top --bugs 3 --scenario far_shot --zoom 1.5 --shield --duration 55 --spawn-interval 0.3`. Префикс файлов по умолчанию — `sim_far_shot_<side>_z<zoom>_<shield|noshield>_seed<N>`; в сводке и `*_summary.csv` появляются `far_base_shots` (попадания по базе с `edge_d > attack_reach()+2`, должны быть 0), `far_shots_cancelled` (отмены защиты 035, см. события `far_shot_cancelled`), `far_shot_assert` (`ok`/`FAIL`), `scenario`, `zoom`, `shield`.
+
 ## Что пишется
 
 Файлы в `user://bug_sim/` (`C:/Users/<user>/AppData/Roaming/Godot/app_userdata/Sturmtrupp_Mars_2D/bug_sim/` на Windows), префикс — `--out` или `sim_<mode>_<side>_seed<N>`:
 
 - `*_trajectory.csv`: `time,bug,state,x,y,hp` раз в 0.25 с (`WALK`/`APPROACH`/`FIGHT`, `classic` для старого ИИ).
 - `*_events.csv`: `time,bug,event,detail` — `spawn`, `state`, `hit` (цель `base` или `tower:<id>@(x,y)`), `hp_drop`, `stuck`, `died`, `goal_switch`, `reversal`, `base_destroyed`.
-- `*_summary.csv`: `key,value` — `mode`, `side`, `seed`, `bug_type`, `bug_count`, `towers_placed`, `sim_time`, `spawned`, `dead`, `base_hp`, `first_hit_building_s`, `first_hit_base_s`, `hits_by_building`, `hits_by_base`, `buildings_targeted`, `stuck`, `goal_switches`, `reversals`, `state_changes`, `avg_path_len`, `avg_shortest`, `path_ratio`.
+- `*_summary.csv`: `key,value` — `mode`, `side`, `seed`, `bug_type`, `bug_count`, `towers_placed`, `sim_time`, `spawned`, `dead`, `base_hp`, `first_hit_building_s`, `first_hit_base_s`, `hits_by_building`, `hits_by_base`, `far_base_shots`, `far_shots_cancelled`, `far_shot_assert`, `scenario`, `zoom`, `shield`, `buildings_targeted`, `stuck`, `goal_switches`, `reversals`, `state_changes`, `avg_path_len`, `avg_shortest`, `path_ratio`.
 - В консоль печатается та же сводка и строка на каждого жука.
 
 ## Метрики
@@ -34,4 +36,6 @@ godot --headless --fixed-fps 60 --path . res://tools/bug_sim.tscn -- \
 - `reversals` — поворот больше 100° между соседними сэмплами 0.25 с дольше 3 px; после смены состояния (`FIGHT→WALK`, `APPROACH→WALK`) направление сравнивается заново, поэтому штатный разворот после боя не считается метанием.
 - `stuck` — вне боя и без недавнего удара жук не сдвинулся на 5 px за 2 с; `base_edge_dist_at_hit` для базы смотрится в `hit`-событиях (`edge_d=...`).
 
-Минимальный smoke-тест — `tests/test_bug_sim.gd` (запускает один прогон 0.6 с, проверяет CSV и удаляет тестовые файлы).
+- `far_base_shots` / `far_shot_assert` — 035: каждый `hit` по базе сверяется с `attack_edge_distance_global / map_scale <= attack_reach()+2`; при превышении счётчик растёт, `far_shot_assert=FAIL` и в лог идёт `push_error`. `far_shots_cancelled` — сколько выстрелов отменила защита 035 (события `far_shot_cancelled`).
+
+Минимальный smoke-тест — `tests/test_bug_sim.gd` (запускает один прогон 0.6 с, проверяет CSV и удаляет тестовые файлы; там же `far_shot` на двух сторонах/зумах/щите).

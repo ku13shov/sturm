@@ -28,6 +28,11 @@ const BEAM_LAYERS: Array[Dictionary] = [
 
 const TAIL_LENGTH: float = 16.0
 const CORE_WIDTH: float = 2.5
+## Допуск попадания (035), единицы карты: конец траектории без подъёма должен быть не дальше этого от цели.
+const HIT_RADIUS_MAP_UNITS: float = 48.0
+
+## Сработала защита 035: урон по цели не нанесён, потому что конец траектории вне радиуса попадания.
+signal far_shot_cancelled
 
 static var _soft_tex: GradientTexture2D
 
@@ -41,6 +46,8 @@ var has_hit: bool = false
 var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 var _destination: Vector2 = Vector2.ZERO
+## Подъём точки попадания (единицы карты) на момент выстрела: без него проверяем попадание в цель.
+var _hit_lift_map_units: float = 0.0
 var _distance_left: float = 0.0
 var _resolved: bool = false
 var _age: float = 0.0
@@ -60,6 +67,7 @@ func setup(origin: Vector2, aim_point: Vector2, hit_target: Node2D, hit_damage: 
 	style = shot_style
 	position = origin
 	target = hit_target
+	_hit_lift_map_units = GameBalance.bug_shot_base_hit_lift if hit_target is GrayboxBase else GameBalance.bug_shot_tower_hit_lift
 	damage = hit_damage
 	speed_px_s = maxf(speed_px_per_second(original_speed), 1.0)
 	color = projectile_color
@@ -99,8 +107,7 @@ func _land() -> void:
 		return
 	_resolved = true
 	position = _destination
-	if _target_is_alive():
-		target.call("take_damage", damage)
+	_apply_damage()
 	has_hit = true
 	if is_inside_tree():
 		queue_free()
@@ -123,9 +130,38 @@ func _apply_beam_hit() -> void:
 		return
 	_damage_done = true
 	has_hit = true
-	if _target_is_alive():
-		target.call("take_damage", damage)
+	_apply_damage()
 	_start_beam_sparks()
+
+## Урон по target (защита 035): только если конец траектории в радиусе попадания от цели.
+func _apply_damage() -> bool:
+	if not _target_is_alive():
+		return false
+	if _destination_target_distance_map() > HIT_RADIUS_MAP_UNITS:
+		_cancel_far_shot()
+		return false
+	target.call("take_damage", damage)
+	return true
+
+## Расстояние в единицах карты от конца траектории (без подъёма) до цели: до контура базы или до центра здания.
+func _destination_target_distance_map() -> float:
+	if not is_instance_valid(target):
+		return -1.0
+	var frame: Node2D = get_parent() as Node2D
+	var map_unit: float = 1.0
+	var end_world: Vector2 = _destination
+	if frame != null:
+		map_unit = maxf(absf(frame.global_scale.x), 0.01)
+		end_world = frame.to_global(_destination)
+	var unlifted: Vector2 = end_world + Vector2(0.0, _hit_lift_map_units * map_unit)
+	var target_base: GrayboxBase = target as GrayboxBase
+	if target_base != null:
+		return target_base.attack_edge_distance_global(unlifted) / map_unit
+	return unlifted.distance_to(target.global_position) / map_unit
+
+func _cancel_far_shot() -> void:
+	print("[BugProjectile] урон отменён: точка попадания в %.1f ед. карты от цели %s (радиус %.0f)" % [_destination_target_distance_map(), str(target.name) if is_instance_valid(target) else "нет", HIT_RADIUS_MAP_UNITS])
+	far_shot_cancelled.emit()
 
 func _start_beam_sparks() -> void:
 	if not is_instance_valid(_sparks):

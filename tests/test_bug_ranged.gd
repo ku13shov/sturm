@@ -127,8 +127,9 @@ func test_projectile_damage_5_through_tower_and_base_armor() -> void:
 	soldier.combat_enabled = false
 	await get_tree().process_frame
 	soldier.health = 100.0
+	# 035: прицел задаёт конец траектории вместе с подъёмом (tower_hit_lift), точка попадания — на земле у цели.
 	var tower_projectile: Variant = PROJECTILE_SCRIPT.new()
-	tower_projectile.setup(Vector2.ZERO, Vector2(30.0, 0.0), soldier, 5.0, 8600.0, Color(1, 1, 1))
+	tower_projectile.setup(Vector2.ZERO, Vector2(30.0, -GameBalance.bug_shot_tower_hit_lift), soldier, 5.0, 8600.0, Color(1, 1, 1))
 	tower_projectile._physics_process(10.0)
 	assert(is_equal_approx(soldier.health, 95.0))
 	tower_projectile.free()
@@ -138,7 +139,7 @@ func test_projectile_damage_5_through_tower_and_base_armor() -> void:
 	await get_tree().process_frame
 	var base_health_before: float = base.health
 	var base_projectile: Variant = PROJECTILE_SCRIPT.new()
-	base_projectile.setup(Vector2.ZERO, Vector2(30.0, 0.0), base, 5.0, 8600.0, Color(1, 1, 1))
+	base_projectile.setup(Vector2.ZERO, Vector2(30.0, -GameBalance.bug_shot_base_hit_lift), base, 5.0, 8600.0, Color(1, 1, 1))
 	base_projectile._physics_process(10.0)
 	assert(is_equal_approx(base.health, base_health_before - 4.0))
 	base_projectile.free()
@@ -155,7 +156,7 @@ func test_projectile_ignores_dead_target_and_hits_once() -> void:
 
 	target.health = 0.0
 	var missed: Variant = PROJECTILE_SCRIPT.new()
-	missed.setup(Vector2.ZERO, Vector2(20.0, 0.0), target, 5.0, 8600.0, Color(1, 1, 1))
+	missed.setup(Vector2.ZERO, Vector2(20.0, -GameBalance.bug_shot_tower_hit_lift), target, 5.0, 8600.0, Color(1, 1, 1))
 	missed._physics_process(10.0)
 	assert(target.damage_calls.is_empty())
 	assert(missed.has_hit)
@@ -163,7 +164,7 @@ func test_projectile_ignores_dead_target_and_hits_once() -> void:
 
 	target.health = 100.0
 	var hit: Variant = PROJECTILE_SCRIPT.new()
-	hit.setup(Vector2.ZERO, Vector2(20.0, 0.0), target, 5.0, 8600.0, Color(1, 1, 1))
+	hit.setup(Vector2.ZERO, Vector2(20.0, -GameBalance.bug_shot_tower_hit_lift), target, 5.0, 8600.0, Color(1, 1, 1))
 	hit._physics_process(10.0)
 	hit._physics_process(10.0)
 	assert(target.damage_calls.size() == 1)
@@ -245,6 +246,22 @@ func test_acid_ram_roll_two_keeps_distance_and_roll_one_approaches() -> void:
 	await get_tree().process_frame
 
 
+func test_acid_ram_reroll_to_one_keeps_building_shot_from_range_two() -> void:
+	var bug: GrayboxBug = _spawn_bug(73, Vector2(100.0, 100.0), 1)
+	await get_tree().process_frame
+	bug.set_physics_process(false)
+	var target: DummyTarget = DummyTarget.new()
+	get_tree().root.add_child(target)
+	target.global_position = bug.global_position + Vector2(64.0 * bug.map_scale(), 0.0)
+	assert(bug.range_cells == 1)
+	assert(bug._ai_shot_target_in_reach(target))
+	target.global_position = bug.global_position + Vector2(400.0 * bug.map_scale(), 0.0)
+	assert(not bug._ai_shot_target_in_reach(target))
+	bug.queue_free()
+	target.queue_free()
+	await get_tree().process_frame
+
+
 func test_enemy_profiles_shot_style() -> void:
 	assert(String(GameBalance.ENEMY_PROFILES[72]["shot_style"]) == "beam")
 	assert(String(GameBalance.ENEMY_PROFILES[73]["shot_style"]) == "bolt")
@@ -320,7 +337,7 @@ func test_beam_projectile_delays_damage_and_ignores_dead_target() -> void:
 	await get_tree().process_frame
 
 	var beam: Variant = PROJECTILE_SCRIPT.new()
-	beam.setup(Vector2.ZERO, Vector2(30.0, 0.0), target, 8.0, 8600.0, Color(1.0, 0.15, 0.1), "beam")
+	beam.setup(Vector2.ZERO, Vector2(30.0, -GameBalance.bug_shot_tower_hit_lift), target, 8.0, 8600.0, Color(1.0, 0.15, 0.1), "beam")
 	assert(beam.style == "beam")
 	beam._physics_process(0.04)
 	assert(target.damage_calls.is_empty())
@@ -337,7 +354,7 @@ func test_beam_projectile_delays_damage_and_ignores_dead_target() -> void:
 	target.damage_calls.clear()
 	target.health = 0.0
 	var missed: Variant = PROJECTILE_SCRIPT.new()
-	missed.setup(Vector2.ZERO, Vector2(30.0, 0.0), target, 8.0, 8600.0, Color(1.0, 0.15, 0.1), "beam")
+	missed.setup(Vector2.ZERO, Vector2(30.0, -GameBalance.bug_shot_tower_hit_lift), target, 8.0, 8600.0, Color(1.0, 0.15, 0.1), "beam")
 	for _i: int in 20:
 		missed._physics_process(0.01)
 	assert(target.damage_calls.is_empty())
@@ -347,7 +364,7 @@ func test_beam_projectile_delays_damage_and_ignores_dead_target() -> void:
 	target.health = 100.0
 	target.damage_calls.clear()
 	var timed: Variant = PROJECTILE_SCRIPT.new()
-	timed.setup(Vector2.ZERO, Vector2(30.0, 0.0), target, 8.0, 8600.0, Color(1.0, 0.15, 0.1), "beam")
+	timed.setup(Vector2.ZERO, Vector2(30.0, -GameBalance.bug_shot_tower_hit_lift), target, 8.0, 8600.0, Color(1.0, 0.15, 0.1), "beam")
 	for _i: int in 20:
 		if not target.damage_calls.is_empty():
 			break
@@ -358,7 +375,7 @@ func test_beam_projectile_delays_damage_and_ignores_dead_target() -> void:
 	target.health = 100.0
 	target.damage_calls.clear()
 	var bolt: Variant = PROJECTILE_SCRIPT.new()
-	bolt.setup(Vector2.ZERO, Vector2(30.0, 0.0), target, 8.0, 8600.0, Color(0.5, 1.0, 0.3))
+	bolt.setup(Vector2.ZERO, Vector2(30.0, -GameBalance.bug_shot_tower_hit_lift), target, 8.0, 8600.0, Color(0.5, 1.0, 0.3))
 	assert(bolt.style == "bolt")
 	bolt._physics_process(0.01)
 	assert(target.damage_calls.is_empty())
@@ -367,6 +384,59 @@ func test_beam_projectile_delays_damage_and_ignores_dead_target() -> void:
 	bolt.free()
 
 	target.queue_free()
+	await get_tree().process_frame
+
+
+## 035: в момент попадания конец траектории обязан быть в радиусе попадания от цели, иначе урона нет.
+func test_projectile_cancels_damage_when_destination_far_from_target() -> void:
+	GameBalance.reset_bug_shot_heights()
+	var target: DummyTarget = DummyTarget.new()
+	target.position = Vector2(400.0, 0.0)
+	get_tree().root.add_child(target)
+	await get_tree().process_frame
+
+	var bolt: Variant = PROJECTILE_SCRIPT.new()
+	bolt.setup(Vector2.ZERO, Vector2(30.0, -GameBalance.bug_shot_tower_hit_lift), target, 8.0, 8600.0, Color(0.5, 1.0, 0.3))
+	var bolt_cancelled: Array[int] = [0]
+	bolt.far_shot_cancelled.connect(func() -> void: bolt_cancelled[0] += 1)
+	bolt._physics_process(10.0)
+	assert(target.damage_calls.is_empty())
+	assert(bolt.has_hit)
+	assert(bolt_cancelled[0] == 1)
+	bolt.free()
+
+	var beam: Variant = PROJECTILE_SCRIPT.new()
+	beam.setup(Vector2.ZERO, Vector2(30.0, -GameBalance.bug_shot_tower_hit_lift), target, 8.0, 8600.0, Color(1.0, 0.15, 0.1), "beam")
+	var beam_cancelled: Array[int] = [0]
+	beam.far_shot_cancelled.connect(func() -> void: beam_cancelled[0] += 1)
+	for _i: int in 30:
+		beam._physics_process(0.01)
+	assert(target.damage_calls.is_empty())
+	assert(beam_cancelled[0] == 1)
+	beam.free()
+
+	# База: точка далеко от её арта — урона нет (подъём базы 60).
+	var base: GrayboxBase = GrayboxBase.new()
+	get_tree().root.add_child(base)
+	await get_tree().process_frame
+	base.position = Vector2(400.0, 0.0)
+	var base_health_before: float = base.health
+	var base_shot: Variant = PROJECTILE_SCRIPT.new()
+	base_shot.setup(Vector2.ZERO, Vector2(30.0, 0.0), base, 8.0, 8600.0, Color(1, 1, 1))
+	base_shot._physics_process(10.0)
+	assert(is_equal_approx(base.health, base_health_before))
+	base_shot.free()
+
+	# Контроль: тот же выстрел с прицелом по цели (с подъёмом) урон наносит.
+	target.position = Vector2(30.0, 0.0)
+	var near_shot: Variant = PROJECTILE_SCRIPT.new()
+	near_shot.setup(Vector2.ZERO, Vector2(30.0, -GameBalance.bug_shot_tower_hit_lift), target, 8.0, 8600.0, Color(0.5, 1.0, 0.3))
+	near_shot._physics_process(10.0)
+	assert(target.damage_calls.size() == 1)
+	near_shot.free()
+
+	target.queue_free()
+	base.queue_free()
 	await get_tree().process_frame
 
 

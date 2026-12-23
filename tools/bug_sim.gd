@@ -51,7 +51,10 @@ func _usage() -> String:
   --level N                          уровень жука (по умолчанию 0)
   --boss                             босс (визуальный масштаб)
   --towers none|random|path.json     башни: без, случайные или JSON [{building_id, cell:[x,y], level}]
-  --scenario default|column          сценарий поля при --towers none (column: колонна 5 солдат правее базы)
+  --scenario default|column|far_shot сценарий поля при --towers none (column: колонна 5 солдат правее базы;
+                                     far_shot (035): зум/камера со стороны спавна, щит базы, по умолчанию eye_shooter ур.20)
+  --zoom F                           зум карты для far_shot (0.75..1.5, по умолчанию 1.0)
+  --shield                           установить щит на базу в far_shot
   --tower-count N                    сколько случайных башен (по умолчанию 4)
   --tower-ids 163,157                id башен для random (по умолчанию 163)
   --mode original_lite|classic       режим ИИ (по умолчанию original_lite)
@@ -71,6 +74,8 @@ func _parse_args(raw_args: PackedStringArray) -> Dictionary:
 		"boss": false,
 		"towers": "none",
 		"scenario": "default",
+		"zoom": 1.0,
+		"shield": false,
 		"tower_count": 4,
 		"tower_ids": "163",
 		"mode": "original_lite",
@@ -80,6 +85,7 @@ func _parse_args(raw_args: PackedStringArray) -> Dictionary:
 		"out": "",
 		"help": false
 	}
+	var provided: Dictionary = {}
 	var index: int = 0
 	while index < raw_args.size():
 		var token: String = raw_args[index]
@@ -91,8 +97,9 @@ func _parse_args(raw_args: PackedStringArray) -> Dictionary:
 			index += 1
 			continue
 		var key: String = token.substr(2).replace("-", "_")
-		if key == "boss":
-			parsed["boss"] = true
+		provided[key] = true
+		if key == "boss" or key == "shield":
+			parsed[key] = true
 			index += 1
 			continue
 		if index + 1 >= raw_args.size():
@@ -103,11 +110,17 @@ func _parse_args(raw_args: PackedStringArray) -> Dictionary:
 		match key:
 			"bugs", "level", "tower_count", "seed":
 				parsed[key] = int(value)
-			"duration", "spawn_interval":
+			"duration", "spawn_interval", "zoom":
 				parsed[key] = float(value)
 			_:
 				parsed[key] = value
 		index += 2
+	if str(parsed.get("scenario", "default")).strip_edges().to_lower() == "far_shot":
+		# 035: сценарий сам ставит eye_shooter высокого уровня (волна 80+), если тип/уровень не заданы.
+		if not provided.has("type"):
+			parsed["type"] = "eye_shooter"
+		if not provided.has("level"):
+			parsed["level"] = 20
 	return parsed
 
 
@@ -180,6 +193,7 @@ func _run_one(side: int, mode_text: String, seed_value: int) -> void:
 	scene._setup_spawn_planner(seed_value)
 
 	var towers_placed: int = _place_towers(scene, seed_value)
+	_apply_scenario_setup(scene, side)
 	var prefix: String = _make_prefix(side, mode_text, seed_value)
 	_open_outputs(prefix)
 
@@ -202,6 +216,12 @@ func _run_one(side: int, mode_text: String, seed_value: int) -> void:
 		"towers_placed": towers_placed,
 		"spawn": scene.side_spawn_positions[side] if not scene.side_spawn_positions.is_empty() else scene.base.position,
 		"spawn_interval": spawn_interval,
+		"scenario": str(_args.get("scenario", "default")),
+		"zoom": scene.map_zoom,
+		"shield": scene.base.building_shield != null and scene.base.building_shield.is_installed(),
+		"far_base_shots": 0,
+		"far_shots_cancelled": 0,
+		"far_shot_assert": true,
 		"bugs": {},
 		"next_spawn_index": 0,
 		"spawned": 0,
@@ -274,6 +294,20 @@ func _run_one(side: int, mode_text: String, seed_value: int) -> void:
 	_print_summary(run, sim_time, scene)
 	scene.queue_free()
 	await get_tree().process_frame
+
+
+## Сценарий far_shot (035): зум и камера как у игрока на другой стороне, база по желанию со щитом.
+func _apply_scenario_setup(scene: GrayboxVerticalSlice, side: int) -> void:
+	if str(_args.get("scenario", "default")).strip_edges().to_lower() != "far_shot":
+		return
+	var zoom: float = clampf(float(_args.get("zoom", 1.0)), scene.MIN_MAP_ZOOM, scene.MAX_MAP_ZOOM)
+	var focus: Vector2 = scene.base.global_position
+	if side >= 0 and side < scene.side_spawn_positions.size():
+		focus = scene.entities.to_global(scene.side_spawn_positions[side])
+	scene._set_map_zoom(zoom, focus)
+	if bool(_args.get("shield", false)) and scene.base.building_shield != null:
+		scene.base.building_shield.install(1)
+		print("[bug_sim] far_shot: side=%s zoom=%.2f shield=%s focus=(%.0f,%.0f)" % [SIDE_NAMES[side], scene.map_zoom, str(scene.base.building_shield != null and scene.base.building_shield.is_installed()), focus.x, focus.y])
 
 
 func _scenario_placements(scene: GrayboxVerticalSlice) -> Array:
@@ -462,6 +496,13 @@ func _observe_bug(scene: GrayboxVerticalSlice, run: Dictionary, bug: GrayboxBug,
 		record["sample_dir"] = Vector2.ZERO
 	record["state"] = state_now if state_now >= 0 else 0
 	record["hp"] = bug.health
+	# Защита 035: отменённые дальние выстрелы этого жука.
+	var cancelled_now: int = bug.far_shots_cancelled
+	var cancelled_before: int = int(record.get("far_shots_cancelled", 0))
+	if cancelled_now > cancelled_before:
+		record["far_shots_cancelled"] = cancelled_now
+		run["far_shots_cancelled"] = int(run["far_shots_cancelled"]) + cancelled_now - cancelled_before
+		_write_event(sim_time, key, "far_shot_cancelled", "total=%d" % cancelled_now)
 	# Какие здания становились целью жуков (уникальные экземпляры).
 	var targeted_node: Node2D = null
 	if is_instance_valid(bug.ai_target):
@@ -513,7 +554,14 @@ func _observe_bug(scene: GrayboxVerticalSlice, run: Dictionary, bug: GrayboxBug,
 			var hit_base: GrayboxBase = (bug.ai_base if bug.ai_base != null else bug.target) as GrayboxBase
 			if hit_base != null:
 				var base_distance: float = hit_base.attack_footprint_distance_global(bug.global_position) if bug.range_cells < 2 else hit_base.attack_edge_distance_global(bug.global_position)
-				hit_detail += " edge_d=%.1f" % (base_distance / bug.map_scale())
+				var edge_map: float = base_distance / bug.map_scale()
+				hit_detail += " edge_d=%.1f" % edge_map
+				var far_limit: float = bug.attack_reach() + 2.0
+				if edge_map > far_limit:
+					# 035: ни один выстрел по базе не дальше радиуса удара (+2 на погрешность).
+					run["far_base_shots"] = int(run["far_base_shots"]) + 1
+					run["far_shot_assert"] = false
+					push_error("[bug_sim] дальний выстрел по базе: %s edge_d=%.1f limit=%.1f side=%s zoom=%.2f" % [key, edge_map, far_limit, SIDE_NAMES[int(run["side"])], float(run.get("zoom", 1.0))])
 		_write_event(sim_time, key, "hit", hit_detail)
 	# Stuck: не в бою, не бьёт, почти не двигается STUCK_WINDOW_SEC.
 	var fighting: bool = state_now == GrayboxBug.AiState.FIGHT
@@ -596,6 +644,9 @@ func _make_prefix(side: int, mode_text: String, seed_value: int) -> String:
 	var custom: String = str(_args.get("out", "")).strip_edges()
 	if not custom.is_empty():
 		return custom
+	if str(_args.get("scenario", "default")).strip_edges().to_lower() == "far_shot":
+		var zoom: float = clampf(float(_args.get("zoom", 1.0)), 0.75, 1.5)
+		return "sim_far_shot_%s_z%.2f_%s_seed%d" % [SIDE_NAMES[side], zoom, "shield" if bool(_args.get("shield", false)) else "noshield", seed_value]
 	return "sim_%s_%s_seed%d" % [mode_text, SIDE_NAMES[side], seed_value]
 
 
@@ -650,6 +701,7 @@ func _print_summary(run: Dictionary, sim_time: float, scene: GrayboxVerticalSlic
 	print("first_hit_building_s=%.2f first_hit_base_s=%.2f" % [float(run["first_hit_building"]), float(run["first_hit_base"])])
 	var targeted_count: int = (run["targeted_buildings"] as Dictionary).size()
 	print("hits_by_building=%d hits_by_base=%d buildings_targeted=%d stuck=%d goal_switches=%d reversals=%d" % [int(run["hits_by_building"]), int(run["hits_by_base"]), targeted_count, int(run["stuck_events"]), int(run["goal_switches"]), int(run["reversals"])])
+	print("far_base_shots=%d far_shots_cancelled=%d far_shot_assert=%s" % [int(run["far_base_shots"]), int(run["far_shots_cancelled"]), "ok" if bool(run["far_shot_assert"]) else "FAIL"])
 	var state_changes_total: int = 0
 	for record_value: Variant in records.values():
 		state_changes_total += int((record_value as Dictionary).get("state_changes", 0))
@@ -686,6 +738,12 @@ func _print_summary(run: Dictionary, sim_time: float, scene: GrayboxVerticalSlic
 			"first_hit_base_s": "%.2f" % float(run["first_hit_base"]),
 			"hits_by_building": int(run["hits_by_building"]),
 			"hits_by_base": int(run["hits_by_base"]),
+			"far_base_shots": int(run["far_base_shots"]),
+			"far_shots_cancelled": int(run["far_shots_cancelled"]),
+			"far_shot_assert": "ok" if bool(run["far_shot_assert"]) else "FAIL",
+			"scenario": run["scenario"],
+			"zoom": "%.2f" % float(run["zoom"]),
+			"shield": int(bool(run["shield"])),
 			"buildings_targeted": targeted_count,
 			"stuck": int(run["stuck_events"]),
 			"goal_switches": int(run["goal_switches"]),
