@@ -1,13 +1,12 @@
 class_name BuildingShield
 extends RefCounted
 ## Щит здания (действие «Щит», docs/prompts/019.md).
-## Ставится вручную за 1000 $: 5 с монтажа, затем поглощает урон до ёмкости щита
+## Ставится вручную за 1000 $: монтаж GameBalance.SHIELD_MOUNT_SEC, затем поглощает урон до ёмкости щита
 ## (50/100/200 по уровню исследования «Щитовое прикрытие»). Работает только при живой
 ## энергостанции; заряд сохраняется без питания. После паузы без атак (5 с) восстанавливается
 ## 5 очков/с. Исчерпанный щит снимается (нужен новый монтаж). Излишек урона уходит в ХП здания.
 
 const COST: int = 1000
-const MOUNT_TIME: float = 5.0
 ## Пауза без атак перед началом восстановления (решение пользователя; в оригинале паузы нет).
 const RECHARGE_DELAY: float = 5.0
 ## Скорость восстановления из оригинала: +1 каждые 2 тика (~100 мс) = 5/с.
@@ -23,7 +22,7 @@ var recharge_delay: float = 0.0
 var hit_flash: float = 0.0
 ## >= 0 — идёт монтаж, значение — прошедшие секунды; -1 — монтажа нет.
 var mount_elapsed: float = -1.0
-var mount_duration: float = MOUNT_TIME
+var mount_duration: float = GameBalance.SHIELD_MOUNT_SEC
 ## Разовые события для HUD: сбрасывает вызывающий (слайс) после показа.
 var mounted_now: bool = false
 var broken_now: bool = false
@@ -39,7 +38,7 @@ func mount_progress() -> float:
 		return 0.0
 	return clampf(mount_elapsed / maxf(mount_duration, 0.01), 0.0, 1.0)
 
-func start_mount(duration: float = MOUNT_TIME) -> bool:
+func start_mount(duration: float = GameBalance.SHIELD_MOUNT_SEC) -> bool:
 	if is_installed() or is_mounting() or capacity > 0.0:
 		return false
 	mount_duration = maxf(duration, 0.01)

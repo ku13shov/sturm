@@ -22,15 +22,15 @@ func _add_station(powered: bool = true) -> FakeStation:
 	return station
 
 
-func test_mount_takes_five_seconds_and_cancels() -> void:
+func test_mount_takes_balance_time_and_cancels() -> void:
 	var shield: BuildingShield = BuildingShield.new()
 	assert(BuildingShield.COST == 1000)
 	assert(shield.start_mount())
 	assert(shield.is_mounting())
-	shield.tick(2.5, false, 1)
+	shield.tick(GameBalance.SHIELD_MOUNT_SEC - 0.1, false, 1)
 	assert(shield.is_mounting())
 	assert(not shield.is_installed())
-	shield.tick(2.6, false, 1)
+	shield.tick(0.2, false, 1)
 	assert(shield.mounted_now)
 	assert(shield.is_installed())
 	assert(shield.level == 1)
@@ -41,15 +41,15 @@ func test_mount_takes_five_seconds_and_cancels() -> void:
 	other.tick(1.0, false, 1)
 	other.cancel_mount()
 	assert(not other.is_mounting())
-	other.tick(10.0, false, 1)
+	other.tick(GameBalance.SHIELD_MOUNT_SEC + 1.0, false, 1)
 	assert(not other.is_installed())
 
 
 func test_mount_uses_research_level_at_completion() -> void:
 	var shield: BuildingShield = BuildingShield.new()
 	assert(shield.start_mount())
-	shield.tick(2.0, false, 2)
-	shield.tick(3.1, false, 2)
+	shield.tick(GameBalance.SHIELD_MOUNT_SEC - 0.1, false, 2)
+	shield.tick(0.2, false, 2)
 	assert(shield.level == 2)
 	assert(is_equal_approx(shield.capacity, 100.0))
 	assert(is_equal_approx(shield.points, 100.0))
@@ -193,12 +193,12 @@ func test_slice_mount_site_blocking_research_and_sale() -> void:
 	assert(tower.shield.mount_progress() > 0.0 or tower.shield.mount_elapsed == 0.0)
 	assert(not _has_site_child(tower))
 	assert(tower.combat_enabled)
-	game._process_building_shields(2.5)
+	game._process_building_shields(GameBalance.SHIELD_MOUNT_SEC - 0.1)
 	assert(tower.shield.is_mounting())
 	assert(not tower.shield.is_installed())
 	assert(tower.combat_enabled)
 	assert(not _has_site_child(tower))
-	game._process_building_shields(2.6)
+	game._process_building_shields(0.2)
 	assert(tower.shield.is_installed())
 	assert(tower.combat_enabled)
 	assert(tower.shield.level == 1)
@@ -255,11 +255,11 @@ func test_slice_mount_keeps_tower_visible_and_shooting() -> void:
 	assert(not _has_site_child(tower))
 	if sprite_was_visible:
 		assert(sprite.visible)
-	game._process_building_shields(2.5)
+	game._process_building_shields(GameBalance.SHIELD_MOUNT_SEC - 0.1)
 	assert(tower.combat_enabled)
 	if sprite_was_visible:
 		assert(sprite.visible)
-	game._process_building_shields(2.6)
+	game._process_building_shields(0.2)
 	assert(tower.shield.is_installed())
 	assert(tower.combat_enabled)
 	if sprite_was_visible:
@@ -287,9 +287,9 @@ func test_energy_station_keeps_powering_during_own_shield_mount() -> void:
 	assert(station.is_powering())
 	assert(station.combat_enabled == combat_before)
 	assert(not _has_site_child(station))
-	game._process_building_shields(2.5)
+	game._process_building_shields(GameBalance.SHIELD_MOUNT_SEC - 0.1)
 	assert(station.is_powering())
-	game._process_building_shields(2.6)
+	game._process_building_shields(0.2)
 	assert(station.shield.is_installed())
 	assert(station.is_powering())
 	assert(station.combat_enabled == combat_before)

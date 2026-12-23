@@ -47,6 +47,9 @@ const SCREENSHOT_CONFIRMED_UI: Dictionary = {
 const BUILDING_REGISTRY: Script = preload("res://data/building_registry.gd")
 const BUILDINGS: Dictionary = BUILDING_REGISTRY.BUILDINGS
 
+## Время монтажа щита, с. Отклонение от оригинала (там 5 с), docs/original/shield.md.
+const SHIELD_MOUNT_SEC: float = 8.0
+
 ## Выстрел жука (027d): высоты в единицах карты, умножаются на map_scale() при переводе в глобальные px.
 ## eye_lift — подъём вылета над ногами жука; base/tower_hit_lift — подъём точки попадания над точкой прицела.
 const BUG_SHOT_EYE_LIFT: float = 14.0
