@@ -3,6 +3,9 @@ extends Node
 
 const BUG_SCENE: PackedScene = preload("res://scenes/graybox/graybox_bug.tscn")
 const PROJECTILE_SCRIPT: Script = preload("res://scripts/bug_projectile.gd")
+const LASER_SCENE: PackedScene = preload("res://scenes/graybox/graybox_laser_tower.tscn")
+const ENERGY_SCENE: PackedScene = preload("res://scenes/graybox/graybox_energy_station.tscn")
+const GAME_SCENE: PackedScene = preload("res://scenes/gameplay/graybox_vertical_slice.tscn")
 const CELL: float = 32.0
 
 
@@ -494,6 +497,332 @@ func test_melee_base_uses_footprint_and_ranged_keeps_hull() -> void:
 	eye.queue_free()
 	await get_tree().process_frame
 	base.free()
+
+
+func _ea_building(cell: Vector2i, defense: float, ai_class: int = 0, hidden: bool = false, is_base: bool = false) -> Dictionary:
+	return {"cell": cell, "cells": [cell], "defense": defense, "damage": 0.0, "ai_class": ai_class, "hidden": hidden, "is_base": is_base}
+
+
+func test_ea_weak_building_has_higher_weight_when_field14_positive() -> void:
+	var bug_cell: Vector2i = Vector2i(10, 10)
+	var weak: Dictionary = _ea_building(Vector2i(12, 10), 5.0)
+	var strong: Dictionary = _ea_building(Vector2i(8, 10), 20.0)
+	var weights: Dictionary = BugAiLite.attack_map(bug_cell, [weak, strong], 3.0, 0.0, 20)
+	var weak_weight: int = int(weights[Vector2i(11, 10)])
+	var strong_weight: int = int(weights[Vector2i(9, 10)])
+	assert(weak_weight > strong_weight)
+	assert(weak_weight == 32)
+	assert(strong_weight == 17)
+	assert(BugAiLite.max_building_defense() == 25)
+	# При ai_field14 = 0 защита здания не вычитается.
+	var reckless: Dictionary = BugAiLite.attack_map(bug_cell, [weak, strong], 3.0, 0.0, 0)
+	assert(int(reckless[Vector2i(11, 10)]) == int(reckless[Vector2i(9, 10)]))
+	assert(int(reckless[Vector2i(11, 10)]) == 37)
+	# При 10 защита уже учитывается, но опасность и расстояние — как у «безрассудного».
+	var middle: Dictionary = BugAiLite.attack_map(bug_cell, [weak, strong], 3.0, 0.0, 10)
+	assert(int(middle[Vector2i(11, 10)]) > int(middle[Vector2i(9, 10)]))
+
+
+func test_ea_danger_penalty_halved_when_field14_below_20() -> void:
+	var bug_cell: Vector2i = Vector2i(10, 10)
+	var building: Dictionary = _ea_building(Vector2i(10, 8), 5.0)
+	var target_cell: Vector2i = Vector2i(10, 9)
+	var danger: Dictionary = {target_cell: 20}
+	var careful_clear: Dictionary = BugAiLite.attack_map(bug_cell, [building], 3.0, 0.0, 20)
+	var careful_fire: Dictionary = BugAiLite.attack_map(bug_cell, [building], 3.0, 0.0, 20, -1, danger)
+	var reckless_clear: Dictionary = BugAiLite.attack_map(bug_cell, [building], 3.0, 0.0, 10)
+	var reckless_fire: Dictionary = BugAiLite.attack_map(bug_cell, [building], 3.0, 0.0, 10, -1, danger)
+	assert(int(careful_fire[target_cell]) < int(careful_clear[target_cell]))
+	assert(int(reckless_fire[target_cell]) < int(reckless_clear[target_cell]))
+	assert(int(careful_clear[target_cell]) - int(careful_fire[target_cell]) == 20)
+	assert(int(reckless_clear[target_cell]) - int(reckless_fire[target_cell]) == 10)
+
+
+func test_ea_occupied_cell_is_penalized_and_not_chosen() -> void:
+	var bug_cell: Vector2i = Vector2i(10, 10)
+	var building: Dictionary = _ea_building(Vector2i(12, 10), 5.0)
+	var occupied_cell: Vector2i = Vector2i(11, 10)
+	var passable: Callable = Callable(self, "_all_passable")
+	var clear_weights: Dictionary = BugAiLite.attack_map(bug_cell, [building], 3.0, 0.0, 20)
+	var occupied_weights: Dictionary = BugAiLite.attack_map(bug_cell, [building], 3.0, 0.0, 20, -1, null, [occupied_cell])
+	assert(int(occupied_weights[occupied_cell]) == int(clear_weights[occupied_cell]) - BugAiLite.EA_OCCUPIED_PENALTY)
+	var choice: Dictionary = BugAiLite.pick_attack_cell_ea(bug_cell, [building], 3.0, 0.0, 20, passable, [occupied_cell])
+	assert(not bool(choice.get("to_path", true)))
+	assert(choice["cell"] != occupied_cell)
+	assert(choice["cell"] != BugAiLite.NO_CELL)
+	var occupied: Array[Vector2i] = [occupied_cell]
+	assert(BugAiLite.cell_distance(choice["cell"] as Vector2i, building) <= 2)
+	assert((occupied as Array).has(choice["cell"]) == false)
+
+
+func test_ea_all_weights_non_positive_returns_to_path() -> void:
+	var bug_cell: Vector2i = Vector2i(10, 10)
+	var tough: Dictionary = _ea_building(Vector2i(12, 10), 100.0)
+	var passable: Callable = Callable(self, "_all_passable")
+	var choice: Dictionary = BugAiLite.pick_attack_cell_ea(bug_cell, [tough], 0.0, 0.0, 20, passable, [])
+	assert(bool(choice.get("to_path", false)))
+	assert(choice["cell"] == BugAiLite.NO_CELL)
+	assert(int(choice["weight"]) <= 0)
+	assert(choice["fallback_cell"] != BugAiLite.NO_CELL)
+	var empty_choice: Dictionary = BugAiLite.pick_attack_cell_ea(bug_cell, [], 0.0, 0.0, 20, passable, [])
+	assert(bool(empty_choice.get("to_path", false)))
+	assert(empty_choice["cell"] == BugAiLite.NO_CELL)
+	# База не цель EA(), её клетки заняты (−99).
+	var base: Dictionary = _ea_building(Vector2i(12, 10), 25.0, 4, false, true)
+	var base_choice: Dictionary = BugAiLite.pick_attack_cell_ea(bug_cell, [base], 3.0, 0.0, 20, passable, [])
+	assert(bool(base_choice.get("to_path", true)))
+	assert(base_choice["cell"] == BugAiLite.NO_CELL)
+
+
+func test_ea_tie_break_is_deterministic_by_seed() -> void:
+	var bug_cell: Vector2i = Vector2i(10, 10)
+	var building: Dictionary = _ea_building(Vector2i(13, 10), 5.0)
+	var passable: Callable = Callable(self, "_all_passable")
+	var rng_a: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng_a.seed = 424242
+	var rng_b: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng_b.seed = 424242
+	var first: Dictionary = BugAiLite.pick_attack_cell_ea(bug_cell, [building], 3.0, 0.0, 20, passable, [], null, rng_a)
+	var second: Dictionary = BugAiLite.pick_attack_cell_ea(bug_cell, [building], 3.0, 0.0, 20, passable, [], null, rng_b)
+	assert(not bool(first.get("to_path", true)))
+	assert(first["cell"] == second["cell"])
+	assert(int(first["weight"]) == int(second["weight"]))
+	var seen_cells: Dictionary = {}
+	for seed_value: int in range(1, 12):
+		var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+		rng.seed = seed_value
+		var picked: Dictionary = BugAiLite.pick_attack_cell_ea(bug_cell, [building], 3.0, 0.0, 20, passable, [], null, rng)
+		seen_cells[picked["cell"]] = true
+	assert(seen_cells.size() > 1)
+
+
+func test_ea_hooks_skip_hidden_and_class6_and_air_for_melee() -> void:
+	var bug_cell: Vector2i = Vector2i(10, 10)
+	var hidden: Dictionary = _ea_building(Vector2i(11, 10), 0.0, 0, true)
+	var mine: Dictionary = _ea_building(Vector2i(11, 9), 0.0, 6)
+	var air: Dictionary = _ea_building(Vector2i(11, 11), 0.0, 2)
+	var weights: Dictionary = BugAiLite.attack_map(bug_cell, [hidden, mine, air], 3.0, 0.0, 20)
+	assert(int(weights[Vector2i(11, 10)]) <= 0)
+	assert(int(weights[Vector2i(12, 10)]) <= 0)
+	# Воздушное здание становится целью только с дальним уроном.
+	var ranged_weights: Dictionary = BugAiLite.attack_map(bug_cell, [air], 0.0, 8.0, 20)
+	assert(int(ranged_weights[Vector2i(12, 11)]) > 0)
+
+
+func test_danger_map_radius_and_line_blocking() -> void:
+	var danger: BugDangerMap = BugDangerMap.new()
+	var blockers: Dictionary = {
+		Vector2i(5, 5): 1,
+		Vector2i(6, 5): 2
+	}
+	var rocks: Dictionary = {Vector2i(4, 5): true}
+	var center: Vector2 = Vector2(5.5, 5.5) * CELL
+	var sources: Array = [{
+		"cell": Vector2i(5, 5),
+		"center": center,
+		"range_px": 3.5 * CELL,
+		"power": 7,
+		"owner": 1
+	}]
+	danger.rebuild(
+		10,
+		10,
+		sources,
+		func(cell: Vector2i) -> bool: return rocks.has(cell),
+		func(cell: Vector2i) -> int: return int(blockers.get(cell, -1))
+	)
+	# Своя клетка не блокирует луч, клетка в радиусе получает мощь башни.
+	assert(danger.danger_at(Vector2i(5, 5)) == 7)
+	assert(danger.danger_at(Vector2i(5, 3)) == 7)
+	# Другое здание на линии перекрывает клетку за собой.
+	assert(danger.danger_at(Vector2i(7, 5)) == 0)
+	# Скала (ядро) тоже перекрывает линию.
+	assert(danger.danger_at(Vector2i(3, 5)) == 0)
+	# Внутри круга 3.5 клетки (по вертикали 3 клетки), вне круга (4 клетки и диагональ (3,3)) — нет.
+	assert(danger.danger_at(Vector2i(5, 2)) == 7)
+	assert(danger.danger_at(Vector2i(5, 1)) == 0)
+	assert(danger.danger_at(Vector2i(7, 7)) == 7)
+	assert(danger.danger_at(Vector2i(8, 8)) == 0)
+	assert(danger.danger_at(Vector2i(2, 2)) == 0)
+	assert(danger.danger_at(Vector2i(9, 5)) == 0)
+	assert(danger.danger_at(Vector2i(-1, 0)) == 0)
+	# Обесточенная башня (powered == false) опасности не даёт.
+	var unpowered: Array = [{
+		"cell": Vector2i(5, 5),
+		"center": center,
+		"range_px": 3.5 * CELL,
+		"power": 7,
+		"owner": 1,
+		"powered": false
+	}]
+	var version_before: int = danger.version
+	danger.rebuild(10, 10, unpowered, func(_cell: Vector2i) -> bool: return false, func(_cell: Vector2i) -> int: return -1)
+	assert(danger.danger_at(Vector2i(5, 5)) == 0)
+	assert(danger.danger_at(Vector2i(5, 3)) == 0)
+	assert(danger.version > version_before)
+	# После пересчёта без башен карта пустая.
+	version_before = danger.version
+	danger.rebuild(10, 10, [], func(_cell: Vector2i) -> bool: return false, func(_cell: Vector2i) -> int: return -1)
+	assert(danger.danger_at(Vector2i(5, 5)) == 0)
+	assert(danger.version > version_before)
+
+
+## 031a-fix: радиус опасности — круг по range_px() башни от центра здания, а не клетки radius_value.
+func test_danger_map_circle_matches_tower_range_px() -> void:
+	var tower: GrayboxTower = LASER_SCENE.instantiate() as GrayboxTower
+	get_tree().root.add_child(tower)
+	await get_tree().process_frame
+	tower.combat_enabled = false
+	var range_px: float = tower.range_px()
+	assert(is_equal_approx(range_px, 180.0))
+	var danger: BugDangerMap = BugDangerMap.new()
+	var center: Vector2 = Vector2(10.5, 10.5) * CELL
+	var sources: Array = [{
+		"cell": Vector2i(10, 10),
+		"center": center,
+		"range_px": range_px,
+		"power": 5,
+		"owner": 1
+	}]
+	var no_rock: Callable = func(_cell: Vector2i) -> bool: return false
+	var no_building: Callable = func(_cell: Vector2i) -> int: return -1
+	danger.rebuild(32, 32, sources, no_rock, no_building)
+	# 5 клеток = 160 px <= 180, 6 клеток = 192 px > 180.
+	assert(danger.danger_at(Vector2i(15, 10)) == 5)
+	assert(danger.danger_at(Vector2i(16, 10)) == 0)
+	# Круг, а не квадрат: диагональ (3,3) клетки = 135.8 px в круге, (4,4) = 181.0 px уже вне.
+	assert(danger.danger_at(Vector2i(13, 13)) == 5)
+	assert(danger.danger_at(Vector2i(14, 14)) == 0)
+	# Бонус радиуса увеличивает range_px(), и карта следует за ним.
+	tower.set_research_bonus(1.0, 0.0, 0.0)
+	var widened: float = tower.range_px()
+	assert(is_equal_approx(widened, 210.0))
+	sources[0]["range_px"] = widened
+	danger.rebuild(32, 32, sources, no_rock, no_building)
+	assert(danger.danger_at(Vector2i(16, 10)) == 5)
+	assert(danger.danger_at(Vector2i(17, 10)) == 0)
+	tower.queue_free()
+	await get_tree().process_frame
+
+
+## 031a-fix: здание 2x2 в EA() весит по расстоянию от края footprint, а не от левой верхней клетки.
+func test_ea_two_by_two_building_weight_from_footprint_edge() -> void:
+	var big_cells: Array = [Vector2i(10, 10), Vector2i(11, 10), Vector2i(10, 11), Vector2i(11, 11)]
+	var big: Dictionary = {"cell": Vector2i(10, 10), "cells": big_cells, "defense": 5.0, "damage": 0.0}
+	# 1 клетка от края: ближний И дальний бонус (берётся максимум), 2 клетки: только дальний.
+	for side_cell: Vector2i in [Vector2i(9, 10), Vector2i(12, 10), Vector2i(10, 9), Vector2i(10, 12)]:
+		assert(BugAiLite.cell_distance(side_cell, big) == 1)
+		assert(BugAiLite._building_cell_weight(big, side_cell, 25, 10.0, 2.0, 20) == 60)
+	for outer_cell: Vector2i in [Vector2i(8, 10), Vector2i(13, 10), Vector2i(10, 8), Vector2i(10, 13)]:
+		assert(BugAiLite.cell_distance(outer_cell, big) == 2)
+		assert(BugAiLite._building_cell_weight(big, outer_cell, 25, 10.0, 2.0, 20) == 28)
+	# Дальнобойный жук (ближний урон 0) тоже получает дальний бонус на клетке в 1 клетке от края.
+	assert(BugAiLite._building_cell_weight(big, Vector2i(9, 10), 25, 0.0, 8.0, 20) == 52)
+	assert(BugAiLite._building_cell_weight(big, Vector2i(12, 10), 25, 0.0, 8.0, 20) == 52)
+	assert(BugAiLite._building_cell_weight(big, Vector2i(13, 10), 25, 0.0, 8.0, 20) == 52)
+	# attack_map обходит footprint 2x2: клетки справа и снизу на расстоянии 2 получают дальний бонус.
+	var weights: Dictionary = BugAiLite.attack_map(Vector2i(10, 10), [big], 10.0, 2.0, 20)
+	assert(int(weights[Vector2i(8, 10)]) == 28)
+	assert(int(weights[Vector2i(13, 10)]) == 27)  # 28 - штраф расстояния от жука (9 >> 3)
+	assert(int(weights[Vector2i(10, 13)]) == 27)
+	assert(int(weights[Vector2i(13, 11)]) == 27)
+	# Со всех четырёх сторон жук выбирает соседнюю с footprint клетку с одинаковым весом.
+	var passable: Callable = Callable(self, "_all_passable")
+	var starts: Array[Vector2i] = [Vector2i(8, 10), Vector2i(13, 10), Vector2i(10, 8), Vector2i(10, 13)]
+	var expected_weights: Array[int] = []
+	for start: Vector2i in starts:
+		var choice: Dictionary = BugAiLite.pick_attack_cell_ea(start, [big], 3.0, 0.0, 20, passable, [])
+		assert(not bool(choice.get("to_path", true)))
+		assert(choice.get("building") == big)
+		assert(BugAiLite.cell_distance(choice["cell"] as Vector2i, big) == 1)
+		assert(int(choice["weight"]) == 32)
+		expected_weights.append(int(choice["weight"]))
+	for weight: int in expected_weights:
+		assert(weight == expected_weights[0])
+
+
+## 031a-fix: если у лучшей клетки нет доступной цели (building пустой), берётся следующая по весу.
+func test_ea_best_cell_without_target_falls_to_next_weight() -> void:
+	var passable_fake: FakeEnv = FakeEnv.new()
+	var high: Dictionary = _ea_building(Vector2i(12, 10), 5.0)
+	var low: Dictionary = _ea_building(Vector2i(10, 12), 20.0)
+	# Вокруг сильного по весу здания все клетки на расстоянии 1 непроходимы: остаются только клетки ±2
+	# с весом 20, но ближний жук с них ударить не может.
+	for dy: int in range(-1, 2):
+		for dx: int in range(-1, 2):
+			if dx == 0 and dy == 0:
+				continue
+			passable_fake.blocked[Vector2i(12 + dx, 10 + dy)] = true
+	var choice: Dictionary = BugAiLite.pick_attack_cell_ea(
+		Vector2i(10, 10), [high, low], 3.0, 0.0, 20, Callable(passable_fake, "passable"), []
+	)
+	assert(not bool(choice.get("to_path", true)))
+	assert(choice.get("building") == low)
+	assert(BugAiLite.cell_distance(choice["cell"] as Vector2i, low) <= 1)
+	# Клетка (10,11) рядом с low одновременно лежит на расстоянии 2 от high, поэтому вес карты 20, а не 17.
+	assert(int(choice["weight"]) == 20)
+
+
+## 031a-fix: интеграция со срезом — обесточенный лазер не даёт опасности и имеет урон/атаку 0.
+func test_unpowered_laser_has_no_danger_and_zero_damage() -> void:
+	var scene: GrayboxVerticalSlice = GAME_SCENE.instantiate() as GrayboxVerticalSlice
+	get_tree().root.add_child(scene)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var base_cell: Vector2i = scene._cell_from_position(scene.base.position)
+	var cell: Vector2i = Vector2i(-1, -1)
+	for offset: Vector2i in [Vector2i(5, 0), Vector2i(-5, 0), Vector2i(0, 5), Vector2i(0, -5)]:
+		var candidate: Vector2i = base_cell + offset
+		if scene.grid.is_buildable(candidate):
+			cell = candidate
+			break
+	assert(cell.x >= 0)
+	var laser: GrayboxLaserTower = LASER_SCENE.instantiate() as GrayboxLaserTower
+	laser.building_id = 157
+	laser.position = scene._building_world_position(cell, 157)
+	scene.towers.add_child(laser)
+	await get_tree().physics_frame
+	assert(not laser.powered)
+	scene._invalidate_bug_danger_map()
+	var danger_map: BugDangerMap = scene._bug_ai_danger_map()
+	assert(danger_map.danger_at(cell) == 0)
+	assert(danger_map.danger_at(cell + Vector2i(1, 0)) == 0)
+	var buildings: Array = scene._bug_ai_buildings()
+	var laser_entry: Dictionary = _building_entry_for_node(buildings, laser)
+	assert(not laser_entry.is_empty())
+	assert(is_equal_approx(float(laser_entry.get("damage", -1.0)), 0.0))
+	assert(is_equal_approx(float(laser_entry.get("attack", -1.0)), 0.0))
+	# Живая энергостанция включает лазер: _refresh_power() помечает карту грязной, опасность и урон возвращаются.
+	var station: GrayboxEnergyStation = ENERGY_SCENE.instantiate() as GrayboxEnergyStation
+	station.building_id = 151
+	station.position = scene._building_world_position(Vector2i(5, 5), 151)
+	scene.towers.add_child(station)
+	await get_tree().physics_frame
+	laser._refresh_power()
+	assert(laser.powered)
+	assert(scene._bug_danger_dirty)
+	assert(scene._bug_ai_danger_map().danger_at(cell) > 0)
+	await get_tree().physics_frame
+	buildings = scene._bug_ai_buildings()
+	laser_entry = _building_entry_for_node(buildings, laser)
+	assert(float(laser_entry.get("damage", 0.0)) > 0.0)
+	assert(float(laser_entry.get("attack", 0.0)) > 0.0)
+	# Питание пропало (станция обнулена): _refresh_power() снова помечает карту грязной и убирает опасность.
+	station.health = 0.0
+	laser._refresh_power()
+	assert(not laser.powered)
+	assert(scene._bug_danger_dirty)
+	assert(scene._bug_ai_danger_map().danger_at(cell) == 0)
+	scene.queue_free()
+	await get_tree().process_frame
+
+
+func _building_entry_for_node(buildings: Array, node: Node) -> Dictionary:
+	for building_value: Variant in buildings:
+		var building: Dictionary = building_value as Dictionary
+		if building.get("node") == node:
+			return building
+	return {}
 
 
 func _has_projectile(parent: Node) -> bool:

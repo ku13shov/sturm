@@ -616,6 +616,7 @@ func _clear_saved_buildings() -> void:
 	base_selected = false
 	tower_cells.clear()
 	tower_footprints.clear()
+	_invalidate_bug_danger_map()
 	grid = MAP_GRID_TYPE.new()
 	navigation = NAVIGATION_SYSTEM_TYPE.new(grid)
 	_occupy_base_cells()
@@ -637,6 +638,7 @@ func _restore_building(building_data: Dictionary) -> void:
 	grid.set_occupied(cell, true)
 	tower.restore_saved_state(float(building_data.get("health", tower.max_health)), int(building_data.get("upgrade_level", 0)))
 	_apply_research_bonus_to_tower(tower)
+	_invalidate_bug_danger_map()
 
 func _restore_enemy(enemy_data: Dictionary) -> bool:
 	var enemy_id: int = int(enemy_data.get("enemy_id", 70))
@@ -1950,6 +1952,7 @@ func _start_construction(tower: GrayboxTower, is_upgrade: bool = false, duration
 		return
 	var large_building: bool = tower.building_id == ENERGY_STATION_ID or tower.building_id == LASER_TOWER_ID or tower.building_id == RESEARCH_STATION_ID
 	tower.combat_enabled = false
+	_invalidate_bug_danger_map()
 	if tower is GrayboxEnergyStation:
 		(tower as GrayboxEnergyStation).first_build_pending = not is_upgrade
 	repair_states.erase(tower)
@@ -2042,6 +2045,7 @@ func _apply_upgrades(tower: GrayboxTower, state: Dictionary) -> void:
 	for _step: int in range(target_level - current_level - 1):
 		tower.upgrade(false)
 	tower.upgrade(true)
+	_invalidate_bug_danger_map()
 
 func _process_construction(delta: float) -> void:
 	var completed: Array[GrayboxTower] = []
@@ -2097,6 +2101,7 @@ func _process_construction(delta: float) -> void:
 			if is_upgrade and not bool(state.get("upgraded", false)):
 				_apply_upgrades(tower, state)
 			tower.combat_enabled = true
+			_invalidate_bug_danger_map()
 			if tower is GrayboxEnergyStation:
 				(tower as GrayboxEnergyStation).first_build_pending = false
 			completed.append(tower)
@@ -2846,6 +2851,7 @@ func _apply_research_bonuses() -> void:
 		if is_instance_valid(tower):
 			_apply_research_bonus_to_tower(tower)
 	_apply_shield_research_level()
+	_invalidate_bug_danger_map()
 
 func _apply_shield_research_level() -> void:
 	var shield_level: int = research.level("shield")
@@ -3518,6 +3524,7 @@ func _sell_selected_tower() -> void:
 				grid.set_occupied(footprint_cell as Vector2i, false)
 	tower_footprints.erase(tower_to_sell)
 	tower_cells.erase(tower_to_sell)
+	_invalidate_bug_danger_map()
 	_cancel_shield_mount(tower_to_sell)
 	selected_tower = null
 	var sold_station: bool = tower_to_sell is GrayboxEnergyStation
@@ -4315,6 +4322,76 @@ func _apply_bug_ai_mode(bug: GrayboxBug) -> void:
 
 var _bug_ai_buildings_frame: int = -1
 var _bug_ai_buildings_cache: Array = []
+## 031a: карта опасности башен V()/HA(). Пересчитывается только при изменении зданий/исследований, не каждый кадр.
+var _bug_danger_grid: BugDangerMap = BugDangerMap.new()
+var _bug_danger_dirty: bool = true
+
+func _invalidate_bug_danger_map() -> void:
+	_bug_danger_dirty = true
+
+## 031a-fix: обесточенная лазерная башня (powered == false) не стреляет и не даёт опасности.
+func _bug_ai_tower_powered(tower: GrayboxTower) -> bool:
+	if tower is GrayboxLaserTower:
+		return (tower as GrayboxLaserTower).powered
+	return true
+
+## Класс здания для EA(): 6 — мина, 7 — маяк; остальные 0. Воздушных зданий в игре пока нет.
+func _bug_ai_building_class(building_id: int) -> int:
+	match building_id:
+		165:
+			return 6
+		159:
+			return 7
+		_:
+			return 0
+
+func _rebuild_bug_danger_map() -> void:
+	var editions: Array = []
+	var owners: Dictionary = {}
+	for tower_node: Node in towers.get_children():
+		var tower: GrayboxTower = tower_node as GrayboxTower
+		if not is_instance_valid(tower) or tower.health <= 0.0:
+			continue
+		var cells: Array[Vector2i] = []
+		var anchor_variant: Variant = tower_cells.get(tower, null)
+		if anchor_variant is Vector2i:
+			cells = _footprint_cells(anchor_variant as Vector2i, tower.building_id)
+		if cells.is_empty():
+			cells.append(_cell_from_position(entities.to_local(tower.global_position)))
+		var owner_id: int = tower.get_instance_id()
+		for cell: Vector2i in cells:
+			owners[cell] = owner_id
+		var powered: bool = _bug_ai_tower_powered(tower)
+		var power: float = tower.attack_value() if powered else 0.0
+		if tower.combat_enabled and powered and power > 0.0:
+			# 031a-fix: опасность — круг по range_px() от центра башни на карте, линия огня прежняя.
+			editions.append({
+				"cell": _bug_ai_center_cell(cells),
+				"center": entities.to_local(tower.global_position),
+				"range_px": tower.range_px(),
+				"power": int(round(power)),
+				"owner": owner_id,
+				"powered": powered
+			})
+	if is_instance_valid(base) and base.health > 0.0:
+		var base_owner: int = base.get_instance_id()
+		for cell: Vector2i in _base_block_cells():
+			owners[cell] = base_owner
+	var owner_lookup: Callable = func(cell: Vector2i) -> int: return int(owners.get(cell, -1))
+	_bug_danger_grid.rebuild(
+		MapGrid.WIDTH,
+		MapGrid.HEIGHT,
+		editions,
+		Callable(grid, "is_rock_core"),
+		owner_lookup,
+		Callable(self, "_slice_world_from_cell")
+	)
+	_bug_danger_dirty = false
+
+func _bug_ai_danger_map() -> BugDangerMap:
+	if _bug_danger_dirty:
+		_rebuild_bug_danger_map()
+	return _bug_danger_grid
 
 ## Центр прямоугольника клеток (целочисленный): для окна поиска не зависит от смещения арта здания.
 func _bug_ai_center_cell(cells: Array[Vector2i]) -> Vector2i:
@@ -4344,13 +4421,19 @@ func _bug_ai_buildings() -> Array:
 			ring = _clearance_cells(anchor_variant as Vector2i, tower.building_id)
 		if cells.is_empty():
 			cells.append(_cell_from_position(entities.to_local(tower.global_position)))
+		# 031a-fix: обесточенный лазер не бьёт — в EA() его урон и атака равны нулю.
+		var tower_damage: float = tower.attack_value() if _bug_ai_tower_powered(tower) else 0.0
 		result.append({
 			"node": tower,
 			"cell": _bug_ai_center_cell(cells),
 			"cells": cells,
 			"ring": ring,
 			"defense": tower.defense_value + tower.research_armor_bonus,
-			"damage": tower.attack_value(),
+			"damage": tower_damage,
+			"radius": tower.radius_value + tower.research_radius_bonus,
+			"attack": tower_damage,
+			"ai_class": _bug_ai_building_class(tower.building_id),
+			"hidden": false,
 			"is_base": false
 		})
 	if is_instance_valid(base) and base.health > 0.0:
@@ -4361,8 +4444,12 @@ func _bug_ai_buildings() -> Array:
 			"node": base,
 			"cell": _bug_ai_center_cell(base_cells),
 			"cells": base_cells,
-			"defense": base.defense,
+			"defense": base.defense + base.research_armor_bonus,
 			"damage": 0.0,
+			"radius": 0.0,
+			"attack": 0.0,
+			"ai_class": 4,
+			"hidden": false,
 			"is_base": true
 		})
 	_bug_ai_buildings_frame = frame_number
@@ -4372,24 +4459,28 @@ func _bug_ai_buildings() -> Array:
 func _bug_ai_cell_passable(cell: Vector2i) -> bool:
 	return _bug_path_cell_walkable(cell)
 
-## Данные для BugAiLite: клетка жука, здания, клетки других жуков и их целей, проходимость и центр клетки.
+## Данные для BugAiLite: клетка жука, здания, клетки других жуков и их назначения, карта опасности, проходимость.
 func _bug_ai_env(bug: GrayboxBug) -> Dictionary:
 	var occupied: Array[Vector2i] = []
+	var standing: Array[Vector2i] = []
 	for other_node: Node in get_tree().get_nodes_in_group("graybox_enemies"):
 		var other: GrayboxBug = other_node as GrayboxBug
 		if not is_instance_valid(other) or other == bug or other.is_dying:
 			continue
-		# Занимает клетку только дерущийся жук; идущие мимо жуки не должны сбивать чужой подход (иначе они мечутся).
-		if other.ai_state == GrayboxBug.AiState.FIGHT:
-			var other_cell: Vector2i = _cell_from_position(entities.to_local(other.global_position))
-			if not occupied.has(other_cell):
-				occupied.append(other_cell)
+		# 031a: EA() штрафует клетки, где стоит другой живой жук или куда он идёт (текущая клетка + назначение).
+		var other_cell: Vector2i = _cell_from_position(entities.to_local(other.global_position))
+		if not occupied.has(other_cell):
+			occupied.append(other_cell)
+		if not standing.has(other_cell):
+			standing.append(other_cell)
 		if other.ai_attack_cell != BugAiLite.NO_CELL and not occupied.has(other.ai_attack_cell):
 			occupied.append(other.ai_attack_cell)
 	return {
 		"bug_cell": _cell_from_position(entities.to_local(bug.global_position)),
 		"buildings": _bug_ai_buildings(),
 		"occupied": occupied,
+		"standing": standing,
+		"danger_map": _bug_ai_danger_map(),
 		"is_passable": Callable(self, "_bug_ai_cell_passable"),
 		"cell_center_local": Callable(self, "_slice_world_from_cell"),
 		"cell_of_local": Callable(self, "_cell_from_position")
@@ -4506,6 +4597,7 @@ func _on_tower_destroyed(tower: GrayboxTower) -> void:
 			grid.set_occupied(cell_variant as Vector2i, false)
 	tower_footprints.erase(tower)
 	tower_cells.erase(tower)
+	_invalidate_bug_danger_map()
 	_stop_research_on_station_loss()
 	_refresh_progression_ui()
 	if tower is GrayboxEnergyStation:

@@ -16,6 +16,8 @@ godot --headless --fixed-fps 60 --path . res://tools/bug_sim.tscn -- \
 
 `--scenario column` — колонна из 5 солдат (id 163) справа от базы: `x = base_cell.x + 7`, `y = base_cell.y - 3, -1, +1, +3, +5` (шаг 2 клетки, соседние башни запрещены зазором). Ставится, когда башен нет (`--towers none` или пусто); нужна для проверки 030b. Пример: `--side right --bugs 8 --type basic --towers none --scenario column --mode original_lite --duration 40`.
 
+`--scenario towers_ring` (031a) — кольцо из 4 башен между базой и стороной спавна (`--side`, по умолчанию right): слабая солдатская башня ур.1 (id 163, О=5, радиус 2) ближе к спавну, три сильных лазерных ур.3 (id 157, О=10, радиус 3) вокруг; верхняя и нижняя простреливают клетки у слабой. Позиции печатаются строкой `[bug_sim] towers_ring placements: ...`. Пример: `--side right --bugs 4 --type acid_ram --towers none --scenario towers_ring --mode original_lite --seed 1 --duration 25`.
+
 `--scenario far_shot` (задание 035) — проверка «дальнего выстрела по базе»: зум и камера игрока с другой стороны (`--zoom F`, 0.75..1.5, по умолчанию 1.0; фокус — точка спавна стороны), база по желанию со щитом (`--shield`, `building_shield.install(1)`). Если `--type`/`--level` не заданы, берётся `eye_shooter` 20 уровня (волна 80+). Пример: `--side top --bugs 3 --scenario far_shot --zoom 1.5 --shield --duration 55 --spawn-interval 0.3`. Префикс файлов по умолчанию — `sim_far_shot_<side>_z<zoom>_<shield|noshield>_seed<N>`; в сводке и `*_summary.csv` появляются `far_base_shots` (попадания по базе с `edge_d > attack_reach()+2`, должны быть 0), `far_shots_cancelled` (отмены защиты 035, см. события `far_shot_cancelled`), `far_shot_assert` (`ok`/`FAIL`), `scenario`, `zoom`, `shield`.
 
 ## Что пишется
@@ -23,15 +25,16 @@ godot --headless --fixed-fps 60 --path . res://tools/bug_sim.tscn -- \
 Файлы в `user://bug_sim/` (`C:/Users/<user>/AppData/Roaming/Godot/app_userdata/Sturmtrupp_Mars_2D/bug_sim/` на Windows), префикс — `--out` или `sim_<mode>_<side>_seed<N>`:
 
 - `*_trajectory.csv`: `time,bug,state,x,y,hp` раз в 0.25 с (`WALK`/`APPROACH`/`FIGHT`, `classic` для старого ИИ).
-- `*_events.csv`: `time,bug,event,detail` — `spawn`, `state`, `hit` (цель `base` или `tower:<id>@(x,y)`), `hp_drop`, `stuck`, `died`, `goal_switch`, `reversal`, `base_destroyed`.
-- `*_summary.csv`: `key,value` — `mode`, `side`, `seed`, `bug_type`, `bug_count`, `towers_placed`, `sim_time`, `spawned`, `dead`, `base_hp`, `first_hit_building_s`, `first_hit_base_s`, `hits_by_building`, `hits_by_base`, `far_base_shots`, `far_shots_cancelled`, `far_shot_assert`, `scenario`, `zoom`, `shield`, `buildings_targeted`, `stuck`, `goal_switches`, `reversals`, `state_changes`, `avg_path_len`, `avg_shortest`, `path_ratio`.
+- `*_events.csv`: `time,bug,event,detail` — `spawn`, `state`, `target` (первая цель-здание жука, `tower:<id>@(x,y)`), `attack_cell` (смена клетки атаки до боя), `hit` (цель `base` или `tower:<id>@(x,y)`), `hp_drop`, `stuck`, `died`, `goal_switch`, `reversal`, `base_destroyed`.
+- `*_summary.csv`: `key,value` — `mode`, `side`, `seed`, `bug_type`, `bug_count`, `towers_placed`, `sim_time`, `spawned`, `dead`, `base_hp`, `first_hit_building_s`, `first_hit_base_s`, `hits_by_building`, `hits_by_base`, `far_base_shots`, `far_shots_cancelled`, `far_shot_assert`, `scenario`, `zoom`, `shield`, `buildings_targeted`, `targeted_labels`, `attack_cells`, `attack_cell_changes`, `stuck`, `goal_switches`, `reversals`, `state_changes`, `avg_path_len`, `avg_shortest`, `path_ratio`.
 - В консоль печатается та же сводка и строка на каждого жука.
 
 ## Метрики
 
 - `first_hit_*` — время до первого урона по башне/базе; `hit` наносится в момент выстрела/удара (`last_hit_ms`).
 - `shortest` — кратчайший сглаженный маршрут от спавна: у `original_lite` до её `base_goal_cell` по клеткам без зданий (только скалы), у `classic` до фронтальной клетки базы с обходом зданий. `path_ratio = avg_path_len / avg_shortest`. У дальников `ratio < 1` (например 0.86) — норма: они останавливаются за 150 px до края базы и не проходят последний отрезок.
-- `buildings_targeted` — число уникальных башен, которые жуки выбрали целью (по `ai_target`/`target`/попаданию), удобно в сценарии `column`.
+- `buildings_targeted` — число уникальных башен, которые жуки выбрали целью (по `ai_target`/`target`/попаданию), удобно в сценарии `column`; `targeted_labels` — их метки `tower:<id>@(x,y)` через `;`, `attack_cells` — все клетки атаки, выбранные жуками до боя.
+- `attack_cell_changes` (031a) — сколько раз жук менял клетку атаки до начала первого боя (сброс в `NO_CELL` при возврате в `WALK` не считается); ожидание — не растёт.
 - `goal_switches` — последняя точка пути к базе в `WALK` сменилась больше чем на 1 px (прыжок цели пути между сторонами базы).
 - `reversals` — поворот больше 100° между соседними сэмплами 0.25 с дольше 3 px; после смены состояния (`FIGHT→WALK`, `APPROACH→WALK`) направление сравнивается заново, поэтому штатный разворот после боя не считается метанием.
 - `stuck` — вне боя и без недавнего удара жук не сдвинулся на 5 px за 2 с; `base_edge_dist_at_hit` для базы смотрится в `hit`-событиях (`edge_d=...`).

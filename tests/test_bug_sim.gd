@@ -67,9 +67,43 @@ func test_simulator_runs_and_writes_csv() -> void:
 	assert(events_text.find(",spawn,") >= 0)
 	assert(summary_text.find("mode,original_lite") >= 0)
 	assert(summary_text.find("side,right") >= 0)
+	assert(summary_text.find("attack_cell_changes,") >= 0)
+	assert(summary_text.find("targeted_labels,") >= 0)
 	for path: String in [trajectory_path, events_path, summary_path]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	sim.queue_free()
+	await get_tree().process_frame
+
+
+## 031a: сценарий towers_ring ставит кольцо из 4 башен: слабая солдат ур.1 и 3 сильных лазерных ур.3.
+func test_towers_ring_scenario_places_ring_towers() -> void:
+	var sim: Node = SIM_SCRIPT.new()
+	sim.auto_run = false
+	sim._args = sim._parse_args(PackedStringArray(["--scenario", "towers_ring", "--side", "right"]))
+	var packed: PackedScene = load("res://scenes/gameplay/graybox_vertical_slice.tscn") as PackedScene
+	var scene: GrayboxVerticalSlice = packed.instantiate() as GrayboxVerticalSlice
+	get_tree().root.add_child(scene)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var placements: Array = sim._scenario_placements(scene)
+	assert(placements.size() == 4)
+	var weak_count: int = 0
+	var strong_count: int = 0
+	var cells: Dictionary = {}
+	for item_value: Variant in placements:
+		var item: Dictionary = item_value as Dictionary
+		var cell_data: Array = item["cell"] as Array
+		var cell: Vector2i = Vector2i(int(cell_data[0]), int(cell_data[1]))
+		assert(not cells.has(cell))
+		cells[cell] = true
+		if int(item["building_id"]) == 163 and int(item["level"]) == 1:
+			weak_count += 1
+		elif int(item["building_id"]) == 157 and int(item["level"]) == 3:
+			strong_count += 1
+	assert(weak_count == 1)
+	assert(strong_count == 3)
+	scene.queue_free()
+	sim.free()
 	await get_tree().process_frame
 
 

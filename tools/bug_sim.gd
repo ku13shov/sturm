@@ -12,6 +12,7 @@ extends Node
 const GAME_SCENE_PATH: String = "res://scenes/gameplay/graybox_vertical_slice.tscn"
 const SIM_DIR: String = "user://bug_sim"
 const SOLDIERS_ID: int = 163
+const LASER_TOWER_ID: int = 157
 const SAMPLE_INTERVAL_SEC: float = 0.25
 const DEFAULT_SPAWN_INTERVAL_SEC: float = 0.4
 const STUCK_WINDOW_SEC: float = 2.0
@@ -51,7 +52,9 @@ func _usage() -> String:
   --level N                          уровень жука (по умолчанию 0)
   --boss                             босс (визуальный масштаб)
   --towers none|random|path.json     башни: без, случайные или JSON [{building_id, cell:[x,y], level}]
-  --scenario default|column|far_shot сценарий поля при --towers none (column: колонна 5 солдат правее базы;
+  --scenario default|column|towers_ring|far_shot сценарий поля при --towers none
+                                     (column: колонна 5 солдат правее базы;
+                                     towers_ring (031a): кольцо башен с разной защитой, слабая под перекрёстным огнём;
                                      far_shot (035): зум/камера со стороны спавна, щит базы, по умолчанию eye_shooter ур.20)
   --zoom F                           зум карты для far_shot (0.75..1.5, по умолчанию 1.0)
   --shield                           установить щит на базу в far_shot
@@ -231,6 +234,9 @@ func _run_one(side: int, mode_text: String, seed_value: int) -> void:
 		"hits_by_building": 0,
 		"hits_by_base": 0,
 		"targeted_buildings": {},
+		"targeted_labels": {},
+		"attack_cells": {},
+		"attack_cell_changes": 0,
 		"stuck_events": 0,
 		"goal_switches": 0,
 		"reversals": 0,
@@ -312,14 +318,53 @@ func _apply_scenario_setup(scene: GrayboxVerticalSlice, side: int) -> void:
 
 func _scenario_placements(scene: GrayboxVerticalSlice) -> Array:
 	var scenario: String = str(_args.get("scenario", "default")).strip_edges().to_lower()
-	if scenario != "column":
-		return []
 	var base_cell: Vector2i = scene._cell_from_position(scene.base.position)
-	var column_x: int = base_cell.x + 7
-	var start_y: int = base_cell.y - 3
+	if scenario == "column":
+		var column_x: int = base_cell.x + 7
+		var start_y: int = base_cell.y - 3
+		var placements: Array = []
+		for index: int in 5:
+			placements.append({"building_id": SOLDIERS_ID, "cell": [column_x, start_y + index * 2], "level": 1})
+		return placements
+	if scenario != "towers_ring":
+		return []
+	# 031a: кольцо из 4 башен вокруг центра между базой и спавном. Слабая по защите (солдаты ур.1,
+	# О=5, радиус 2) — ближняя к спавну точка кольца; остальные три сильные (лазерные ур.3, О=10,
+	# радиус 3). Верхняя и нижняя лазерные башни простреливают клетки вокруг слабой — перекрёстный огонь.
+	var side_text: String = str(_args.get("side", "right")).strip_edges().to_lower()
+	var side_index: int = SIDE_NAMES.find(side_text)
+	if side_index < 0:
+		side_index = 1
+	var directions: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
+	var forward: Vector2i = directions[side_index]
+	var perp: Vector2i = Vector2i(-forward.y, forward.x)
+	var weak_offset: Vector2i = forward * 2
+	var ring_offsets: Array[Vector2i] = [weak_offset, perp * 2, -perp * 2, -forward * 2]
+	var ring_centers: Array[Vector2i] = []
+	for shift: int in range(6, 12):
+		ring_centers.append(base_cell + forward * shift)
+		ring_centers.append(base_cell + forward * shift + perp)
+		ring_centers.append(base_cell + forward * shift - perp)
+	var chosen_center: Vector2i = base_cell + forward * 8
+	for center_value: Vector2i in ring_centers:
+		var all_free: bool = true
+		for offset: Vector2i in ring_offsets:
+			var cell: Vector2i = center_value + offset
+			if not scene.grid.is_valid_cell(cell) or not scene.grid.is_buildable(cell):
+				all_free = false
+				break
+		if all_free:
+			chosen_center = center_value
+			break
 	var placements: Array = []
-	for index: int in 5:
-		placements.append({"building_id": SOLDIERS_ID, "cell": [column_x, start_y + index * 2], "level": 1})
+	for offset: Vector2i in ring_offsets:
+		var cell: Vector2i = chosen_center + offset
+		var is_weak: bool = offset == weak_offset
+		placements.append({
+			"building_id": SOLDIERS_ID if is_weak else LASER_TOWER_ID,
+			"cell": [cell.x, cell.y],
+			"level": 1 if is_weak else 3
+		})
 	return placements
 
 
@@ -330,6 +375,8 @@ func _place_towers(scene: GrayboxVerticalSlice, seed_value: int) -> int:
 		placements = _scenario_placements(scene)
 		if placements.is_empty():
 			return 0
+		if str(_args.get("scenario", "default")).strip_edges().to_lower() == "towers_ring":
+			print("[bug_sim] towers_ring placements: %s" % str(placements))
 	elif spec == "random":
 		var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 		rng.seed = seed_value
@@ -396,6 +443,7 @@ func _place_tower(scene: GrayboxVerticalSlice, building_id: int, cell: Vector2i,
 	for _step: int in range(maxi(level, 1) - 1):
 		tower.upgrade(false)
 	tower.add_to_group("sim_tower")
+	scene._invalidate_bug_danger_map()
 	return true
 
 
@@ -444,7 +492,12 @@ func _spawn_one(scene: GrayboxVerticalSlice, run: Dictionary, side: int, bug_id:
 		"stuck_anchor": spawn_position,
 		"stuck_anchor_time": float(run["spawned"]) * float(_args.get("spawn_interval", DEFAULT_SPAWN_INTERVAL_SEC)),
 		"state_changes": 0,
-		"first_hit_time": -1.0
+		"first_hit_time": -1.0,
+		"attack_cell_changes": 0,
+		"last_attack_cell": BugAiLite.NO_CELL,
+		"fight_started": false,
+		"first_target_label": "",
+		"first_attack_cell": ""
 	}
 	_write_event(float(run["spawned"]) * float(_args.get("spawn_interval", DEFAULT_SPAWN_INTERVAL_SEC)), key, "spawn", "pos=(%.1f,%.1f)" % [spawn_position.x, spawn_position.y])
 
@@ -496,6 +549,23 @@ func _observe_bug(scene: GrayboxVerticalSlice, run: Dictionary, bug: GrayboxBug,
 		record["sample_dir"] = Vector2.ZERO
 	record["state"] = state_now if state_now >= 0 else 0
 	record["hp"] = bug.health
+	# 031a: сколько раз жук менял клетку атаки до начала боя (ожидание: не растёт).
+	# Сброс клетки при возврате в WALK не считается сменой: сравниваем только выбранные клетки.
+	var attack_cell_now: Vector2i = bug.ai_attack_cell
+	if not bool(record.get("fight_started", false)):
+		if state_now == GrayboxBug.AiState.FIGHT:
+			record["fight_started"] = true
+		elif attack_cell_now != BugAiLite.NO_CELL:
+			var previous_attack_cell: Vector2i = record.get("last_attack_cell", BugAiLite.NO_CELL)
+			if previous_attack_cell != BugAiLite.NO_CELL and attack_cell_now != previous_attack_cell:
+				record["attack_cell_changes"] = int(record.get("attack_cell_changes", 0)) + 1
+				run["attack_cell_changes"] = int(run["attack_cell_changes"]) + 1
+				_write_event(sim_time, key, "attack_cell", "%s->%s" % [str(previous_attack_cell), str(attack_cell_now)])
+			record["last_attack_cell"] = attack_cell_now
+			var attack_cell_key: String = str(attack_cell_now)
+			(run["attack_cells"] as Dictionary)[attack_cell_key] = true
+			if str(record.get("first_attack_cell", "")).is_empty():
+				record["first_attack_cell"] = attack_cell_key
 	# Защита 035: отменённые дальние выстрелы этого жука.
 	var cancelled_now: int = bug.far_shots_cancelled
 	var cancelled_before: int = int(record.get("far_shots_cancelled", 0))
@@ -511,6 +581,11 @@ func _observe_bug(scene: GrayboxVerticalSlice, run: Dictionary, bug: GrayboxBug,
 		targeted_node = bug.target
 	if targeted_node is GrayboxTower:
 		(run["targeted_buildings"] as Dictionary)[targeted_node.get_instance_id()] = true
+		var targeted_label: String = _target_label(scene, targeted_node, bug)
+		(run["targeted_labels"] as Dictionary)[targeted_label] = true
+		if str(record.get("first_target_label", "")).is_empty():
+			record["first_target_label"] = targeted_label
+			_write_event(sim_time, key, "target", targeted_label)
 	# Переключение цели пути к базе: последняя точка пути в WALK к базе не должна прыгать между сторонами базы.
 	if state_now <= 0 and not bug.path_points.is_empty() and bug.path_target == scene.base and bug.target == scene.base:
 		var goal_point: Vector2 = bug.path_points[bug.path_points.size() - 1]
@@ -681,6 +756,14 @@ func _write_event(time_value: float, bug_id: String, event: String, detail: Stri
 		_events_file.store_line("%.2f,%s,%s,%s" % [time_value, bug_id, event, detail])
 
 
+func _joined_keys(source: Dictionary) -> String:
+	var keys: Array[String] = []
+	for key_value: Variant in source.keys():
+		keys.append(str(key_value))
+	keys.sort()
+	return ";".join(keys)
+
+
 func _print_summary(run: Dictionary, sim_time: float, scene: GrayboxVerticalSlice) -> void:
 	var records: Dictionary = run["bugs"] as Dictionary
 	var total_path: float = 0.0
@@ -701,6 +784,7 @@ func _print_summary(run: Dictionary, sim_time: float, scene: GrayboxVerticalSlic
 	print("first_hit_building_s=%.2f first_hit_base_s=%.2f" % [float(run["first_hit_building"]), float(run["first_hit_base"])])
 	var targeted_count: int = (run["targeted_buildings"] as Dictionary).size()
 	print("hits_by_building=%d hits_by_base=%d buildings_targeted=%d stuck=%d goal_switches=%d reversals=%d" % [int(run["hits_by_building"]), int(run["hits_by_base"]), targeted_count, int(run["stuck_events"]), int(run["goal_switches"]), int(run["reversals"])])
+	print("attack_cell_changes=%d targeted_labels=[%s] attack_cells=[%s]" % [int(run["attack_cell_changes"]), _joined_keys(run["targeted_labels"] as Dictionary), _joined_keys(run["attack_cells"] as Dictionary)])
 	print("far_base_shots=%d far_shots_cancelled=%d far_shot_assert=%s" % [int(run["far_base_shots"]), int(run["far_shots_cancelled"]), "ok" if bool(run["far_shot_assert"]) else "FAIL"])
 	var state_changes_total: int = 0
 	for record_value: Variant in records.values():
@@ -711,11 +795,12 @@ func _print_summary(run: Dictionary, sim_time: float, scene: GrayboxVerticalSlic
 		var record: Dictionary = records[key_value] as Dictionary
 		var shortest: float = float(record.get("shortest_length", 0.0))
 		var path_length: float = float(record.get("path_length", 0.0))
-		print("  %s spawn_t=%.2f alive=%s state=%s hp=%.1f path=%.0f shortest=%.0f ratio=%.2f hits=%d(base %d) stuck=%s first_hit=%.2f" % [
+		print("  %s spawn_t=%.2f alive=%s state=%s hp=%.1f path=%.0f shortest=%.0f ratio=%.2f hits=%d(base %d) stuck=%s first_hit=%.2f target=%s cell=%s changes=%d" % [
 			str(key_value), float(record.get("spawn_time", 0.0)), str(record.get("alive", false)), _state_name(int(record.get("state", 0))),
 			float(record.get("hp", 0.0)), path_length, shortest, path_length / shortest if shortest > 0.0 else 0.0,
 			int(record.get("hit_building_count", 0)) + int(record.get("hit_base_count", 0)), int(record.get("hit_base_count", 0)),
-			str(record.get("stuck", false)), float(record.get("first_hit_time", -1.0))
+			str(record.get("stuck", false)), float(record.get("first_hit_time", -1.0)),
+			str(record.get("first_target_label", "")), str(record.get("first_attack_cell", "")), int(record.get("attack_cell_changes", 0))
 		])
 	print("csv_dir=%s/%s_{trajectory,events}.csv" % [ProjectSettings.globalize_path(SIM_DIR), _out_prefix])
 	# Краткая сводка рядом с CSV — для сравнения «до/после».
@@ -745,6 +830,9 @@ func _print_summary(run: Dictionary, sim_time: float, scene: GrayboxVerticalSlic
 			"zoom": "%.2f" % float(run["zoom"]),
 			"shield": int(bool(run["shield"])),
 			"buildings_targeted": targeted_count,
+			"targeted_labels": _joined_keys(run["targeted_labels"] as Dictionary),
+			"attack_cells": _joined_keys(run["attack_cells"] as Dictionary),
+			"attack_cell_changes": int(run["attack_cell_changes"]),
 			"stuck": int(run["stuck_events"]),
 			"goal_switches": int(run["goal_switches"]),
 			"reversals": int(run["reversals"]),

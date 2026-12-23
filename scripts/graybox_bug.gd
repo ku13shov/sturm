@@ -492,6 +492,21 @@ func _ai_env() -> Dictionary:
 func _ai_reach_cells() -> int:
 	return maxi(range_cells, 1)
 
+## Параметр rA[14] из профиля жука: 0/10 — безрассудный, 20 — осторожный (см. docs/original/bugs_ea.md).
+func ai_field14() -> int:
+	return int(profile.get("ai_field14", 0))
+
+## Урон жука для весов EA() с учётом уровня волны L.
+func ai_melee_damage() -> float:
+	var base_damage: float = float(profile.get("melee_damage", 0.0))
+	var step: float = float(profile.get("level_damage_step", 0.0))
+	return base_damage + step * float(maxi(level, 0)) if base_damage > 0.0 else 0.0
+
+func ai_ranged_damage() -> float:
+	var base_damage: float = float(profile.get("ranged_damage", 0.0))
+	var step: float = float(profile.get("level_damage_step", 0.0))
+	return base_damage + step * float(maxi(level, 0)) if base_damage > 0.0 else 0.0
+
 func _ai_base_alive() -> bool:
 	return is_instance_valid(ai_base) and float(ai_base.get("health")) > 0.0
 
@@ -617,26 +632,48 @@ func _ai_try_start_blocking() -> int:
 	return 2
 
 ## Выбирает здание и клетку атаки в окне. true, если жук перешёл в APPROACH.
+## 031a: после обнаружения здания окном ±3 клетка выбирается по карте привлекательности EA().
 func _ai_try_start_approach() -> bool:
 	var env: Dictionary = _ai_env()
 	if env.is_empty():
 		return false
 	var buildings: Array = _ai_filter_ignored(env.get("buildings", []) as Array)
 	var occupied: Array = env.get("occupied", []) as Array
+	var standing: Array = env.get("standing", occupied) as Array
 	var bug_cell: Vector2i = env.get("bug_cell", BugAiLite.NO_CELL) as Vector2i
 	var passable: Callable = env.get("is_passable", Callable()) as Callable
-	var reach: int = _ai_reach_cells()
-	var choice: Dictionary = BugAiLite.choose_target(bug_cell, buildings, reach, passable, occupied, ai_base_priority)
-	if choice.is_empty():
+	# Обнаружение не меняем: здание должно попасть в окно ±3 (scan_window), иначе EA() не запускаем.
+	var detected: bool = false
+	for candidate_value: Variant in BugAiLite.scan_window(bug_cell, buildings):
+		var candidate: Dictionary = candidate_value as Dictionary
+		if not bool(candidate.get("is_base", false)) and not bool(candidate.get("hidden", false)):
+			detected = true
+			break
+	if not detected:
 		return false
-	var building: Dictionary = choice["building"] as Dictionary
-	if bool(building.get("is_base", false)):
-		# База: как в classic, идём по пути к ней и бьём, когда точка прицела в радиусе удара (см. _lite_walk).
-		# Клетка у края прямоугольника базы нарисованной базе не соответствует, жук бил бы слишком далеко.
+	var danger_map: Variant = env.get("danger_map", env.get("danger_at", null))
+	var choice: Dictionary = BugAiLite.pick_attack_cell_ea(
+		bug_cell,
+		buildings,
+		ai_melee_damage(),
+		ai_ranged_damage(),
+		ai_field14(),
+		passable,
+		occupied,
+		danger_map,
+		ai_rng,
+		-1,
+		standing
+	)
+	if choice.is_empty() or bool(choice.get("to_path", true)):
+		# Вес всех клеток ≤ 0: как в оригинале, возвращаемся к движению по пути к базе.
 		return false
-	var attack_cell: Vector2i = choice["cell"] as Vector2i
-	if _ai_is_ranged_now():
-		attack_cell = BugAiLite.NO_CELL
+	var building: Dictionary = choice.get("building", {}) as Dictionary
+	if building.is_empty() or bool(building.get("is_base", false)):
+		return false
+	var attack_cell: Vector2i = choice.get("cell", BugAiLite.NO_CELL) as Vector2i
+	if attack_cell == BugAiLite.NO_CELL:
+		return false
 	return _ai_start_building_approach(building, env, false, attack_cell)
 
 ## APPROACH к зданию: путь к клетке атаки у ближника или к центру здания у дальника (останавливается на attack_reach).
@@ -646,9 +683,13 @@ func _ai_start_building_approach(building: Dictionary, env: Dictionary, forced: 
 	if not is_instance_valid(node):
 		return false
 	var ranged_now: bool = _ai_is_ranged_now()
-	var attack_cell: Vector2i = BugAiLite.NO_CELL
+	var attack_cell: Vector2i = chosen_attack_cell
 	var path_goal_cell: Vector2i = BugAiLite.NO_CELL
-	if ranged_now:
+	if attack_cell != BugAiLite.NO_CELL:
+		# 031a: клетка выбрана по EA() — идём в её центр и для ближнего, и для дальнего/смешанного жука.
+		path_goal_cell = attack_cell
+	elif ranged_now:
+		# Принудительная цель (блокирующее здание) у дальника: идём к зданию и бьём с attack_reach.
 		path_goal_cell = building.get("cell", BugAiLite.NO_CELL) as Vector2i
 		if path_goal_cell == BugAiLite.NO_CELL:
 			return false
@@ -656,15 +697,13 @@ func _ai_start_building_approach(building: Dictionary, env: Dictionary, forced: 
 		var bug_cell: Vector2i = env.get("bug_cell", BugAiLite.NO_CELL) as Vector2i
 		var passable: Callable = env.get("is_passable", Callable()) as Callable
 		var reach: int = _ai_reach_cells()
-		attack_cell = chosen_attack_cell
-		if attack_cell == BugAiLite.NO_CELL:
-			var occupied: Array = env.get("occupied", []) as Array
-			var bodies: Array = []
-			for other_value: Variant in env.get("buildings", []) as Array:
-				bodies.append_array((other_value as Dictionary).get("cells", []) as Array)
-			attack_cell = BugAiLite.pick_attack_cell(bug_cell, building, reach, passable, occupied, bodies)
-			if attack_cell == BugAiLite.NO_CELL and forced:
-				attack_cell = BugAiLite.pick_attack_cell(bug_cell, building, reach, passable, [], bodies)
+		var occupied: Array = env.get("occupied", []) as Array
+		var bodies: Array = []
+		for other_value: Variant in env.get("buildings", []) as Array:
+			bodies.append_array((other_value as Dictionary).get("cells", []) as Array)
+		attack_cell = BugAiLite.pick_attack_cell(bug_cell, building, reach, passable, occupied, bodies)
+		if attack_cell == BugAiLite.NO_CELL and forced:
+			attack_cell = BugAiLite.pick_attack_cell(bug_cell, building, reach, passable, [], bodies)
 		if attack_cell == BugAiLite.NO_CELL:
 			return false
 		path_goal_cell = attack_cell
@@ -691,7 +730,11 @@ func _ai_start_building_approach(building: Dictionary, env: Dictionary, forced: 
 	ai_target = node
 	ai_attack_cell = attack_cell
 	ai_target_is_blocking = forced
-	_ai_approach_reach = _ai_reach_cells()
+	var approach_reach: int = _ai_reach_cells()
+	if attack_cell != BugAiLite.NO_CELL and is_ranged_attacker():
+		# Смешанный acid_ram может подойти на клетку в 2 клетках от здания, даже если сейчас выпал радиус 1.
+		approach_reach = maxi(approach_reach, BugAiLite.cell_distance(attack_cell, building))
+	_ai_approach_reach = approach_reach
 	_ai_approach_elapsed = 0.0
 	_ai_scan_timer = BugAiLite.SCAN_INTERVAL_SEC
 	_ai_set_state(AiState.APPROACH)
@@ -735,12 +778,15 @@ func _lite_approach(delta: float) -> void:
 						_update_visual_direction()
 						return
 			if ai_attack_cell != BugAiLite.NO_CELL:
-				var occupied: Array = env.get("occupied", []) as Array
-				if occupied.has(ai_attack_cell):
+				# Жёстко заняты только клетки, где другой жук стоит сейчас; чужие назначения дают лишь −50 в EA().
+				var standing: Array = env.get("standing", env.get("occupied", [])) as Array
+				if standing.has(ai_attack_cell):
 					_ai_return_to_walk(true)
 					return
 	var frame: Node2D = get_parent() as Node2D
-	var ranged_building: bool = _ai_is_ranged_now() and not (ai_target is GrayboxBase)
+	# 031a: если клетка атаки выбрана по EA(), жук доходит именно до неё; по расстоянию к зданию
+	# останавливается только принудительная цель-блокировка у дальника (ai_attack_cell == NO_CELL).
+	var ranged_building: bool = _ai_is_ranged_now() and not (ai_target is GrayboxBase) and ai_attack_cell == BugAiLite.NO_CELL
 	if ranged_building:
 		if global_position.distance_to(ai_target.global_position) / map_scale() <= attack_reach():
 			_ai_begin_fight(ai_target)

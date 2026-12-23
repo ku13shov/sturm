@@ -67,11 +67,21 @@ func _refresh_power() -> void:
 	if on == powered:
 		return
 	powered = on
+	# 031a-fix: обесточенная башня не даёт опасности в карте V() — пересчитываем её при смене питания.
+	_invalidate_bug_danger_map()
 	if _visual_active():
 		laser_visual.set_powered(on)
 		if not on:
 			laser_visual.set_charge_hint(0.0)
 
+
+func _invalidate_bug_danger_map() -> void:
+	var node: Node = get_parent()
+	while node != null:
+		if node.has_method("_invalidate_bug_danger_map"):
+			node.call("_invalidate_bug_danger_map")
+			return
+		node = node.get_parent()
 
 func _find_target() -> GrayboxBug:
 	if not powered:
