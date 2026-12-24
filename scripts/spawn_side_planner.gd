@@ -35,7 +35,7 @@ const MODE_SHARES: Dictionary = {
 
 var seed_value: int = 0
 var main_side: int = 0
-## Смещение точки спавна вдоль края стороны, -1..1. Выбирается один раз при старте.
+## Смещение точки спавна вдоль края стороны от оси базы в клетках, -6..6 (034). Выбирается один раз при старте.
 var side_offsets: Array[float] = []
 var active_sides: Array[int] = []
 var opened_order: Array[int] = []
@@ -60,8 +60,9 @@ func setup(seed_value_in: int, cycles: int = DEFAULT_CYCLES) -> void:
 	_rng.seed = seed_value
 	main_side = _rng.randi_range(0, SIDES_TOTAL - 1)
 	side_offsets.clear()
+	# То же число и порядок вызовов RNG, что и раньше (034): расписание волн не меняется.
 	for _side: int in range(SIDES_TOTAL):
-		side_offsets.append(_rng.randf_range(-0.82, 0.82))
+		side_offsets.append(_rng.randf_range(-6.0, 6.0))
 	active_sides = [main_side]
 	opened_order = [main_side]
 	_cycle_plans.clear()

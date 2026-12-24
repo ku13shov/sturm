@@ -431,6 +431,7 @@ func test_lite_bug_path_ignores_buildings_while_classic_detours_column() -> void
 	var column_x: int = rect.end.x + 4
 	var start_y: int = rect.position.y + 1
 	var column_cells: Array[Vector2i] = []
+	var barrier_cells: Array[Vector2i] = []
 	for index: int in 5:
 		var column_cell: Vector2i = Vector2i(column_x, start_y + index * 2)
 		column_cells.append(column_cell)
@@ -439,6 +440,7 @@ func test_lite_bug_path_ignores_buildings_while_classic_detours_column() -> void
 				var blocked_cell: Vector2i = column_cell + Vector2i(dx, dy)
 				if game.grid.is_valid_cell(blocked_cell):
 					game.grid.set_occupied(blocked_cell, true)
+					barrier_cells.append(blocked_cell)
 	var goal_cell: Vector2i = game._base_goal_cell_nearest(start_cell)
 	assert(goal_cell != BugAiLite.NO_CELL)
 	assert(game._bug_path_ignores_buildings())
@@ -453,8 +455,8 @@ func test_lite_bug_path_ignores_buildings_while_classic_detours_column() -> void
 	assert(not lite_cells.is_empty())
 	assert(lite_length / direct_length <= 1.15)
 	var crosses_column: bool = false
-	for column_cell: Vector2i in column_cells:
-		if lite_cells.has(column_cell):
+	for barrier_cell: Vector2i in barrier_cells:
+		if lite_cells.has(barrier_cell):
 			crosses_column = true
 			break
 	assert(crosses_column)
@@ -471,6 +473,8 @@ func test_lite_bug_path_ignores_buildings_while_classic_detours_column() -> void
 	assert(classic_length > lite_length + 1.0)
 	for column_cell: Vector2i in column_cells:
 		assert(not classic_cells.has(column_cell))
+	for barrier_cell: Vector2i in barrier_cells:
+		assert(not classic_cells.has(barrier_cell))
 	game.queue_free()
 	await get_tree().process_frame
 

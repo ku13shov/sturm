@@ -125,6 +125,8 @@ var debug_groups_row: DEBUG_MENU_TYPE.DebugCycleRow
 ## Защита 035: счётчик отменённых дальних выстрелов по базе (лог + строка «Замеров»).
 var far_shots_cancelled: int = 0
 var debug_far_shots_label: Label
+## 034: строка «Замеров» со сторонами спавна и счётчиками созданных жуков по ним.
+var debug_spawn_sides_label: Label
 var debug_hide_mode: int = 0
 var debug_hide_cooldown: float = 0.0
 const DEBUG_HIDE_LABELS: Array[String] = [
@@ -294,8 +296,15 @@ var spawn_side_markers: Array[Label] = []
 var _marker_sides_visible: Array[bool] = [false, false, false, false]
 var _current_wave_side_plan: Array = []
 var _current_wave_side_counts: Array[int] = []
+## 034-fix: сторона босса в текущей волне (главная) или -1, если волна без босса.
+var _current_wave_boss_side: int = -1
+## 034: сколько жуков волны уже создано с каждой стороны (0 — верх, 1 — право, 2 — низ, 3 — лево).
+var _current_wave_spawned_counts: Array[int] = [0, 0, 0, 0]
+const SIDE_NAMES_RU: Array[String] = ["сверху", "справа", "снизу", "слева"]
 const COMMANDER_NEW_SIDE_LINE: String = "Внимание! Существа могут атаковать с нового направления."
 const SPAWN_MARGIN: float = 48.0
+## 034: точка стороны на краю по оси базы, смещение вдоль края в клетках в пределах ±6 от оси базы.
+const SPAWN_AXIS_OFFSET_CELLS: float = 6.0
 ## Разброс точки спавна волны как в оригинале (C.java:4247-4250): ±4096 при клетке 8192 = ±0.5 клетки по обеим осям.
 const WAVE_SPAWN_SPREAD_PX: float = MapGrid.CELL_SIZE * 0.5
 const BUG_TARGET_RADIUS: float = 90.0
@@ -725,6 +734,8 @@ func _setup_debug_controls() -> void:
 	debug_groups_row = menu.add_cycle(perf_tab, "Скрыть", DEBUG_HIDE_LABELS, debug_hide_mode, _on_debug_groups_pressed)
 	debug_far_shots_label = menu.add_info_label(perf_tab)
 	_update_far_shots_label()
+	debug_spawn_sides_label = menu.add_info_label(perf_tab)
+	_update_spawn_sides_label()
 
 	var base_tab: VBoxContainer = menu.add_tab("База")
 	debug_base_hp_row = menu.add_cycle(base_tab, "HP базы", ["100%", "60%", "25%"], debug_base_hp_step, _on_debug_base_hp_pressed)
@@ -1057,6 +1068,43 @@ func _update_far_shots_label() -> void:
 	if is_instance_valid(debug_far_shots_label) and debug_far_shots_label.text != text:
 		debug_far_shots_label.text = text
 
+## 034: строка «Замеров» — стороны и доли текущей волны, сколько жуков с каждой создано (создано/план).
+func _spawn_sides_debug_text() -> String:
+	var prefix: String = "спавн: стороны и счётчики по волне: "
+	if debug_spawn_mode > 0:
+		return prefix + "дебаг: " + DEBUG_SPAWN_LABELS[debug_spawn_mode].to_lower()
+	if _current_wave_side_plan.is_empty():
+		return prefix + "—"
+	var parts: Array[String] = []
+	var sides_in_plan: Array[int] = []
+	for index: int in range(_current_wave_side_plan.size()):
+		var item: Dictionary = _current_wave_side_plan[index] as Dictionary
+		var side: int = clampi(int(item.get("side", spawn_planner.main_side)), 0, SIDE_NAMES_RU.size() - 1)
+		sides_in_plan.append(side)
+		var percent: int = roundi(float(item.get("share", 0.0)) * 100.0)
+		var planned: int = int(_current_wave_side_counts[index]) if index < _current_wave_side_counts.size() else 0
+		if _current_wave_boss_side == side:
+			planned += 1
+		var spawned: int = int(_current_wave_spawned_counts[side]) if side < _current_wave_spawned_counts.size() else 0
+		parts.append("%s %d%%%s (%d/%d)" % [SIDE_NAMES_RU[side], percent, _wave_side_boss_marker(side), spawned, planned])
+	# Босс на главной стороне, даже если обычные жуки волны идут с другой стороны.
+	if _current_wave_boss_side >= 0 and not sides_in_plan.has(_current_wave_boss_side):
+		var boss_side: int = clampi(_current_wave_boss_side, 0, SIDE_NAMES_RU.size() - 1)
+		var boss_spawned: int = int(_current_wave_spawned_counts[boss_side]) if boss_side < _current_wave_spawned_counts.size() else 0
+		parts.append("%s босс (%d/1)" % [SIDE_NAMES_RU[boss_side], boss_spawned])
+	return prefix + ", ".join(parts) + " (создано/план)"
+
+func _wave_side_boss_marker(side: int) -> String:
+	return " + босс" if _current_wave_boss_side == side else ""
+
+func _wave_has_boss(wave_number: int) -> bool:
+	return wave_number > 0 and wave_number % SPAWN_SIDE_PLANNER_TYPE.WAVES_PER_CYCLE == 0
+
+func _update_spawn_sides_label() -> void:
+	var text: String = _spawn_sides_debug_text()
+	if is_instance_valid(debug_spawn_sides_label) and debug_spawn_sides_label.text != text:
+		debug_spawn_sides_label.text = text
+
 func _on_debug_perf_pressed() -> void:
 	perf_stats_enabled = not perf_stats_enabled
 	if is_instance_valid(debug_perf_row):
@@ -1208,6 +1256,7 @@ func _on_debug_spawn_pressed() -> void:
 		var half_extent: float = float(MapGrid.WIDTH) * MapGrid.CELL_SIZE * 0.5 + SPAWN_MARGIN
 		active_spawn_position = DEBUG_SPAWN_DIRECTIONS[debug_spawn_mode - 1] * half_extent
 	_update_spawn_marker()
+	_update_spawn_sides_label()
 	_update_hud("Дебаг: спавн жуков — " + DEBUG_SPAWN_LABELS[debug_spawn_mode].to_lower())
 
 func _debug_bug_labels() -> Array[String]:
@@ -1382,8 +1431,6 @@ func _ready() -> void:
 	hud_skin.setup_wave_plate()
 	randomize()
 	wave_manager.build_plan(randi(), CYCLES_TOTAL, AVAILABLE_BUG_ROWS)
-	_setup_spawn_side_markers()
-	_setup_spawn_planner(wave_manager.wave_seed)
 	survival_started_at = Time.get_ticks_msec()
 	$HUD/Title.text = "ОБОРОНА МАРСА"
 	$HUD/Subtitle.text = "Защищай центральную базу и переживи атаки"
@@ -1446,6 +1493,9 @@ func _ready() -> void:
 	var test_base_cell: Vector2i = _cell_from_position(Vector2(300.0, 270.0))
 	if test_base_cell != _cell_from_position(base.position):
 		grid.set_occupied(test_base_cell, true)
+	# 034: точки сторон проверяют проходимость и путь к базе по сетке со скалами, поэтому после _register_rock_formations.
+	_setup_spawn_side_markers()
+	_setup_spawn_planner(wave_manager.wave_seed)
 	base.health_changed.connect(_on_base_health_changed)
 	base.destroyed.connect(_on_base_destroyed)
 	wave_manager.spawn_requested.connect(_on_wave_spawn_requested)
@@ -3803,22 +3853,95 @@ func _setup_spawn_planner(seed_value: int) -> void:
 	active_spawn_position = side_spawn_positions[spawn_planner.main_side]
 	_current_wave_side_plan.clear()
 	_current_wave_side_counts.clear()
+	_current_wave_boss_side = -1
+	_current_wave_spawned_counts = [0, 0, 0, 0]
 	for side: int in range(_marker_sides_visible.size()):
 		_marker_sides_visible[side] = false
 	_update_spawn_marker()
+	_update_spawn_sides_label()
 
+## 034: точка стороны на краю карты по оси базы (сверху/снизу x = base.x, слева/справа y = base.y).
+## offset — смещение вдоль края в клетках (side_offsets планировщика, ±6). Если клетка старта непроходима
+## или к базе от неё нет пути, точка сдвигается вдоль края к ближайшей проходимой клетке.
 func _edge_spawn_for_side(side: int, offset: float) -> Vector2:
+	var axis: float = base.position.x if side == 0 or side == 2 else base.position.y
+	var along: float = axis + clampf(offset, -SPAWN_AXIS_OFFSET_CELLS, SPAWN_AXIS_OFFSET_CELLS) * MapGrid.CELL_SIZE
+	var point: Vector2 = _edge_spawn_point_for_along(side, along)
+	if grid == null:
+		return point
+	var desired_cell: Vector2i = _clamped_start_cell(point)
+	if _is_spawn_cell_reachable(desired_cell):
+		return point
+	var chosen_cell: Vector2i = _nearest_reachable_edge_cell(side, desired_cell)
+	if chosen_cell == Vector2i(-1, -1):
+		return point
+	return _edge_spawn_point_for_cell(side, chosen_cell)
+
+func _edge_spawn_point_for_along(side: int, along: float) -> Vector2:
 	var half_extent: float = float(MapGrid.WIDTH) * MapGrid.CELL_SIZE * 0.5
-	var along: float = clampf(offset, -1.0, 1.0) * half_extent
+	var edge: float = half_extent + SPAWN_MARGIN
 	match side:
 		0:
-			return Vector2(along, -half_extent - SPAWN_MARGIN)
+			return Vector2(along, -edge)
 		1:
-			return Vector2(half_extent + SPAWN_MARGIN, along)
+			return Vector2(edge, along)
 		2:
-			return Vector2(along, half_extent + SPAWN_MARGIN)
+			return Vector2(along, edge)
 		_:
-			return Vector2(-half_extent - SPAWN_MARGIN, along)
+			return Vector2(-edge, along)
+
+func _edge_spawn_point_for_cell(side: int, cell: Vector2i) -> Vector2:
+	var half_extent: float = float(MapGrid.WIDTH) * MapGrid.CELL_SIZE * 0.5
+	var along_cell: int = cell.x if side == 0 or side == 2 else cell.y
+	var center_along: float = -half_extent + (float(along_cell) + 0.5) * MapGrid.CELL_SIZE
+	var axis: float = base.position.x if side == 0 or side == 2 else base.position.y
+	var max_shift: float = SPAWN_AXIS_OFFSET_CELLS * MapGrid.CELL_SIZE
+	var clamped_point: Vector2 = _edge_spawn_point_for_along(side, clampf(center_along, axis - max_shift, axis + max_shift))
+	if _clamped_start_cell(clamped_point) == cell:
+		return clamped_point
+	return _edge_spawn_point_for_along(side, center_along)
+
+func _is_spawn_cell_reachable(cell: Vector2i) -> bool:
+	if grid == null or not grid.is_valid_cell(cell):
+		return false
+	if not grid.is_walkable_ignoring_buildings(cell):
+		return false
+	if navigation == null:
+		return true
+	var goal_cell: Vector2i = _base_goal_cell_nearest(cell)
+	if goal_cell == BugAiLite.NO_CELL:
+		return false
+	if goal_cell == cell:
+		return true
+	return not navigation.find_path(cell, goal_cell, _bug_path_ignores_buildings()).is_empty()
+
+func _nearest_reachable_edge_cell(side: int, desired_cell: Vector2i) -> Vector2i:
+	var edge_length: int = MapGrid.WIDTH if side == 0 or side == 2 else MapGrid.HEIGHT
+	var half_extent: float = float(MapGrid.WIDTH) * MapGrid.CELL_SIZE * 0.5
+	var axis: float = base.position.x if side == 0 or side == 2 else base.position.y
+	var axis_cell: int = floori((axis + half_extent) / MapGrid.CELL_SIZE)
+	var along_cell: int = desired_cell.x if side == 0 or side == 2 else desired_cell.y
+	# При равном расстоянии сначала пробуем сдвиг к оси базы: так точка остаётся ближе к оси, а не уходит за ±6 клеток.
+	var first_direction: int = 1 if along_cell < axis_cell else -1
+	for distance: int in range(1, edge_length):
+		for direction: int in [first_direction, -first_direction]:
+			var candidate: Vector2i = _shift_edge_cell(side, desired_cell, direction * distance)
+			if candidate == Vector2i(-1, -1):
+				continue
+			if _is_spawn_cell_reachable(candidate):
+				return candidate
+	return Vector2i(-1, -1)
+
+func _shift_edge_cell(side: int, cell: Vector2i, delta: int) -> Vector2i:
+	if side == 0 or side == 2:
+		var x: int = cell.x + delta
+		if x < 0 or x >= MapGrid.WIDTH:
+			return Vector2i(-1, -1)
+		return Vector2i(x, cell.y)
+	var y: int = cell.y + delta
+	if y < 0 or y >= MapGrid.HEIGHT:
+		return Vector2i(-1, -1)
+	return Vector2i(cell.x, y)
 
 func _position_spawn_marker(marker: Label, world_position: Vector2) -> void:
 	var half_extent: float = float(MapGrid.WIDTH) * MapGrid.CELL_SIZE * 0.5
@@ -3850,7 +3973,7 @@ func _update_spawn_marker_blink() -> void:
 
 func _random_edge_spawn() -> Vector2:
 	var side: int = randi_range(0, 3)
-	return _edge_spawn_for_side(side, randf_range(-1.0, 1.0))
+	return _edge_spawn_for_side(side, randf_range(-SPAWN_AXIS_OFFSET_CELLS, SPAWN_AXIS_OFFSET_CELLS))
 
 ## Детерминированный разброс точки спавна от сида волны и номера жука: ±0.5 клетки по X и Y.
 func _wave_spawn_offset(spawn_index: int) -> Vector2:
@@ -3975,7 +4098,9 @@ func _spawn_bug(spawn_position: Vector2, is_wave_enemy: bool, enemy_id: int = 70
 	if is_wave_enemy:
 		var speed_variation: float = 0.94 + float(wave_manager.spawn_index % 4) * 0.04
 		bug.speed *= speed_variation
-	_update_hud("Enemy spawned with grid path" if is_wave_enemy else "Manual enemy spawned")
+	# 034-fix: сообщения о спавне волны не затирают строку сторон/атаки в HUD.
+	if not is_wave_enemy:
+		_update_hud("Manual enemy spawned")
 
 func _side_for_spawn_index(index_in_wave: int) -> int:
 	if _current_wave_side_plan.is_empty() or _current_wave_side_counts.is_empty():
@@ -4002,6 +4127,9 @@ func _on_wave_spawn_requested(_requested_spawn_index: int) -> void:
 			var wave_total: int = wave_manager.wave_counts[wave_index] if wave_index >= 0 and wave_index < wave_manager.wave_counts.size() else 0
 			var index_in_wave: int = maxi(wave_total - wave_manager.pending_spawns - 1, 0)
 			spawn_side = _side_for_spawn_index(index_in_wave)
+		if spawn_side >= 0 and spawn_side < _current_wave_spawned_counts.size():
+			_current_wave_spawned_counts[spawn_side] += 1
+			_update_spawn_sides_label()
 	_spawn_bug(
 		Vector2.ZERO,
 		true,
@@ -4015,19 +4143,43 @@ func _on_wave_spawn_requested(_requested_spawn_index: int) -> void:
 ## Возвращает сторону, открытую в этом цикле (или -1).
 func _apply_wave_side_plan(wave_number: int, enemy_count: int) -> int:
 	_current_wave_side_plan = spawn_planner.wave_plan_for_wave_number(wave_number)
-	_current_wave_side_counts = SPAWN_SIDE_PLANNER_TYPE.distribute_counts(enemy_count, _current_wave_side_plan)
+	# 034-fix: босс (5-я волна цикла) идёт на главной стороне; доли считаются от остальных жуков.
+	_current_wave_boss_side = spawn_planner.main_side if _wave_has_boss(wave_number) else -1
+	var regular_count: int = maxi(enemy_count - 1, 0) if _current_wave_boss_side >= 0 else maxi(enemy_count, 0)
+	_current_wave_side_counts = SPAWN_SIDE_PLANNER_TYPE.distribute_counts(regular_count, _current_wave_side_plan)
+	_current_wave_spawned_counts = [0, 0, 0, 0]
 	for side: int in range(_marker_sides_visible.size()):
 		_marker_sides_visible[side] = false
 	for item: Dictionary in _current_wave_side_plan:
 		var item_side: int = int(item.get("side", 0))
 		if item_side >= 0 and item_side < _marker_sides_visible.size():
 			_marker_sides_visible[item_side] = true
+	if _current_wave_boss_side >= 0 and _current_wave_boss_side < _marker_sides_visible.size():
+		_marker_sides_visible[_current_wave_boss_side] = true
 	var cycle_index: int = (wave_number - 1) / SPAWN_SIDE_PLANNER_TYPE.WAVES_PER_CYCLE
 	var opened_side: int = spawn_planner.opened_side_for_cycle(cycle_index)
 	if opened_side >= 0 and opened_side < _marker_sides_visible.size():
 		_marker_sides_visible[opened_side] = true
 	active_spawn_position = side_spawn_positions[spawn_planner.main_side] if not side_spawn_positions.is_empty() else Vector2.ZERO
 	return opened_side
+
+## 034: строка HUD старта волны со сторонами и долями: «Атака 80 • сверху 60%, справа 40%».
+func _wave_side_hud_line(wave_number: int) -> String:
+	var parts: Array[String] = []
+	var sides_in_plan: Array[int] = []
+	for item_value: Variant in _current_wave_side_plan:
+		var item: Dictionary = item_value as Dictionary
+		var side: int = clampi(int(item.get("side", spawn_planner.main_side)), 0, SIDE_NAMES_RU.size() - 1)
+		sides_in_plan.append(side)
+		var percent: int = roundi(float(item.get("share", 0.0)) * 100.0)
+		parts.append("%s %d%%%s" % [SIDE_NAMES_RU[side], percent, _wave_side_boss_marker(side)])
+	# Босс на главной стороне, даже если обычные жуки волны идут с другой стороны.
+	if _current_wave_boss_side >= 0 and not sides_in_plan.has(_current_wave_boss_side):
+		var boss_side: int = clampi(_current_wave_boss_side, 0, SIDE_NAMES_RU.size() - 1)
+		parts.append("босс %s" % SIDE_NAMES_RU[boss_side])
+	if parts.is_empty():
+		return "Атака %d" % wave_number
+	return "Атака %d • %s" % [wave_number, ", ".join(parts)]
 
 func _on_wave_started(started_wave: int, enemy_count: int) -> void:
 	# 029b: стороны спавна по стадиям оригинала (SpawnSidePlanner, C.java:10431).
@@ -4039,15 +4191,23 @@ func _on_wave_started(started_wave: int, enemy_count: int) -> void:
 	else:
 		_current_wave_side_plan.clear()
 		_current_wave_side_counts.clear()
+		_current_wave_boss_side = -1
+		_current_wave_spawned_counts = [0, 0, 0, 0]
 		for side: int in range(_marker_sides_visible.size()):
 			_marker_sides_visible[side] = false
 	_update_spawn_marker()
+	_update_spawn_sides_label()
 	_set_attack_alarm(true)
 	next_wave_button.visible = false
 	var wave_in_cycle: int = (started_wave - 1) % SPAWN_SIDE_PLANNER_TYPE.WAVES_PER_CYCLE
 	var cycle_index: int = (started_wave - 1) / SPAWN_SIDE_PLANNER_TYPE.WAVES_PER_CYCLE
-	if debug_spawn_mode == 0 and opened_side >= 0 and wave_in_cycle == 0 and cycle_index > 0:
-		# Новая точка спавна: минимальная реплика командира в существующем канале HUD.
+	if debug_spawn_mode == 0 and not _current_wave_side_plan.is_empty():
+		var attack_line: String = _wave_side_hud_line(started_wave)
+		if opened_side >= 0 and wave_in_cycle == 0 and cycle_index > 0:
+			# Новая точка спавна: реплика командира дополняет строку сторон в существующем канале HUD.
+			attack_line = "%s • %s" % [attack_line, COMMANDER_NEW_SIDE_LINE]
+		_update_hud(attack_line)
+	elif debug_spawn_mode == 0 and opened_side >= 0 and wave_in_cycle == 0 and cycle_index > 0:
 		_update_hud(COMMANDER_NEW_SIDE_LINE)
 	else:
 		_update_hud("Атака %d началась • противников: %d" % [started_wave, enemy_count])
