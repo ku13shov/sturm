@@ -34,7 +34,7 @@ func build_plan(seed_value: int, cycles: int, available_rows: Array[int]) -> voi
 			counts.append(0)
 	wave_counts = counts
 
-func current_spawn_entry() -> Dictionary:
+func current_spawn_entry(offset: int = 0) -> Dictionary:
 	var fallback: Dictionary = {"enemy_id": 70, "level": 0, "boss": false}
 	if wave_number < 1 or wave_number > wave_plan.size():
 		return fallback
@@ -45,7 +45,7 @@ func current_spawn_entry() -> Dictionary:
 	var total: int = wave.size()
 	if wave_number - 1 < wave_counts.size():
 		total = wave_counts[wave_number - 1]
-	var index_in_wave: int = total - pending_spawns - 1
+	var index_in_wave: int = total - pending_spawns - 1 + offset
 	if index_in_wave < 0 or index_in_wave >= wave.size():
 		return fallback
 	var entry_value: Variant = wave[index_in_wave]
@@ -82,6 +82,10 @@ func _process(delta: float) -> void:
 		opening_timer = maxf(opening_timer - delta, 0.0)
 		return
 	if pending_spawns > 0:
+		if _group_spawn_enabled():
+			# 031b: в original_lite вся волна выходит группами в один тик, лимит BUG_MAX_ALIVE.
+			_spawn_wave_groups()
+			return
 		spawn_timer = maxf(spawn_timer - delta, 0.0)
 		if spawn_timer <= 0.0:
 			pending_spawns -= 1
@@ -98,6 +102,33 @@ func _process(delta: float) -> void:
 			_start_next_wave()
 		return
 	_start_next_wave()
+
+func _group_spawn_enabled() -> bool:
+	return GameBalance.BUG_AI_MODE == GameBalance.BUG_AI_MODE_LITE
+
+## 031b: выдача очереди волны группами (C.java R()/B()): группа выходит целиком, если в лимите
+## BUG_MAX_ALIVE хватает мест; иначе урезается как в R() (var15 = vA.length - bc - 1) или ждёт слота.
+func _spawn_wave_groups() -> void:
+	var max_alive: int = maxi(GameBalance.BUG_MAX_ALIVE, 1)
+	while pending_spawns > 0:
+		if active_enemies >= max_alive:
+			break
+		var entry: Dictionary = current_spawn_entry(1)
+		var group_size: int = maxi(int(entry.get("group_size", 1)), 1)
+		var group_index: int = clampi(int(entry.get("group_index", 0)), 0, group_size)
+		var group_remaining: int = maxi(group_size - group_index, 1)
+		group_remaining = mini(group_remaining, pending_spawns)
+		var free_slots: int = max_alive - active_enemies
+		var count: int = group_remaining
+		if count > free_slots:
+			count = free_slots - 1
+			if count <= 0:
+				break
+		for _i: int in range(count):
+			pending_spawns -= 1
+			active_enemies += 1
+			spawn_requested.emit(spawn_index)
+			spawn_index += 1
 
 func save_state() -> Dictionary:
 	return {
@@ -144,6 +175,8 @@ func restore_state(data: Dictionary, restored_enemy_count: int) -> void:
 
 func notify_enemy_died() -> void:
 	active_enemies = maxi(active_enemies - 1, 0)
+	if _group_spawn_enabled() and pending_spawns > 0:
+		_spawn_wave_groups()
 	if pending_spawns == 0 and active_enemies == 0:
 		wave_cleared.emit(wave_number)
 		if wave_number >= wave_counts.size():

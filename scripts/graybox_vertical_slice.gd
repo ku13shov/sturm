@@ -300,6 +300,8 @@ var _current_wave_side_counts: Array[int] = []
 var _current_wave_boss_side: int = -1
 ## 034: сколько жуков волны уже создано с каждой стороны (0 — верх, 1 — право, 2 — низ, 3 — лево).
 var _current_wave_spawned_counts: Array[int] = [0, 0, 0, 0]
+## 031b: лидеры групп текущей волны (group_id -> GrayboxBug) для последователей.
+var _wave_group_leaders: Dictionary = {}
 const SIDE_NAMES_RU: Array[String] = ["сверху", "справа", "снизу", "слева"]
 const COMMANDER_NEW_SIDE_LINE: String = "Внимание! Существа могут атаковать с нового направления."
 const SPAWN_MARGIN: float = 48.0
@@ -307,6 +309,8 @@ const SPAWN_MARGIN: float = 48.0
 const SPAWN_AXIS_OFFSET_CELLS: float = 6.0
 ## Разброс точки спавна волны как в оригинале (C.java:4247-4250): ±4096 при клетке 8192 = ±0.5 клетки по обеим осям.
 const WAVE_SPAWN_SPREAD_PX: float = MapGrid.CELL_SIZE * 0.5
+## 031b: свой разброс точки следования последователя относительно точки пути лидера (не в одну точку).
+const WAVE_FOLLOW_SPREAD_PX: float = 40.0
 const BUG_TARGET_RADIUS: float = 90.0
 ## Уже выбранную башню жук не бросает, пока она в радиусе BUG_TARGET_RADIUS * BUG_TARGET_HOLD_FACTOR и не осталась
 ## позади него дальше чем на BUG_TARGET_HOLD_MARGIN (иначе на границе радиуса жук метался бы между башней и базой).
@@ -3851,6 +3855,7 @@ func _setup_spawn_planner(seed_value: int) -> void:
 	for side: int in range(SPAWN_SIDE_PLANNER_TYPE.SIDES_TOTAL):
 		side_spawn_positions.append(_edge_spawn_for_side(side, spawn_planner.side_offsets[side]))
 	active_spawn_position = side_spawn_positions[spawn_planner.main_side]
+	_wave_group_leaders.clear()
 	_current_wave_side_plan.clear()
 	_current_wave_side_counts.clear()
 	_current_wave_boss_side = -1
@@ -3986,6 +3991,20 @@ func _wave_spawn_offset(spawn_index: int) -> Vector2:
 
 ## Точка спавна жука волны: выбранная сторона (или активная в дебаге) плюс разброс.
 ## В original_lite — детерминированный ±0.5 клетки по обеим осям; в classic — прежний веер ±60 px поперёк пути.
+func _wave_follow_offset(group_id: int, group_index: int) -> Vector2:
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = (wave_manager.wave_seed & 0x7fffffff) * 2654435761 + group_id * 40503 + group_index * 7919 + 91
+	var angle: float = rng.randf_range(0.0, TAU)
+	var radius: float = rng.randf_range(WAVE_FOLLOW_SPREAD_PX * 0.35, WAVE_FOLLOW_SPREAD_PX)
+	return Vector2(cos(angle), sin(angle)) * radius
+
+## 031b: группы и лимит живых действуют только в original_lite (classic не тронут).
+func _bug_group_enabled() -> bool:
+	return GameBalance.BUG_AI_MODE == GameBalance.BUG_AI_MODE_LITE and GameBalance.BUG_GROUP_FOLLOW_ENABLED
+
+func _group_leader_alive(candidate: GrayboxBug) -> bool:
+	return candidate != null and is_instance_valid(candidate) and not candidate.is_dying and candidate.health > 0.0
+
 func _wave_spawn_position(side: int, index_in_wave: int) -> Vector2:
 	var point: Vector2 = active_spawn_position
 	if debug_spawn_mode == 0 and side >= 0 and side < side_spawn_positions.size():
@@ -4073,7 +4092,7 @@ func _target_for_bug(world_position: Vector2, current_target: Node2D, bug: Grayb
 			return corridor_target
 	return base
 
-func _spawn_bug(spawn_position: Vector2, is_wave_enemy: bool, enemy_id: int = 70, level: int = 0, is_boss: bool = false, spawn_side: int = -1) -> void:
+func _spawn_bug(spawn_position: Vector2, is_wave_enemy: bool, enemy_id: int = 70, level: int = 0, is_boss: bool = false, spawn_side: int = -1, group_id: int = -1, group_index: int = 0) -> void:
 	if is_wave_enemy:
 		spawn_position = _wave_spawn_position(spawn_side, wave_manager.spawn_index)
 	var bug: GrayboxBug = BUG_SCENE.instantiate() as GrayboxBug
@@ -4090,8 +4109,34 @@ func _spawn_bug(spawn_position: Vector2, is_wave_enemy: bool, enemy_id: int = 70
 	bug.set_target_provider(Callable(self, "_target_for_bug"))
 	bug.set_path_provider(Callable(self, "_path_for_bug").bind(bug))
 	bug.set_grid_version_provider(Callable(self, "_grid_version"))
+	# 031b: в original_lite первый жук группы — лидер (свой путь к базе), остальные — последователи
+	# без своего пути (идут по точкам пути лидера со своим разбросом). Нет живого лидера — жук лидер.
+	var follower_of: GrayboxBug = null
+	if group_id >= 0 and _bug_group_enabled():
+		bug.group_id = group_id
+		bug.group_index = group_index
+		if group_index > 0:
+			var leader_candidate: GrayboxBug = _wave_group_leaders.get(group_id, null) as GrayboxBug
+			if _group_leader_alive(leader_candidate):
+				follower_of = leader_candidate
+		if follower_of == null:
+			_wave_group_leaders[group_id] = bug
+	if follower_of != null:
+		bug.leader_id = follower_of.get_instance_id()
+		bug.follow_offset_local = _wave_follow_offset(group_id, group_index)
 	_apply_bug_ai_mode(bug)
-	bug.set_path(_path_to_base(spawn_position, bug))
+	if follower_of == null:
+		bug.set_path(_path_to_base(spawn_position, bug))
+	else:
+		bug.path_points = []
+		bug.path_index = 0
+		bug.path_target = null
+		# Цель у базы: последователь идёт по маршруту лидера, поэтому берёт его клетку цели
+		# (как и путь лидера); если лидер ещё не выбрал — считает от своей точки спавна.
+		if follower_of.base_goal_cell != BugAiLite.NO_CELL:
+			bug.base_goal_cell = follower_of.base_goal_cell
+		else:
+			_base_goal_cell_for(bug, _clamped_start_cell(spawn_position))
 	bug.far_shot_cancelled.connect(_on_bug_far_shot_cancelled)
 	bug.died.connect(_on_bug_died.bind(is_wave_enemy, bug))
 	enemies.add_child(bug)
@@ -4136,7 +4181,9 @@ func _on_wave_spawn_requested(_requested_spawn_index: int) -> void:
 		int(entry.get("enemy_id", 70)),
 		int(entry.get("level", 0)),
 		is_boss,
-		spawn_side
+		spawn_side,
+		int(entry.get("group_id", -1)),
+		int(entry.get("group_index", 0))
 	)
 
 ## Строит план текущей волны: стороны, задействованные в ней, и доли жуков.
@@ -4182,6 +4229,8 @@ func _wave_side_hud_line(wave_number: int) -> String:
 	return "Атака %d • %s" % [wave_number, ", ".join(parts)]
 
 func _on_wave_started(started_wave: int, enemy_count: int) -> void:
+	# 031b: у каждой волны свои группы и свои лидеры.
+	_wave_group_leaders.clear()
 	# 029b: стороны спавна по стадиям оригинала (SpawnSidePlanner, C.java:10431).
 	# Главная сторона и открытые точки фиксированы на всю партию; на стадиях 15+ волна делится долями.
 	# В дебаг-режиме с выбранной стороной света вся волна идёт с неё (дебаг имеет приоритет).
@@ -4620,6 +4669,9 @@ func _bug_ai_cell_passable(cell: Vector2i) -> bool:
 	return _bug_path_cell_walkable(cell)
 
 ## Данные для BugAiLite: клетка жука, здания, клетки других жуков и их назначения, карта опасности, проходимость.
+func _cell_is_valid(cell: Vector2i) -> bool:
+	return grid != null and grid.is_valid_cell(cell)
+
 func _bug_ai_env(bug: GrayboxBug) -> Dictionary:
 	var occupied: Array[Vector2i] = []
 	var standing: Array[Vector2i] = []
@@ -4643,7 +4695,8 @@ func _bug_ai_env(bug: GrayboxBug) -> Dictionary:
 		"danger_map": _bug_ai_danger_map(),
 		"is_passable": Callable(self, "_bug_ai_cell_passable"),
 		"cell_center_local": Callable(self, "_slice_world_from_cell"),
-		"cell_of_local": Callable(self, "_cell_from_position")
+		"cell_of_local": Callable(self, "_cell_from_position"),
+		"cell_valid": Callable(self, "_cell_is_valid")
 	}
 
 ## Путь жука к клетке атаки в рамке entities. Пустой массив: прямая видимость свободна (идти напрямую).
@@ -4766,7 +4819,41 @@ func _on_tower_destroyed(tower: GrayboxTower) -> void:
 			return
 	_update_hud("Tower destroyed — cell released")
 
+## 031b: лидер группы погиб. По нашему правилу (отклонение от оригинала: там все остальные становятся
+## самостоятельными) следующий живой член группы становится лидером и строит свой путь к базе,
+## остальные продолжают идти за ним. Нет живых последователей — группа снимается с учёта.
+func _handle_group_leader_died(dead: GrayboxBug) -> void:
+	var group_id: int = dead.group_id
+	if group_id < 0:
+		return
+	var mapped: Variant = _wave_group_leaders.get(group_id, null)
+	if mapped != dead:
+		return
+	var dead_id: int = dead.get_instance_id()
+	var followers: Array[GrayboxBug] = []
+	for child: Node in enemies.get_children():
+		var other: GrayboxBug = child as GrayboxBug
+		if other == null or other == dead or not is_instance_valid(other) or other.is_dying or other.health <= 0.0:
+			continue
+		if other.group_id == group_id and other.leader_id == dead_id:
+			followers.append(other)
+	if followers.is_empty():
+		_wave_group_leaders.erase(group_id)
+		return
+	followers.sort_custom(func(a: GrayboxBug, b: GrayboxBug) -> bool:
+		return a.group_index < b.group_index
+	)
+	var next_leader: GrayboxBug = followers[0]
+	for follower: GrayboxBug in followers:
+		if follower != next_leader:
+			follower.leader_id = next_leader.get_instance_id()
+	next_leader.group_index = 0
+	next_leader.promote_to_group_leader()
+	_wave_group_leaders[group_id] = next_leader
+
 func _on_bug_died(registered_with_wave: bool, bug: GrayboxBug = null) -> void:
+	if bug != null and _bug_group_enabled():
+		_handle_group_leader_died(bug)
 	if registered_with_wave:
 		wave_manager.notify_enemy_died()
 	var reward_points: int = 13

@@ -107,6 +107,28 @@ func test_towers_ring_scenario_places_ring_towers() -> void:
 	await get_tree().process_frame
 
 
+## 031b: --groups on — вся очередь сразу, но не больше BUG_MAX_ALIVE живых.
+func test_groups_on_respects_alive_limit() -> void:
+	var previous_mode: String = GameBalance.BUG_AI_MODE
+	GameBalance.BUG_AI_MODE = GameBalance.BUG_AI_MODE_LITE
+	var sim: Node = SIM_SCRIPT.new()
+	sim.auto_run = false
+	get_tree().root.add_child(sim)
+	sim._args = sim._parse_args(PackedStringArray([
+		"--side", "right", "--bugs", "45", "--groups", "on", "--seed", "3", "--duration", "2", "--out", "test_bug_sim_groups"
+	]))
+	await sim._run_one(1, GameBalance.BUG_AI_MODE_LITE, 3)
+	var prefix: String = "user://bug_sim/test_bug_sim_groups"
+	var summary_text: String = FileAccess.get_file_as_string(prefix + "_summary.csv")
+	for suffix: String in ["_summary.csv", "_events.csv", "_trajectory.csv"]:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(prefix + suffix))
+	sim.queue_free()
+	GameBalance.BUG_AI_MODE = previous_mode
+	await get_tree().process_frame
+	assert(_summary_value(summary_text, "max_alive") == str(GameBalance.BUG_MAX_ALIVE))
+	assert(_summary_value(summary_text, "spawned") == str(GameBalance.BUG_MAX_ALIVE))
+
+
 func _summary_value(summary_text: String, key: String) -> String:
 	for line: String in summary_text.split("\n"):
 		var parts: PackedStringArray = line.split(",")

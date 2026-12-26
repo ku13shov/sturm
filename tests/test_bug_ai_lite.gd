@@ -904,3 +904,130 @@ func test_lite_base_reach_from_visible_edge_for_melee_and_ranged() -> void:
 	eye.queue_free()
 	await get_tree().process_frame
 	base.free()
+
+
+## 031b: пара «лидер — последователь» для проверки группы без волнового менеджера.
+## Лидер обездвижен (свой путь задаётся тестом), последователь идёт по его точке.
+func _empty_path(_from_global: Vector2, _target: Node2D) -> Variant:
+	var empty: Array[Vector2] = []
+	return empty
+
+
+func _spawn_follower_pair(fake: FakeEnv, base_dummy: Node2D, leader_cell: Vector2i, follower_cell: Vector2i) -> Array[GrayboxBug]:
+	var leader: GrayboxBug = _spawn_ai_bug(leader_cell, base_dummy, fake)
+	var follower: GrayboxBug = _spawn_ai_bug(follower_cell, base_dummy, fake)
+	leader.set_physics_process(false)
+	leader.set_path_provider(Callable(self, "_empty_path"))
+	follower.set_path_provider(Callable(self, "_empty_path"))
+	leader.group_id = 3
+	leader.group_index = 0
+	follower.group_id = 3
+	follower.group_index = 1
+	follower.leader_id = leader.get_instance_id()
+	follower.follow_offset_local = Vector2(4.0, -3.0)
+	return [leader, follower]
+
+
+func test_group_follower_detaches_when_building_in_window() -> void:
+	var fake: FakeEnv = FakeEnv.new()
+	var base_dummy: DummyBuilding = _spawn_dummy(fake.center(Vector2i(60, 5)), 1000.0)
+	var tower: DummyBuilding = _spawn_dummy(fake.center(Vector2i(8, 5)), 100.0)
+	fake.buildings = [
+		{"node": tower, "cell": Vector2i(8, 5), "cells": [Vector2i(8, 5)], "defense": 5.0, "damage": 4.0, "is_base": false},
+		{"node": base_dummy, "cell": Vector2i(60, 5), "cells": [Vector2i(60, 5)], "defense": 25.0, "damage": 0.0, "is_base": true}
+	]
+	var pair: Array[GrayboxBug] = _spawn_follower_pair(fake, base_dummy, Vector2i(0, 5), Vector2i(5, 5))
+	var leader: GrayboxBug = pair[0]
+	var follower: GrayboxBug = pair[1]
+	var leader_path: Array[Vector2] = [fake.center(Vector2i(0, 5)), fake.center(Vector2i(20, 5))]
+	leader.set_path(leader_path)
+	await get_tree().process_frame
+	var detached: bool = await _wait_until(func() -> bool: return follower.leader_id == 0, 80)
+	assert(detached)
+	assert(follower.ai_state != GrayboxBug.AiState.WALK)
+	assert(follower.ai_target == tower)
+	# Отцепленный последователь строит свой путь к зданию (клетка атаки из EA()), а не идёт за лидером.
+	assert(follower.ai_attack_cell != BugAiLite.NO_CELL)
+	leader.queue_free()
+	follower.queue_free()
+	tower.queue_free()
+	base_dummy.queue_free()
+	await get_tree().process_frame
+
+
+func test_group_follower_detaches_when_leader_died_without_new_leader() -> void:
+	var fake: FakeEnv = FakeEnv.new()
+	var base_dummy: DummyBuilding = _spawn_dummy(fake.center(Vector2i(60, 5)), 1000.0)
+	fake.buildings = [
+		{"node": base_dummy, "cell": Vector2i(60, 5), "cells": [Vector2i(60, 5)], "defense": 25.0, "damage": 0.0, "is_base": true}
+	]
+	var pair: Array[GrayboxBug] = _spawn_follower_pair(fake, base_dummy, Vector2i(10, 5), Vector2i(5, 5))
+	var leader: GrayboxBug = pair[0]
+	var follower: GrayboxBug = pair[1]
+	leader.set_path([fake.center(Vector2i(10, 5)), fake.center(Vector2i(20, 5))])
+	await get_tree().process_frame
+	assert(follower.leader_id == leader.get_instance_id())
+	# Лидер погиб, нового не назначили: последователь становится самостоятельным и строит свой путь.
+	leader.health = 0.0
+	var detached: bool = await _wait_until(func() -> bool: return follower.leader_id == 0, 30)
+	assert(detached)
+	assert(follower.ai_state == GrayboxBug.AiState.WALK)
+	assert(follower.path_target == base_dummy)
+	leader.queue_free()
+	follower.queue_free()
+	base_dummy.queue_free()
+	await get_tree().process_frame
+
+
+func test_group_follower_detaches_when_leader_line_blocked_by_rock() -> void:
+	var fake: FakeEnv = FakeEnv.new()
+	var base_dummy: DummyBuilding = _spawn_dummy(fake.center(Vector2i(60, 5)), 1000.0)
+	fake.buildings = [
+		{"node": base_dummy, "cell": Vector2i(60, 5), "cells": [Vector2i(60, 5)], "defense": 25.0, "damage": 0.0, "is_base": true}
+	]
+	var pair: Array[GrayboxBug] = _spawn_follower_pair(fake, base_dummy, Vector2i(10, 5), Vector2i(5, 5))
+	var leader: GrayboxBug = pair[0]
+	var follower: GrayboxBug = pair[1]
+	leader.set_path([fake.center(Vector2i(10, 5)), fake.center(Vector2i(20, 5))])
+	fake.blocked[Vector2i(7, 5)] = true
+	await get_tree().process_frame
+	assert(not follower._group_follow_line_passable(leader))
+	var detached: bool = await _wait_until(func() -> bool: return follower.leader_id == 0, 80)
+	assert(detached)
+	assert(follower.ai_state == GrayboxBug.AiState.WALK)
+	assert(follower.path_target == base_dummy)
+	# Без скалы на прямой последователь остаётся в группе.
+	fake.blocked.erase(Vector2i(7, 5))
+	assert(follower._group_follow_line_passable(leader))
+	leader.queue_free()
+	follower.queue_free()
+	base_dummy.queue_free()
+	await get_tree().process_frame
+
+
+func test_group_follower_blocking_building_is_mandatory_target() -> void:
+	var fake: FakeEnv = FakeEnv.new()
+	var base_dummy: DummyBuilding = _spawn_dummy(fake.center(Vector2i(60, 5)), 1000.0)
+	var blocking_tower: DummyBuilding = _spawn_dummy(fake.center(Vector2i(7, 5)), 100.0)
+	var weak_tower: DummyBuilding = _spawn_dummy(fake.center(Vector2i(5, 7)), 3.0)
+	fake.buildings = [
+		{"node": blocking_tower, "cell": Vector2i(7, 5), "cells": [Vector2i(7, 5)], "defense": 50.0, "damage": 10.0, "is_base": false},
+		{"node": weak_tower, "cell": Vector2i(5, 7), "cells": [Vector2i(5, 7)], "defense": 0.0, "damage": 0.0, "is_base": false},
+		{"node": base_dummy, "cell": Vector2i(60, 5), "cells": [Vector2i(60, 5)], "defense": 25.0, "damage": 0.0, "is_base": true}
+	]
+	var pair: Array[GrayboxBug] = _spawn_follower_pair(fake, base_dummy, Vector2i(10, 5), Vector2i(5, 5))
+	var leader: GrayboxBug = pair[0]
+	var follower: GrayboxBug = pair[1]
+	leader.set_path([fake.center(Vector2i(10, 5)), fake.center(Vector2i(20, 5))])
+	await get_tree().process_frame
+	var detached: bool = await _wait_until(func() -> bool: return follower.leader_id == 0, 80)
+	assert(detached)
+	assert(follower.ai_target == blocking_tower)
+	assert(follower.ai_target_is_blocking)
+	assert(follower.ai_state == GrayboxBug.AiState.APPROACH or follower.ai_state == GrayboxBug.AiState.FIGHT)
+	leader.queue_free()
+	follower.queue_free()
+	blocking_tower.queue_free()
+	weak_tower.queue_free()
+	base_dummy.queue_free()
+	await get_tree().process_frame

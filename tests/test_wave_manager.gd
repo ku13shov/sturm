@@ -574,3 +574,380 @@ func test_lite_base_fight_lifts_bug_layer_with_fade() -> void:
 	bug.queue_free()
 	game.queue_free()
 	await get_tree().process_frame
+
+
+## 031b: ручной план волны группами (например 45 жуков = 15 групп по 3).
+func _manual_group_plan(count: int, max_group_size: int = 3) -> Array:
+	var entries: Array = []
+	var group_id: int = 0
+	var index: int = 0
+	while index < count:
+		var size: int = mini(max_group_size, count - index)
+		for group_index: int in range(size):
+			entries.append({
+				"enemy_id": 70, "level": 0, "boss": false,
+				"group_id": group_id, "group_index": group_index, "group_size": size
+			})
+		group_id += 1
+		index += size
+	return entries
+
+
+func test_lite_wave_spawns_whole_wave_in_one_tick() -> void:
+	var old_mode: String = GameBalance.BUG_AI_MODE
+	GameBalance.BUG_AI_MODE = GameBalance.BUG_AI_MODE_LITE
+	var manager: GrayboxWaveManager = WAVE_MANAGER_SCRIPT.new() as GrayboxWaveManager
+	manager.build_plan(2468, 1, SURVIVAL_ROWS)
+	manager.opening_delay = 0.0
+	var spawned: Array[int] = []
+	manager.spawn_requested.connect(func(spawn_index: int) -> void:
+		spawned.append(spawn_index)
+	)
+	manager.start()
+	manager._process(0.016)
+	assert(spawned.size() == 8)
+	assert(manager.pending_spawns == 0)
+	assert(manager.active_enemies == 8)
+	manager.free()
+	GameBalance.BUG_AI_MODE = old_mode
+
+
+func test_classic_wave_keeps_spawn_interval_one_by_one() -> void:
+	var old_mode: String = GameBalance.BUG_AI_MODE
+	GameBalance.BUG_AI_MODE = GameBalance.BUG_AI_MODE_CLASSIC
+	var manager: GrayboxWaveManager = WAVE_MANAGER_SCRIPT.new() as GrayboxWaveManager
+	manager.wave_counts = [3]
+	manager.opening_delay = 0.0
+	manager.spawn_interval = 0.8
+	var spawned: Array[int] = []
+	manager.spawn_requested.connect(func(spawn_index: int) -> void:
+		spawned.append(spawn_index)
+	)
+	manager.start()
+	manager._process(0.016)
+	assert(spawned == [0])
+	manager._process(0.79)
+	assert(spawned == [0])
+	manager._process(0.02)
+	assert(spawned == [0, 1])
+	manager._process(0.8)
+	assert(spawned == [0, 1, 2])
+	assert(manager.pending_spawns == 0)
+	assert(manager.active_enemies == 3)
+	manager.free()
+	GameBalance.BUG_AI_MODE = old_mode
+
+
+func test_lite_limit_30_spawns_45_bugs_in_groups_and_keeps_all() -> void:
+	var old_mode: String = GameBalance.BUG_AI_MODE
+	GameBalance.BUG_AI_MODE = GameBalance.BUG_AI_MODE_LITE
+	var manager: GrayboxWaveManager = WAVE_MANAGER_SCRIPT.new() as GrayboxWaveManager
+	manager.wave_plan = [_manual_group_plan(45, 3)]
+	manager.wave_counts = [45]
+	manager.wave_seed = 123
+	manager.opening_delay = 0.0
+	manager.inter_wave_delay = 0.0
+	var spawned: Array[int] = []
+	var cleared: Array[int] = []
+	var completed: Array[bool] = [false]
+	manager.spawn_requested.connect(func(spawn_index: int) -> void:
+		spawned.append(spawn_index)
+	)
+	manager.wave_cleared.connect(func(wave_number: int) -> void:
+		cleared.append(wave_number)
+	)
+	manager.all_waves_complete.connect(func() -> void:
+		completed[0] = true
+	)
+	manager.start()
+	manager._process(0.016)
+	assert(spawned.size() == GameBalance.BUG_MAX_ALIVE)
+	assert(GameBalance.BUG_MAX_ALIVE == 30)
+	assert(manager.active_enemies == 30)
+	assert(manager.pending_spawns == 15)
+	var guard: int = 0
+	while not manager.finished and guard < 1000:
+		guard += 1
+		manager.notify_enemy_died()
+		assert(manager.active_enemies <= GameBalance.BUG_MAX_ALIVE)
+	assert(manager.finished)
+	assert(spawned.size() == 45)
+	for index: int in range(45):
+		assert(spawned[index] == index)
+	assert(manager.pending_spawns == 0)
+	assert(manager.active_enemies == 0)
+	assert(cleared == [1])
+	assert(completed[0])
+	manager.free()
+	GameBalance.BUG_AI_MODE = old_mode
+
+
+func test_lite_limit_truncates_group_when_one_slot_is_kept_free() -> void:
+	var old_mode: String = GameBalance.BUG_AI_MODE
+	GameBalance.BUG_AI_MODE = GameBalance.BUG_AI_MODE_LITE
+	var manager: GrayboxWaveManager = WAVE_MANAGER_SCRIPT.new() as GrayboxWaveManager
+	manager.wave_plan = [_manual_group_plan(45, 3)]
+	manager.wave_counts = [45]
+	manager.wave_seed = 123
+	manager.opening_delay = 0.0
+	manager.inter_wave_delay = 0.0
+	var entry_log: Array[Dictionary] = []
+	manager.spawn_requested.connect(func(spawn_index: int) -> void:
+		var entry: Dictionary = manager.current_spawn_entry().duplicate()
+		entry_log.append({"index": spawn_index, "group_id": int(entry.get("group_id", -1)), "group_index": int(entry.get("group_index", -1)), "group_size": int(entry.get("group_size", 0))})
+	)
+	manager.start()
+	manager._process(0.016)
+	assert(entry_log.size() == 30)
+	assert(manager.active_enemies == 30 and manager.pending_spawns == 15)
+	# 29 живых: свободен 1 слот — группа не помещается (в R() остаётся 0 после free-1), ждём.
+	manager.notify_enemy_died()
+	assert(manager.active_enemies == 29)
+	assert(manager.pending_spawns == 15)
+	assert(entry_log.size() == 30)
+	# 28 живых: свободно 2 слота, группа 3 урезается до 1 (free-1) — выходит только лидер группы.
+	manager.notify_enemy_died()
+	assert(manager.active_enemies == 29)
+	assert(manager.pending_spawns == 14)
+	assert(entry_log.size() == 31)
+	assert(int(entry_log[30]["group_id"]) == 10)
+	assert(int(entry_log[30]["group_index"]) == 0)
+	assert(int(entry_log[30]["group_size"]) == 3)
+	# Ещё одна смерть: свободно 2 слота, остаток той же группы (2 последователя) выходит целиком.
+	manager.notify_enemy_died()
+	assert(manager.active_enemies == 30)
+	assert(manager.pending_spawns == 12)
+	assert(entry_log.size() == 33)
+	assert(int(entry_log[31]["group_id"]) == 10 and int(entry_log[31]["group_index"]) == 1)
+	assert(int(entry_log[32]["group_id"]) == 10 and int(entry_log[32]["group_index"]) == 2)
+	manager.free()
+	GameBalance.BUG_AI_MODE = old_mode
+
+
+func test_lite_limit_30_and_victory_after_125_with_large_last_wave() -> void:
+	var old_mode: String = GameBalance.BUG_AI_MODE
+	GameBalance.BUG_AI_MODE = GameBalance.BUG_AI_MODE_LITE
+	var manager: GrayboxWaveManager = WAVE_MANAGER_SCRIPT.new() as GrayboxWaveManager
+	manager.build_plan(2468, 25, SURVIVAL_ROWS)
+	var expected_counts: Array[int] = manager.wave_counts.duplicate()
+	manager.wave_plan[124] = _manual_group_plan(45, 3)
+	manager.wave_counts[124] = 45
+	expected_counts[124] = 45
+	manager.opening_delay = 0.0
+	manager.spawn_timer = 0.0
+	manager.inter_wave_delay = 0.0
+	var started_waves: Array[int] = []
+	var cleared_counts: Array[int] = []
+	var spawned_in_wave: Array[int] = [0]
+	var completed: Array[bool] = [false]
+	manager.wave_started.connect(func(wave_number: int, _enemy_count: int) -> void:
+		started_waves.append(wave_number)
+		spawned_in_wave[0] = 0
+	)
+	manager.spawn_requested.connect(func(_spawn_index: int) -> void:
+		spawned_in_wave[0] = int(spawned_in_wave[0]) + 1
+	)
+	manager.wave_cleared.connect(func(_wave_number: int) -> void:
+		cleared_counts.append(int(spawned_in_wave[0]))
+	)
+	manager.all_waves_complete.connect(func() -> void:
+		completed[0] = true
+	)
+	manager.start()
+	var guard: int = 0
+	while not manager.finished and guard < 100000:
+		guard += 1
+		manager._process(0.0)
+		while manager.active_enemies > 0:
+			assert(manager.active_enemies <= GameBalance.BUG_MAX_ALIVE)
+			manager.notify_enemy_died()
+	assert(manager.finished)
+	assert(not manager.running)
+	assert(manager.wave_number == 125)
+	assert(started_waves.size() == 125)
+	assert(started_waves[124] == 125)
+	assert(cleared_counts.size() == 125)
+	assert(cleared_counts == expected_counts)
+	assert(cleared_counts[124] == 45)
+	assert(completed[0])
+	manager.free()
+	GameBalance.BUG_AI_MODE = old_mode
+
+
+func test_lite_group_spawn_leader_followers_and_deterministic_offsets() -> void:
+	var game: GrayboxVerticalSlice = await _make_game()
+	var old_mode: String = GameBalance.BUG_AI_MODE
+	GameBalance.BUG_AI_MODE = GameBalance.BUG_AI_MODE_LITE
+	game.debug_spawn_mode = 1
+	game._setup_spawn_planner(20261219)
+	game.active_spawn_position = game.side_spawn_positions[1]
+	GameBalance.BUG_GROUP_FOLLOW_ENABLED = true
+	game.wave_manager.wave_plan = [_manual_group_plan(6, 3)]
+	game.wave_manager.wave_counts = [6]
+	game.wave_manager.wave_seed = 4242
+	game.wave_manager.opening_delay = 0.0
+	game.wave_manager.start()
+	game.wave_manager._process(0.016)
+	assert(game.wave_manager.active_enemies == 6)
+	assert(game.wave_manager.pending_spawns == 0)
+	var bugs: Array[GrayboxBug] = []
+	for child: Node in game.enemies.get_children():
+		var candidate: GrayboxBug = child as GrayboxBug
+		if candidate != null and candidate.registered_with_wave:
+			bugs.append(candidate)
+	assert(bugs.size() == 6)
+	for bug: GrayboxBug in bugs:
+		bug.set_physics_process(false)
+	var leader_a: GrayboxBug = bugs[0]
+	var follower_1: GrayboxBug = bugs[1]
+	var follower_2: GrayboxBug = bugs[2]
+	var leader_b: GrayboxBug = bugs[3]
+	assert(not leader_a.is_group_follower())
+	assert(not leader_b.is_group_follower())
+	assert(leader_a.group_id == 0 and leader_b.group_id == 1)
+	assert(follower_1.group_id == 0 and follower_1.group_index == 1)
+	assert(follower_2.group_id == 0 and follower_2.group_index == 2)
+	assert(follower_1.leader_id == leader_a.get_instance_id())
+	assert(follower_2.leader_id == leader_a.get_instance_id())
+	assert(bugs[4].leader_id == leader_b.get_instance_id())
+	# Путь к базе строит один лидер; у последователей своего пути нет.
+	assert(not leader_a.path_points.is_empty())
+	assert(leader_a.path_target == game.base)
+	assert(follower_1.path_points.is_empty())
+	assert(follower_1.path_target == null)
+	assert(follower_2.path_points.is_empty())
+	assert(follower_1.base_goal_cell == leader_a.base_goal_cell)
+	assert(follower_2.base_goal_cell == leader_a.base_goal_cell)
+	# Последователь берёт текущую точку пути лидера, но не дальше GROUP_FOLLOW_AHEAD_PX от лидера
+	# (сглаженный путь даёт точки через много клеток); свой разброс детерминирован по сиду и ≤10 px.
+	var leader_point_global: Vector2 = leader_a.get_parent().to_global(leader_a.path_points[leader_a.path_index])
+	var clipped_local: Vector2 = leader_a.position + (leader_a.path_points[leader_a.path_index] - leader_a.position).normalized() * GrayboxBug.GROUP_FOLLOW_AHEAD_PX
+	var clipped_global: Vector2 = leader_a.get_parent().to_global(clipped_local)
+	assert(not follower_1.ai_follow_point_global(leader_a).is_equal_approx(leader_point_global))
+	assert(follower_1.ai_follow_point_global(leader_a).is_equal_approx(clipped_global))
+	var offset_1: Vector2 = follower_1.follow_offset_local
+	assert(offset_1.length() > 0.0)
+	assert(offset_1.length() <= GrayboxVerticalSlice.WAVE_FOLLOW_SPREAD_PX + 0.001)
+	assert(offset_1.length() >= GrayboxVerticalSlice.WAVE_FOLLOW_SPREAD_PX * 0.35 - 0.001)
+	assert(follower_1.follow_offset_local == game._wave_follow_offset(0, 1))
+	assert(follower_1.follow_offset_local != follower_2.follow_offset_local)
+	assert(follower_1.follow_offset_local != bugs[4].follow_offset_local)
+	var expected_destination: Vector2 = follower_1.get_parent().to_global(clipped_local + offset_1)
+	assert(follower_1.ai_follow_destination_global(leader_a).is_equal_approx(expected_destination))
+	var saved_seed: int = game.wave_manager.wave_seed
+	game.wave_manager.wave_seed = 9999
+	assert(game._wave_follow_offset(0, 1) != offset_1)
+	game.wave_manager.wave_seed = saved_seed
+	# Движение: последователь идёт по точкам пути лидера (индекс лидера), а не по своему пути.
+	leader_a.set_physics_process(true)
+	follower_1.set_physics_process(true)
+	var start_position: Vector2 = follower_1.position
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	assert(follower_1.leader_id == leader_a.get_instance_id())
+	assert(follower_1.path_points == leader_a.path_points)
+	assert(follower_1.path_index == leader_a.path_index)
+	assert(follower_1.position != start_position)
+	GameBalance.BUG_GROUP_FOLLOW_ENABLED = false
+	GameBalance.BUG_AI_MODE = old_mode
+	game.queue_free()
+	await get_tree().process_frame
+
+
+func _spawn_lite_group_in_game(game: GrayboxVerticalSlice, count: int) -> Array[GrayboxBug]:
+	var old_mode: String = GameBalance.BUG_AI_MODE
+	GameBalance.BUG_AI_MODE = GameBalance.BUG_AI_MODE_LITE
+	game.debug_spawn_mode = 1
+	game._setup_spawn_planner(20261219)
+	game.active_spawn_position = game.side_spawn_positions[1]
+	game.wave_manager.wave_plan = [_manual_group_plan(count, 3)]
+	game.wave_manager.wave_counts = [count]
+	game.wave_manager.wave_seed = 4242
+	game.wave_manager.opening_delay = 0.0
+	game.wave_manager.start()
+	game.wave_manager._process(0.016)
+	GameBalance.BUG_AI_MODE = old_mode
+	var bugs: Array[GrayboxBug] = []
+	for child: Node in game.enemies.get_children():
+		var candidate: GrayboxBug = child as GrayboxBug
+		if candidate != null and candidate.registered_with_wave:
+			bugs.append(candidate)
+	return bugs
+
+
+func test_lite_group_leader_death_promotes_next_member() -> void:
+	GameBalance.BUG_GROUP_FOLLOW_ENABLED = true
+	var game: GrayboxVerticalSlice = await _make_game()
+	var old_mode: String = GameBalance.BUG_AI_MODE
+	var bugs: Array[GrayboxBug] = _spawn_lite_group_in_game(game, 3)
+	assert(bugs.size() == 3)
+	for bug: GrayboxBug in bugs:
+		bug.set_physics_process(false)
+	var leader: GrayboxBug = bugs[0]
+	var second: GrayboxBug = bugs[1]
+	var third: GrayboxBug = bugs[2]
+	assert(second.leader_id == leader.get_instance_id())
+	assert(third.leader_id == leader.get_instance_id())
+	GameBalance.BUG_AI_MODE = GameBalance.BUG_AI_MODE_LITE
+	# Лидер погиб: следующий по group_index становится лидером и строит свой путь к базе.
+	leader.health = 0.0
+	game._on_bug_died(false, leader)
+	assert(second.leader_id == 0)
+	assert(not second.is_group_follower())
+	assert(second.group_index == 0)
+	assert(third.leader_id == second.get_instance_id())
+	assert(game._wave_group_leaders.get(leader.group_id) == second)
+	assert(second.path_target == game.base)
+	assert(not second.path_points.is_empty())
+	# Гибель нового лидера: лидером становится третий.
+	second.health = 0.0
+	game._on_bug_died(false, second)
+	assert(third.leader_id == 0)
+	assert(third.group_index == 0)
+	assert(game._wave_group_leaders.get(leader.group_id) == third)
+	assert(third.path_target == game.base)
+	assert(not third.path_points.is_empty())
+	# Гибель последнего: группа снимается с учёта.
+	third.health = 0.0
+	game._on_bug_died(false, third)
+	assert(game._wave_group_leaders.get(leader.group_id) == null)
+	GameBalance.BUG_GROUP_FOLLOW_ENABLED = false
+	GameBalance.BUG_AI_MODE = old_mode
+	game.queue_free()
+	await get_tree().process_frame
+
+
+func test_classic_spawn_ignores_group_fields() -> void:
+	var game: GrayboxVerticalSlice = await _make_game()
+	var old_mode: String = GameBalance.BUG_AI_MODE
+	GameBalance.BUG_AI_MODE = GameBalance.BUG_AI_MODE_LITE
+	game.debug_spawn_mode = 1
+	game._setup_spawn_planner(20261219)
+	game.active_spawn_position = game.side_spawn_positions[1]
+	game.wave_manager.wave_plan = [_manual_group_plan(3, 3)]
+	game.wave_manager.wave_counts = [3]
+	game.wave_manager.wave_seed = 4242
+	game.wave_manager.opening_delay = 0.0
+	game.wave_manager.spawn_interval = 0.0
+	GameBalance.BUG_AI_MODE = GameBalance.BUG_AI_MODE_CLASSIC
+	game.wave_manager.start()
+	for _tick: int in range(3):
+		game.wave_manager._process(0.016)
+	var bugs: Array[GrayboxBug] = []
+	for child: Node in game.enemies.get_children():
+		var candidate: GrayboxBug = child as GrayboxBug
+		if candidate != null and candidate.registered_with_wave:
+			bugs.append(candidate)
+	assert(bugs.size() == 3)
+	for bug: GrayboxBug in bugs:
+		bug.set_physics_process(false)
+		assert(bug.group_id == -1)
+		assert(bug.leader_id == 0)
+		assert(not bug.is_group_follower())
+		assert(not bug.ai_env_provider.is_valid())
+		assert(bug.path_target == game.base)
+		assert(not bug.path_points.is_empty())
+	game.queue_free()
+	await get_tree().process_frame
+	GameBalance.BUG_AI_MODE = old_mode

@@ -69,6 +69,12 @@ static var BUG_AI_MODE: String = "original_lite"
 const BASE_PRIORITY_IN_WINDOW: bool = false
 ## true: print по переходам состояний жука.
 const BUG_AI_DEBUG_LOG: bool = false
+## 031b: группы жуков 1-3 с лидером и лимит одновременно живых (C.java R()/B()).
+## Действуют только при BUG_AI_MODE == original_lite; classic не тронут.
+## Следование за лидером в группе (031b). Выключено по просьбе пользователя: каждый жук идёт сам.
+static var BUG_GROUP_FOLLOW_ENABLED: bool = false
+const BUG_GROUP_MAX_SIZE: int = 3
+const BUG_MAX_ALIVE: int = 30
 
 static func reset_bug_shot_heights() -> void:
 	bug_shot_base_hit_lift = BUG_SHOT_BASE_HIT_LIFT_DEFAULT

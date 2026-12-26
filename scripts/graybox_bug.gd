@@ -67,6 +67,19 @@ var paralyzed_until: float = 0.0
 var path_points: Array[Vector2] = []
 var path_index: int = 0
 var registered_with_wave: bool = false
+## 031b: группа волны в original_lite. leader_id — instance id лидера (0 — лидер/самостоятельный),
+## group_id — номер группы в волне, follow_offset_local — свой разброс точки следования (не в одну точку).
+var leader_id: int = 0
+var group_id: int = -1
+var group_index: int = 0
+var follow_offset_local: Vector2 = Vector2.ZERO
+## Упреждение последователя по пути лидера: не дальше 1.5 клетки от лидера (см. _group_leader_point_local).
+const GROUP_FOLLOW_AHEAD_PX: float = 48.0
+## Дистанция до цели следования, с которой последователь тормозит, чтобы не перелетать точку лидера.
+const GROUP_FOLLOW_STOP_PX: float = 2.0
+## Ближе этого к краю/площадке базы отцепление последователя не строит путь заново к base_goal_cell
+## (жук уже прошёл клетку цели и идёт к краю базы напрямую).
+const GROUP_DETACH_DIRECT_BASE_PX: float = 72.0
 var base_engaged: bool = false
 var secondary_target_engaged: bool = false
 
@@ -245,6 +258,133 @@ func _current_grid_version() -> int:
 	return int(grid_version_provider.call())
 
 ## Строит путь заново от текущей позиции к текущей цели через path_provider.
+# ---- 031b: группа волны (лидер / последователь) ----
+
+func is_group_follower() -> bool:
+	return leader_id != 0
+
+## Живой лидер группы или null (погиб/удалён/уже не жив).
+func group_leader_bug() -> GrayboxBug:
+	if leader_id == 0:
+		return null
+	var leader: GrayboxBug = instance_from_id(leader_id) as GrayboxBug
+	if leader == null or not is_instance_valid(leader) or leader.is_dying or leader.health <= 0.0:
+		return null
+	return leader
+
+## Переход в бой (APPROACH/FIGHT): последователь отцепляется и дальше ведёт себя как жук 031a.
+func _leave_group_for_combat() -> void:
+	leader_id = 0
+
+## Лидер погиб/путь недоступен или лидер перешёл в бой: последователь становится самостоятельным.
+## У самой базы (после клетки цели base_goal_cell) путь заново не строим: он повёл бы назад к клетке цели,
+## хотя жук уже идёт к краю базы напрямую (разворот у базы). Тогда путь пустой, идём к краю базы напрямую.
+func _detach_and_rebuild_path() -> void:
+	leader_id = 0
+	path_points = []
+	path_index = 0
+	path_target = null
+	_path_retarget_allowed_at_ms = 0
+	_stale_repath_at_ms = -1
+	if is_instance_valid(ai_base):
+		target = ai_base
+	if path_provider.is_valid() and is_instance_valid(target):
+		if _lite_base_distance_px() <= GROUP_DETACH_DIRECT_BASE_PX:
+			path_target = target
+			path_grid_version = _current_grid_version()
+			return
+		_rebuild_path()
+
+## 031b: последователь стал лидером группы (прежний лидер погиб). Свой путь к базе строится заново.
+func promote_to_group_leader() -> void:
+	leader_id = 0
+	path_points = []
+	path_index = 0
+	path_target = null
+	ai_target = null
+	ai_target_is_blocking = false
+	ai_attack_cell = BugAiLite.NO_CELL
+	_path_retarget_allowed_at_ms = 0
+	_stale_repath_at_ms = -1
+	if is_instance_valid(ai_base):
+		target = ai_base
+	if path_provider.is_valid() and is_instance_valid(target):
+		_rebuild_path()
+
+## Точка пути лидера в рамке родителя: текущая точка пути лидера, но не дальше
+## GROUP_FOLLOW_AHEAD_PX от самого лидера. Сглаженный путь лидера может держать следующую точку далеко:
+## тогда последователь уходил вбок от отталкивания (разброс группы рос до 6+ клеток), а у базы перелетал
+## точку и разворачивался. В оригинале точки пути соседние (≈1 клетка), поэтому ограничиваем упреждение.
+func _group_leader_point_local(leader: GrayboxBug) -> Vector2:
+	var frame: Node2D = get_parent() as Node2D
+	var leader_local: Vector2 = frame.to_local(leader.global_position) if frame != null else leader.position
+	if leader.path_index >= 0 and leader.path_index < leader.path_points.size():
+		var point: Vector2 = leader.path_points[leader.path_index]
+		var offset: Vector2 = point - leader_local
+		if offset.length() > GROUP_FOLLOW_AHEAD_PX:
+			return leader_local + offset.normalized() * GROUP_FOLLOW_AHEAD_PX
+		return point
+	return leader_local
+
+## Точка лидера, к которой идёт последователь (без своего разброса).
+func ai_follow_point_global(leader: GrayboxBug) -> Vector2:
+	var point_local: Vector2 = _group_leader_point_local(leader)
+	var frame: Node2D = get_parent() as Node2D
+	return frame.to_global(point_local) if frame != null else point_local
+
+## Куда реально рулит последователь: точка лидера плюс свой детерминированный разброс.
+func ai_follow_destination_global(leader: GrayboxBug) -> Vector2:
+	var point_local: Vector2 = _group_leader_point_local(leader) + follow_offset_local
+	var frame: Node2D = get_parent() as Node2D
+	return frame.to_global(point_local) if frame != null else point_local
+
+func _point_passable(point_global: Vector2) -> bool:
+	var env: Dictionary = _ai_env()
+	var cell_of: Callable = env.get("cell_of_local", Callable()) as Callable
+	var passable: Callable = env.get("is_passable", Callable()) as Callable
+	if not cell_of.is_valid() or not passable.is_valid():
+		return true
+	var frame: Node2D = get_parent() as Node2D
+	var point_local: Vector2 = frame.to_local(point_global) if frame != null else point_global
+	var cell: Vector2i = cell_of.call(point_local) as Vector2i
+	var cell_valid: Callable = env.get("cell_valid", Callable()) as Callable
+	if cell_valid.is_valid() and not bool(cell_valid.call(cell)):
+		return true
+	return bool(passable.call(cell))
+
+
+## Прямая от последователя к лидеру не пересекает скалу (031b: иначе отцепление и свой путь).
+func _group_follow_line_passable(leader: GrayboxBug) -> bool:
+	var env: Dictionary = _ai_env()
+	if env.is_empty():
+		return true
+	var cell_of: Callable = env.get("cell_of_local", Callable()) as Callable
+	var passable: Callable = env.get("is_passable", Callable()) as Callable
+	if not cell_of.is_valid() or not passable.is_valid():
+		return true
+	var cell_valid: Callable = env.get("cell_valid", Callable()) as Callable
+	var frame: Node2D = get_parent() as Node2D
+	var here: Vector2 = frame.to_local(global_position) if frame != null else global_position
+	var dest_local: Vector2 = frame.to_local(leader.global_position) if frame != null else leader.position
+	var offset: Vector2 = dest_local - here
+	var length: float = offset.length()
+	if length < 1.0:
+		return true
+	var start_cell: Vector2i = cell_of.call(here) as Vector2i
+	var dest_cell: Vector2i = cell_of.call(dest_local) as Vector2i
+	var steps: int = maxi(int(ceil(length / 16.0)), 1)
+	for step: int in range(1, steps + 1):
+		var point_local: Vector2 = here + offset * (float(step) / float(steps))
+		var cell: Vector2i = cell_of.call(point_local) as Vector2i
+		# Клетка самого жука/лидера не считается преградой: у скалы жук может стоять в буфере.
+		if cell == start_cell or cell == dest_cell:
+			continue
+		if cell_valid.is_valid() and not bool(cell_valid.call(cell)):
+			continue
+		if not bool(passable.call(cell)):
+			return false
+	return true
+
 func _rebuild_path() -> void:
 	_path_retarget_allowed_at_ms = Time.get_ticks_msec() + PATH_RETARGET_COOLDOWN_MS
 	_stale_repath_at_ms = -1
@@ -440,6 +580,11 @@ func _steer_to(destination: Vector2, delta: float) -> void:
 	var map_zoom_scale: float = map_scale()
 	var controlled_speed: float = minf(speed, 50.0)
 	var separation: Vector2 = Vector2.ZERO
+	# original_lite WALK: сильное расталкивание, чтобы группы и соседи не слипались. Кроме курса оно
+	# меняет скорость: задний притормаживает, передний ускоряется (иначе колонна не растягивается).
+	var lite_walk: bool = ai_env_provider.is_valid() and ai_state == AiState.WALK
+	var separation_radius: float = 44.0 if lite_walk else 34.0
+	var separation_weight: float = 0.8 if lite_walk else 0.32
 	for other_node: Node in get_tree().get_nodes_in_group("graybox_enemies"):
 		var other_bug: GrayboxBug = other_node as GrayboxBug
 		if not is_instance_valid(other_bug) or other_bug == self:
@@ -448,16 +593,26 @@ func _steer_to(destination: Vector2, delta: float) -> void:
 		# не может встать рядом с уже дерущимися и отскакивает назад (разворот у края).
 		if ai_env_provider.is_valid() and other_bug.ai_state == AiState.FIGHT:
 			continue
+		# Последователи не толкают своего лидера: иначе идущие впереди/сбоку толпа замедляет лидера,
+		# и первый удар по базе происходит позже, чем без групп.
+		if other_bug.leader_id == get_instance_id():
+			continue
 		var offset: Vector2 = global_position - other_bug.global_position
 		var distance: float = offset.length() / map_zoom_scale
-		if distance > 0.01 and distance < 34.0:
-			separation += offset.normalized() * (34.0 - distance) / 34.0
+		if distance > 0.01 and distance < separation_radius:
+			separation += offset.normalized() * (separation_radius - distance) / separation_radius
 	var desired_direction: Vector2 = global_position.direction_to(destination)
 	if separation.length_squared() > 0.01:
 		# Use a gentle, damped avoidance vector to prevent left/right oscillation.
-		desired_direction = (desired_direction + separation.normalized() * 0.32).normalized()
+		var pushed: Vector2 = (desired_direction + separation.normalized() * separation_weight).normalized()
+		# Толчок от соседей не должен вести в скалу: иначе жук упирается в камень и встаёт.
+		if not lite_walk or _point_passable(global_position + pushed * 20.0 * map_zoom_scale):
+			desired_direction = pushed
 	# velocity is in global pixels; speeds above are in map units.
 	var target_velocity: Vector2 = desired_direction * controlled_speed * map_zoom_scale
+	if lite_walk:
+		var forward: Vector2 = global_position.direction_to(destination)
+		target_velocity *= clampf(1.0 + separation.dot(forward) * 0.6, 0.75, 1.2)
 	var acceleration: float = (MOVEMENT_ACCELERATION if velocity.dot(target_velocity) >= 0.0 else MOVEMENT_DECELERATION) * map_zoom_scale
 	velocity = velocity.move_toward(target_velocity, acceleration * delta)
 	_update_visual_direction()
@@ -549,6 +704,13 @@ func _lite_walk(delta: float) -> void:
 		velocity = Vector2.ZERO
 		return
 	target = ai_base
+	if is_group_follower():
+		var leader: GrayboxBug = group_leader_bug()
+		if leader != null:
+			_lite_follow_walk(delta, leader)
+			return
+		# Лидера нет (погиб/удалён до назначения нового): последователь становится самостоятельным.
+		_detach_and_rebuild_path()
 	_refresh_path_for_target()
 	_refresh_path_if_stale()
 	_ai_scan_timer -= delta
@@ -568,6 +730,49 @@ func _lite_walk(delta: float) -> void:
 		_ai_begin_fight(ai_base)
 		return
 	_walk_step(_lite_base_walk_point(), delta)
+
+## WALK последователя (031b): своего пути нет, идёт по текущей точке пути лидера со своим разбросом.
+## Отцепляется и бьёт как самостоятельный жук 031a, когда заметил здание (блокирующее на пути лидера или
+## окно ±3), дошёл до базы, лидер погиб/пропал или прямая к точке лидера перекрыта скалой.
+func _lite_follow_walk(delta: float, leader: GrayboxBug) -> void:
+	# Лидер уже не идёт к базе (подошёл к зданию/базе и выбрал бой или подход): последователь отцепляется
+	# и дальше ведёт себя как самостоятельный жук 031a. Иначе он парковался у остановившегося лидера
+	# в паре пикселей от края базы (stuck) и не входил в дистанцию удара.
+	if leader.ai_state != AiState.WALK:
+		_detach_and_rebuild_path()
+		return
+	# Для проверки блокирующего здания впереди берём путь лидера (свой путь не строится и не меняется).
+	path_points = leader.path_points
+	path_index = leader.path_index
+	_ai_scan_timer -= delta
+	if _ai_scan_timer <= 0.0:
+		_ai_scan_timer = BugAiLite.SCAN_INTERVAL_SEC + ai_rng.randf_range(-0.03, 0.03)
+		if not _group_follow_line_passable(leader):
+			_detach_and_rebuild_path()
+			return
+		var blocking_result: int = _ai_try_start_blocking()
+		if blocking_result == 1:
+			_leave_group_for_combat()
+			return
+		if blocking_result == 2:
+			velocity = velocity.move_toward(Vector2.ZERO, MOVEMENT_DECELERATION * map_scale() * delta)
+			_update_visual_direction()
+			return
+		if _ai_blocked_timer <= 0.0 and _ai_try_start_approach():
+			_leave_group_for_combat()
+			return
+	if _lite_base_in_reach():
+		_leave_group_for_combat()
+		_ai_begin_fight(ai_base)
+		return
+	var destination: Vector2 = ai_follow_destination_global(leader)
+	var map_zoom_scale: float = map_scale()
+	if global_position.distance_to(destination) / map_zoom_scale <= GROUP_FOLLOW_STOP_PX:
+		# Догнал точку следования (лидер стоит или путь кончился): тормозим, а не перелетаем и не разворачиваемся.
+		velocity = velocity.move_toward(Vector2.ZERO, MOVEMENT_DECELERATION * map_zoom_scale * delta)
+		_update_visual_direction()
+		return
+	_steer_to(destination, delta)
 
 ## Точка прицела лежит внутри арта у лицевой стороны, и жук с боковой стороны шёл бы поперёк базы.
 ## Поэтому в original_lite все жуки идут к ближайшей точке края базы; classic остаётся на attack_aim_global.
@@ -593,6 +798,16 @@ func _lite_base_aim_global() -> Vector2:
 	if _lite_base_edge_active():
 		return (ai_base as GrayboxBase).attack_edge_point_global(global_position)
 	return _aim_global()
+
+## Расстояние до базы в единицах карты: ближник меряет до ромба площадки, дальник — до края арта.
+func _lite_base_distance_px() -> float:
+	if not is_instance_valid(ai_base):
+		return INF
+	if range_cells < 2 and _lite_base_footprint_active():
+		return (ai_base as GrayboxBase).attack_footprint_distance_global(global_position) / map_scale()
+	if _lite_base_edge_active():
+		return (ai_base as GrayboxBase).attack_edge_distance_global(global_position) / map_scale()
+	return global_position.distance_to(ai_base.global_position) / map_scale()
 
 ## Жук достаёт базу: ближник (range_cells < 2) на расстоянии BASE_ATTACK_GAP от ромба площадки,
 ## остальные на attack_reach от видимого края арта.

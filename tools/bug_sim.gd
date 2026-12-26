@@ -61,6 +61,8 @@ func _usage() -> String:
   --tower-count N                    сколько случайных башен (по умолчанию 4)
   --tower-ids 163,157                id башен для random (по умолчанию 163)
   --mode original_lite|classic       режим ИИ (по умолчанию original_lite)
+  --groups on|off                    031b: группы 1-3 с лидером, вся волна сразу, лимит 30 (только original_lite;
+									 по умолчанию off — по одному с --spawn-interval)
   --seed N                           сид (по умолчанию 1)
   --duration SEC                     длительность прогона (по умолчанию 45)
   --spawn-interval SEC               интервал спавна (по умолчанию 0.4)
@@ -82,6 +84,7 @@ func _parse_args(raw_args: PackedStringArray) -> Dictionary:
 		"tower_count": 4,
 		"tower_ids": "163",
 		"mode": "original_lite",
+		"groups": "off",
 		"seed": 1,
 		"duration": 45.0,
 		"spawn_interval": DEFAULT_SPAWN_INTERVAL_SEC,
@@ -240,19 +243,57 @@ func _run_one(side: int, mode_text: String, seed_value: int) -> void:
 		"stuck_events": 0,
 		"goal_switches": 0,
 		"reversals": 0,
-		"events_written": 0
+		"events_written": 0,
+		"groups": GameBalance.BUG_AI_MODE == GameBalance.BUG_AI_MODE_LITE and str(_args.get("groups", "off")) == "on",
+		"next_group_id": 0,
+		"max_alive": 0,
+		"group_spread_max": 0.0,
+		"time_to_clear_wave": -1.0,
+		"damage_log": {},
+		"bugs_damaged_same_time": 0,
+		"physics_ms_total": 0.0,
+		"physics_ticks": 0,
+		"physics_ms_30_total": 0.0,
+		"physics_ticks_30": 0
 	}
+	var group_rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	group_rng.seed = seed_value * 131 + 7
 	var building_hp: Dictionary = _snapshot_building_hp(scene)
 	var base_hp: float = scene.base.health
+	var last_tick_usec: int = Time.get_ticks_usec()
+	var tick_count_seen: int = 0
 
 	while sim_time < duration:
 		await get_tree().physics_frame
+		var tick_now_us: int = Time.get_ticks_usec()
+		# Реальное время одного тика headless-симулятора (процесс + физика жуков/сцены).
+		# Performance.TIME_PHYSICS_PROCESS под --fixed-fps залипает на одном значении, поэтому меряем сами.
+		var tick_ms: float = 0.0
+		if tick_count_seen > 0:
+			tick_ms = float(tick_now_us - last_tick_usec) / 1000.0
+		tick_count_seen += 1
+		last_tick_usec = tick_now_us
 		sim_time += dt
 
-		# Спавн по расписанию.
-		while int(run["spawned"]) < bug_count and sim_time >= float(int(run["spawned"])) * spawn_interval:
-			_spawn_one(scene, run, side, bug_id, bug_level, bug_is_boss, seed_value)
-			run["spawned"] = int(run["spawned"]) + 1
+		# Спавн: по расписанию или группами сразу с лимитом живых (031b).
+		if bool(run["groups"]):
+			var alive_count: int = 0
+			for child: Node in scene.enemies.get_children():
+				var alive_bug: GrayboxBug = child as GrayboxBug
+				if is_instance_valid(alive_bug) and not alive_bug.is_dying and alive_bug.health > 0.0:
+					alive_count += 1
+			while int(run["spawned"]) < bug_count and alive_count < GameBalance.BUG_MAX_ALIVE:
+				var size: int = group_rng.randi_range(1, GameBalance.BUG_GROUP_MAX_SIZE)
+				size = mini(size, mini(bug_count - int(run["spawned"]), GameBalance.BUG_MAX_ALIVE - alive_count))
+				for member: int in size:
+					_spawn_one(scene, run, side, bug_id, bug_level, bug_is_boss, seed_value, sim_time, int(run["next_group_id"]), member)
+					run["spawned"] = int(run["spawned"]) + 1
+				run["next_group_id"] = int(run["next_group_id"]) + 1
+				alive_count += size
+		else:
+			while int(run["spawned"]) < bug_count and sim_time >= float(int(run["spawned"])) * spawn_interval:
+				_spawn_one(scene, run, side, bug_id, bug_level, bug_is_boss, seed_value, float(int(run["spawned"])) * spawn_interval)
+				run["spawned"] = int(run["spawned"]) + 1
 
 		# Наблюдение за живыми жуками.
 		var alive_nodes: Array = []
@@ -266,6 +307,7 @@ func _run_one(side: int, mode_text: String, seed_value: int) -> void:
 			var key: String = str(bug.get_meta("sim_id", bug.name))
 			seen_keys[key] = true
 			_observe_bug(scene, run, bug, key, sim_time, dt)
+		_observe_group_metrics(run, alive_nodes, sim_time, tick_ms)
 		# Смерти/пропажи.
 		var records: Dictionary = run["bugs"] as Dictionary
 		for key_value: Variant in records.keys():
@@ -447,12 +489,12 @@ func _place_tower(scene: GrayboxVerticalSlice, building_id: int, cell: Vector2i,
 	return true
 
 
-func _spawn_one(scene: GrayboxVerticalSlice, run: Dictionary, side: int, bug_id: int, level: int, is_boss: bool, seed_value: int) -> void:
+func _spawn_one(scene: GrayboxVerticalSlice, run: Dictionary, side: int, bug_id: int, level: int, is_boss: bool, seed_value: int, spawn_time: float, group_id: int = -1, group_index: int = 0) -> void:
 	var index: int = int(run["spawned"])
 	# Та же точка, что у волны: сторона плюс детерминированный разброс ±0.5 клетки по обеим осям.
 	var spawn_position: Vector2 = scene._wave_spawn_position(side, index)
 	var before_count: int = scene.enemies.get_child_count()
-	scene._spawn_bug(spawn_position, false, bug_id, level, is_boss)
+	scene._spawn_bug(spawn_position, false, bug_id, level, is_boss, -1, group_id, group_index)
 	var bug: GrayboxBug = null
 	if scene.enemies.get_child_count() > before_count:
 		bug = scene.enemies.get_child(scene.enemies.get_child_count() - 1) as GrayboxBug
@@ -474,7 +516,7 @@ func _spawn_one(scene: GrayboxVerticalSlice, run: Dictionary, side: int, bug_id:
 	var shortest: float = _shortest_grid_distance(scene, spawn_position, start_cell, goal_cell)
 	(run["bugs"] as Dictionary)[key] = {
 		"id": key,
-		"spawn_time": float(run["spawned"]) * float(_args.get("spawn_interval", DEFAULT_SPAWN_INTERVAL_SEC)),
+		"spawn_time": spawn_time,
 		"spawn_pos": spawn_position,
 		"hp": bug.health,
 		"state": bug.ai_state,
@@ -490,7 +532,7 @@ func _spawn_one(scene: GrayboxVerticalSlice, run: Dictionary, side: int, bug_id:
 		"stuck": false,
 		"stuck_since": -1.0,
 		"stuck_anchor": spawn_position,
-		"stuck_anchor_time": float(run["spawned"]) * float(_args.get("spawn_interval", DEFAULT_SPAWN_INTERVAL_SEC)),
+		"stuck_anchor_time": spawn_time,
 		"state_changes": 0,
 		"first_hit_time": -1.0,
 		"attack_cell_changes": 0,
@@ -499,7 +541,7 @@ func _spawn_one(scene: GrayboxVerticalSlice, run: Dictionary, side: int, bug_id:
 		"first_target_label": "",
 		"first_attack_cell": ""
 	}
-	_write_event(float(run["spawned"]) * float(_args.get("spawn_interval", DEFAULT_SPAWN_INTERVAL_SEC)), key, "spawn", "pos=(%.1f,%.1f)" % [spawn_position.x, spawn_position.y])
+	_write_event(spawn_time, key, "spawn", "pos=(%.1f,%.1f)" % [spawn_position.x, spawn_position.y])
 
 
 func _clamp_cell(cell: Vector2i) -> Vector2i:
@@ -528,6 +570,33 @@ func _state_name(state: int) -> String:
 	if state >= 0 and state < GrayboxBug.AiState.keys().size():
 		return str(GrayboxBug.AiState.keys()[state])
 	return "classic"
+
+
+## 031b: макс. живых, разброс группы в WALK (клетки), время зачистки, физика мс/тик и
+## число разных жуков, получивших урон за последнюю секунду (замена «башни стреляют по разным жукам»).
+func _observe_group_metrics(run: Dictionary, alive_nodes: Array, sim_time: float, tick_ms: float) -> void:
+	run["max_alive"] = maxi(int(run["max_alive"]), alive_nodes.size())
+	var damage_log: Dictionary = run["damage_log"] as Dictionary
+	for bug_value: Variant in alive_nodes:
+		var bug: GrayboxBug = bug_value as GrayboxBug
+		if bug.has_meta("sim_hp") and bug.health < float(bug.get_meta("sim_hp")):
+			damage_log[bug.get_instance_id()] = sim_time
+		bug.set_meta("sim_hp", bug.health)
+		var leader: GrayboxBug = bug.group_leader_bug()
+		if leader != null and bug.ai_state == GrayboxBug.AiState.WALK:
+			run["group_spread_max"] = maxf(float(run["group_spread_max"]), bug.position.distance_to(leader.position) / 32.0)
+	for id: Variant in damage_log.keys():
+		if sim_time - float(damage_log[id]) > 1.0:
+			damage_log.erase(id)
+	run["bugs_damaged_same_time"] = maxi(int(run["bugs_damaged_same_time"]), damage_log.size())
+	if tick_ms > 0.0:
+		run["physics_ms_total"] = float(run["physics_ms_total"]) + tick_ms
+		run["physics_ticks"] = int(run["physics_ticks"]) + 1
+		if alive_nodes.size() >= GameBalance.BUG_MAX_ALIVE:
+			run["physics_ms_30_total"] = float(run["physics_ms_30_total"]) + tick_ms
+			run["physics_ticks_30"] = int(run["physics_ticks_30"]) + 1
+	if alive_nodes.is_empty() and int(run["spawned"]) >= int(run["bug_count"]) and float(run["time_to_clear_wave"]) < 0.0:
+		run["time_to_clear_wave"] = sim_time
 
 
 func _observe_bug(scene: GrayboxVerticalSlice, run: Dictionary, bug: GrayboxBug, key: String, sim_time: float, dt: float) -> void:
@@ -786,6 +855,9 @@ func _print_summary(run: Dictionary, sim_time: float, scene: GrayboxVerticalSlic
 	print("hits_by_building=%d hits_by_base=%d buildings_targeted=%d stuck=%d goal_switches=%d reversals=%d" % [int(run["hits_by_building"]), int(run["hits_by_base"]), targeted_count, int(run["stuck_events"]), int(run["goal_switches"]), int(run["reversals"])])
 	print("attack_cell_changes=%d targeted_labels=[%s] attack_cells=[%s]" % [int(run["attack_cell_changes"]), _joined_keys(run["targeted_labels"] as Dictionary), _joined_keys(run["attack_cells"] as Dictionary)])
 	print("far_base_shots=%d far_shots_cancelled=%d far_shot_assert=%s" % [int(run["far_base_shots"]), int(run["far_shots_cancelled"]), "ok" if bool(run["far_shot_assert"]) else "FAIL"])
+	var physics_ms: float = float(run["physics_ms_total"]) / maxf(float(run["physics_ticks"]), 1.0)
+	var physics_ms_30: float = float(run["physics_ms_30_total"]) / float(run["physics_ticks_30"]) if int(run["physics_ticks_30"]) > 0 else -1.0
+	print("groups=%s max_alive=%d group_spread_max=%.2f time_to_clear_wave=%.2f bugs_damaged_same_time=%d physics_ms=%.3f physics_ms_30=%.3f" % ["on" if bool(run["groups"]) else "off", int(run["max_alive"]), float(run["group_spread_max"]), float(run["time_to_clear_wave"]), int(run["bugs_damaged_same_time"]), physics_ms, physics_ms_30])
 	var state_changes_total: int = 0
 	for record_value: Variant in records.values():
 		state_changes_total += int((record_value as Dictionary).get("state_changes", 0))
@@ -839,6 +911,12 @@ func _print_summary(run: Dictionary, sim_time: float, scene: GrayboxVerticalSlic
 			"state_changes": state_changes_total,
 			"avg_path_len": "%.1f" % (total_path / maxf(float(count_path), 1.0)),
 			"avg_shortest": "%.1f" % (total_shortest / maxf(float(count_path), 1.0)),
+			"max_alive": int(run["max_alive"]),
+			"group_spread_max": "%.2f" % float(run["group_spread_max"]),
+			"time_to_clear_wave": "%.2f" % float(run["time_to_clear_wave"]),
+			"bugs_damaged_same_time": int(run["bugs_damaged_same_time"]),
+			"physics_ms": "%.3f" % physics_ms,
+			"physics_ms_30": "%.3f" % physics_ms_30,
 			"path_ratio": "%.2f" % ratio
 		}
 		for key: String in summary.keys():

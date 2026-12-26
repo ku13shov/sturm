@@ -89,3 +89,4 @@
 - 2026-12-20 (031 разбивка): docs/original/bugs_ea.md (разбор EA(): ic=jc=11, lc=макс. защита типов, V()=карта огня башен HA(), rA[14]=0/10/20, O()), docs/prompts/031a.md, 031b.md, 031c.md, docs/original/bugs_ai.md (ссылка на bugs_ea.md). Код не менялся.
 - 2026-12-22 (замечания после прохождения): docs/prompts/034.md-038.md, пометки в 031.md (заменён 031a-c) и 033.md (после 036). Код не менялся.
 - 2026-12-23 (035): scripts/bug_projectile.gd (HIT_RADIUS_MAP_UNITS=48, far_shot_cancelled), scripts/graybox_bug.gd, scripts/graybox_vertical_slice.gd (счётчик, строка в «Замерах»), tools/bug_sim.gd + docs/bug_sim.md (--scenario far_shot), tests; 159/159; закрыт пользователем.
+- 2026-12-23 (038): data/game_balance.gd (`SHIELD_MOUNT_SEC = 8.0`), scripts/building_shield.gd (монтаж через константу), tests/test_building_shield.gd (тесты через константу), docs/original/shield.md (отклонение 8 с); закрыто пользователем.

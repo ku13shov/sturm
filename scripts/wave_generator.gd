@@ -85,6 +85,7 @@ static func generate(seed_value: int, cycles: int, available_rows: Array[int]) -
 			var wave: Array = []
 			var has_boss: bool = wave_in_cycle == WAVES_PER_CYCLE
 			var bc: int = 0
+			var group_counter: int = 0
 			var boss_entry: Dictionary = {}
 			if has_boss:
 				var boss_row: int = cycle_number
@@ -111,8 +112,8 @@ static func generate(seed_value: int, cycles: int, available_rows: Array[int]) -
 				group_size = (budget - spent) / cost_estimate
 				if group_size + 1 >= MAX_BUG_SLOTS - bc:
 					group_size = MAX_BUG_SLOTS - bc - 2
-				if group_size + 1 > 3:
-					group_size = 2
+				if group_size + 1 > GameBalance.BUG_GROUP_MAX_SIZE:
+					group_size = GameBalance.BUG_GROUP_MAX_SIZE - 1
 				group_size = rng.randi_range(group_size / 2 + 1, group_size + 1)
 				if bc + group_size >= MAX_BUG_SLOTS:
 					group_size = MAX_BUG_SLOTS - bc - 1
@@ -120,11 +121,30 @@ static func generate(seed_value: int, cycles: int, available_rows: Array[int]) -
 						break
 				if level_var > gc:
 					gc = level_var
-				for _bug_index: int in range(group_size):
-					wave.append({"enemy_id": BASE_BUG_ID + row, "level": level_var, "boss": false})
+				# 031b: группа 1-3 жука одного типа/уровня, первый жук — лидер. Размер уже выбран сидом выше,
+				# состав и последовательность RNG не меняются. Босс ниже — отдельная группа из 1.
+				var this_group_id: int = group_counter
+				group_counter += 1
+				for bug_index: int in range(group_size):
+					wave.append({
+						"enemy_id": BASE_BUG_ID + row,
+						"level": level_var,
+						"boss": false,
+						"group_id": this_group_id,
+						"group_index": bug_index,
+						"group_size": group_size
+					})
 				bc += group_size
 				spent += group_size * cost_estimate
 			if has_boss:
-				wave.append(boss_entry)
+				wave.append({
+					"enemy_id": int(boss_entry.get("enemy_id", BASE_BUG_ID)),
+					"level": int(boss_entry.get("level", 0)),
+					"boss": true,
+					"group_id": group_counter,
+					"group_index": 0,
+					"group_size": 1
+				})
+				group_counter += 1
 			waves.append(wave)
 	return waves
