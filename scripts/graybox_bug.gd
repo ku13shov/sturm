@@ -289,11 +289,36 @@ func _detach_and_rebuild_path() -> void:
 	if is_instance_valid(ai_base):
 		target = ai_base
 	if path_provider.is_valid() and is_instance_valid(target):
-		if _lite_base_distance_px() <= GROUP_DETACH_DIRECT_BASE_PX:
+		if _lite_base_distance_px() <= GROUP_DETACH_DIRECT_BASE_PX or _at_or_past_base_goal_cell():
 			path_target = target
 			path_grid_version = _current_grid_version()
 			return
 		_rebuild_path()
+
+## 039: жук уже в клетке цели у базы или ближе к базе, чем её центр. Тогда путь к base_goal_cell
+## повёл бы назад (разворот у базы), и отцепление идёт напрямую к краю/площадке базы.
+func _at_or_past_base_goal_cell() -> bool:
+	if base_goal_cell == BugAiLite.NO_CELL or not is_instance_valid(ai_base):
+		return false
+	var frame: Node2D = get_parent() as Node2D
+	var here_local: Vector2 = frame.to_local(global_position) if frame != null else global_position
+	if _cell_of_local_point(here_local) == base_goal_cell:
+		return true
+	var env: Dictionary = _ai_env()
+	var cell_center: Callable = env.get("cell_center_local", Callable()) as Callable
+	if not cell_center.is_valid():
+		return false
+	var goal_local: Vector2 = cell_center.call(base_goal_cell) as Vector2
+	var goal_global: Vector2 = frame.to_global(goal_local) if frame != null else goal_local
+	var scale_now: float = maxf(map_scale(), 0.01)
+	var goal_distance: float = goal_global.distance_to(ai_base.global_position) / scale_now
+	if ai_base is GrayboxBase:
+		var base_node: GrayboxBase = ai_base as GrayboxBase
+		if range_cells < 2 and base_node.has_attack_footprint():
+			goal_distance = base_node.attack_footprint_distance_global(goal_global) / scale_now
+		elif base_node.attack_edge_set:
+			goal_distance = base_node.attack_edge_distance_global(goal_global) / scale_now
+	return _lite_base_distance_px() <= goal_distance + 0.5
 
 ## 031b: последователь стал лидером группы (прежний лидер погиб). Свой путь к базе строится заново.
 func promote_to_group_leader() -> void:
@@ -311,20 +336,37 @@ func promote_to_group_leader() -> void:
 	if path_provider.is_valid() and is_instance_valid(target):
 		_rebuild_path()
 
-## Точка пути лидера в рамке родителя: текущая точка пути лидера, но не дальше
-## GROUP_FOLLOW_AHEAD_PX от самого лидера. Сглаженный путь лидера может держать следующую точку далеко:
-## тогда последователь уходил вбок от отталкивания (разброс группы рос до 6+ клеток), а у базы перелетал
-## точку и разворачивался. В оригинале точки пути соседние (≈1 клетка), поэтому ограничиваем упреждение.
+## Точка пути лидера в рамке родителя: точка на GROUP_FOLLOW_AHEAD_PX вперёд от лидера по его
+## оставшемуся пути (с переходом на следующие точки). Сглаженный путь лидера может держать следующую
+## точку далеко: тогда последователь уходил вбок от отталкивания (разброс группы рос до 6+ клеток),
+## а у базы перелетал точку и разворачивался. В оригинале точки пути соседние (≈1 клетка), поэтому
+## ограничиваем упреждение. 039: при подходе лидера к точке упреждение продолжается по следующему
+## отрезку пути, иначе точка замирала на узле, последователь доходил до неё и вставал (walk_stop).
 func _group_leader_point_local(leader: GrayboxBug) -> Vector2:
 	var frame: Node2D = get_parent() as Node2D
 	var leader_local: Vector2 = frame.to_local(leader.global_position) if frame != null else leader.position
-	if leader.path_index >= 0 and leader.path_index < leader.path_points.size():
-		var point: Vector2 = leader.path_points[leader.path_index]
-		var offset: Vector2 = point - leader_local
-		if offset.length() > GROUP_FOLLOW_AHEAD_PX:
-			return leader_local + offset.normalized() * GROUP_FOLLOW_AHEAD_PX
-		return point
-	return leader_local
+	var remaining: float = GROUP_FOLLOW_AHEAD_PX
+	var from: Vector2 = leader_local
+	var start_index: int = leader.path_index if leader.path_index >= 0 else 0
+	var index: int = start_index
+	while index < leader.path_points.size():
+		var point: Vector2 = leader.path_points[index]
+		var segment: Vector2 = point - from
+		var segment_length: float = segment.length()
+		if segment_length >= remaining:
+			return from + segment.normalized() * remaining
+		remaining -= segment_length
+		from = point
+		index += 1
+	# Путь кончился, а лидер ещё в WALK и идёт к краю базы: продолжаем упреждение к его точке у базы,
+	# иначе последователь доходил до последней клетки пути и замирал (walk_stop у базы).
+	var base_walk_global: Vector2 = leader._lite_base_walk_point()
+	var base_walk_local: Vector2 = frame.to_local(base_walk_global) if frame != null else base_walk_global
+	var tail: Vector2 = base_walk_local - from
+	var tail_length: float = tail.length()
+	if tail_length >= remaining and tail_length > 0.001:
+		return from + tail.normalized() * remaining
+	return from
 
 ## Точка лидера, к которой идёт последователь (без своего разброса).
 func ai_follow_point_global(leader: GrayboxBug) -> Vector2:
@@ -333,29 +375,56 @@ func ai_follow_point_global(leader: GrayboxBug) -> Vector2:
 	return frame.to_global(point_local) if frame != null else point_local
 
 ## Куда реально рулит последователь: точка лидера плюс свой детерминированный разброс.
-func ai_follow_destination_global(leader: GrayboxBug) -> Vector2:
-	var point_local: Vector2 = _group_leader_point_local(leader) + follow_offset_local
+## 039: разброс не ведёт в скалу и не режется скалой: иначе берём точку лидера без разброса,
+## а если и она за скалой — текущую позицию лидера.
+func ai_follow_destination_global(leader: GrayboxBug, env: Dictionary = {}) -> Vector2:
 	var frame: Node2D = get_parent() as Node2D
-	return frame.to_global(point_local) if frame != null else point_local
+	var point_local: Vector2 = _group_leader_point_local(leader)
+	var offset_local: Vector2 = point_local + follow_offset_local
+	var offset_global: Vector2 = frame.to_global(offset_local) if frame != null else offset_local
+	if _point_passable(offset_global, env) and _line_passable_to_global(offset_global, env):
+		return offset_global
+	var point_global: Vector2 = frame.to_global(point_local) if frame != null else point_local
+	if _point_passable(point_global, env) and _line_passable_to_global(point_global, env):
+		return point_global
+	var leader_local: Vector2 = frame.to_local(leader.global_position) if frame != null else leader.position
+	return frame.to_global(leader_local) if frame != null else leader_local
 
-func _point_passable(point_global: Vector2) -> bool:
-	var env: Dictionary = _ai_env()
+func _point_passable(point_global: Vector2, env: Dictionary = {}) -> bool:
+	var frame: Node2D = get_parent() as Node2D
+	var point_local: Vector2 = frame.to_local(point_global) if frame != null else point_global
+	return _point_passable_local(point_local, env)
+
+func _point_passable_local(point_local: Vector2, env: Dictionary = {}) -> bool:
+	if env.is_empty():
+		env = _ai_env()
 	var cell_of: Callable = env.get("cell_of_local", Callable()) as Callable
 	var passable: Callable = env.get("is_passable", Callable()) as Callable
 	if not cell_of.is_valid() or not passable.is_valid():
 		return true
-	var frame: Node2D = get_parent() as Node2D
-	var point_local: Vector2 = frame.to_local(point_global) if frame != null else point_global
 	var cell: Vector2i = cell_of.call(point_local) as Vector2i
 	var cell_valid: Callable = env.get("cell_valid", Callable()) as Callable
 	if cell_valid.is_valid() and not bool(cell_valid.call(cell)):
 		return true
 	return bool(passable.call(cell))
 
+## 039: клетка сетки (в рамке родителя) по локальной точке — для пропуска стартовой точки пути.
+func _cell_of_local_point(point_local: Vector2) -> Vector2i:
+	var origin: float = -float(MapGrid.WIDTH) * MapGrid.CELL_SIZE * 0.5
+	return Vector2i(
+		floori((point_local.x - origin) / MapGrid.CELL_SIZE),
+		floori((point_local.y - origin) / MapGrid.CELL_SIZE)
+	)
+
 
 ## Прямая от последователя к лидеру не пересекает скалу (031b: иначе отцепление и свой путь).
 func _group_follow_line_passable(leader: GrayboxBug) -> bool:
-	var env: Dictionary = _ai_env()
+	return _line_passable_to_global(leader.global_position)
+
+## 039: прямая от жука до точки назначения не пересекает скалу (клетки жука и цели не считаются преградой).
+func _line_passable_to_global(dest_global: Vector2, env: Dictionary = {}) -> bool:
+	if env.is_empty():
+		env = _ai_env()
 	if env.is_empty():
 		return true
 	var cell_of: Callable = env.get("cell_of_local", Callable()) as Callable
@@ -365,7 +434,7 @@ func _group_follow_line_passable(leader: GrayboxBug) -> bool:
 	var cell_valid: Callable = env.get("cell_valid", Callable()) as Callable
 	var frame: Node2D = get_parent() as Node2D
 	var here: Vector2 = frame.to_local(global_position) if frame != null else global_position
-	var dest_local: Vector2 = frame.to_local(leader.global_position) if frame != null else leader.position
+	var dest_local: Vector2 = frame.to_local(dest_global) if frame != null else dest_global
 	var offset: Vector2 = dest_local - here
 	var length: float = offset.length()
 	if length < 1.0:
@@ -403,8 +472,15 @@ func _rebuild_path() -> void:
 	if new_points.size() >= 2:
 		var frame: Node2D = get_parent() as Node2D
 		var here: Vector2 = frame.to_local(global_position) if frame != null else global_position
-		if here.distance_to(new_points[1]) <= new_points[0].distance_to(new_points[1]):
+		if _should_skip_first_path_point(here, new_points[0], new_points[1]):
 			path_index = 1
+
+## 039: первая точка пути — центр клетки жука. Её пропускаем, если жук уже в этой клетке (в т.ч. когда
+## его вытолкнуло в непроходимую клетку и центр позади/сбоку) или он ближе ко второй точке, чем первая.
+func _should_skip_first_path_point(here: Vector2, first: Vector2, second: Vector2) -> bool:
+	if here.distance_to(second) <= first.distance_to(second):
+		return true
+	return ai_env_provider.is_valid() and _cell_of_local_point(here) == _cell_of_local_point(first)
 
 ## Если цель сменилась (здание вместо базы, база после гибели здания), строит путь по сетке к новой цели.
 ## При частой смене цели пересчёт откладывается, а жук пока идёт по прежнему пути.
@@ -576,7 +652,7 @@ func _walk_step(aim_position: Vector2, delta: float) -> void:
 	_steer_to(destination, delta)
 
 ## Разгон к точке с мягким отталкиванием от других жуков и move_and_slide.
-func _steer_to(destination: Vector2, delta: float) -> void:
+func _steer_to(destination: Vector2, delta: float, env: Dictionary = {}) -> void:
 	var map_zoom_scale: float = map_scale()
 	var controlled_speed: float = minf(speed, 50.0)
 	var separation: Vector2 = Vector2.ZERO
@@ -606,7 +682,7 @@ func _steer_to(destination: Vector2, delta: float) -> void:
 		# Use a gentle, damped avoidance vector to prevent left/right oscillation.
 		var pushed: Vector2 = (desired_direction + separation.normalized() * separation_weight).normalized()
 		# Толчок от соседей не должен вести в скалу: иначе жук упирается в камень и встаёт.
-		if not lite_walk or _point_passable(global_position + pushed * 20.0 * map_zoom_scale):
+		if not lite_walk or _point_passable(global_position + pushed * 20.0 * map_zoom_scale, env):
 			desired_direction = pushed
 	# velocity is in global pixels; speeds above are in map units.
 	var target_velocity: Vector2 = desired_direction * controlled_speed * map_zoom_scale
@@ -639,6 +715,8 @@ func _ai_set_state(new_state: int) -> void:
 	ai_state = new_state
 
 func _ai_env() -> Dictionary:
+	if not ai_env_provider.is_valid():
+		return {}
 	var result: Variant = ai_env_provider.call(self)
 	if result is Dictionary:
 		return result as Dictionary
@@ -765,14 +843,20 @@ func _lite_follow_walk(delta: float, leader: GrayboxBug) -> void:
 		_leave_group_for_combat()
 		_ai_begin_fight(ai_base)
 		return
-	var destination: Vector2 = ai_follow_destination_global(leader)
+	# 039: окружение берём один раз на кадр (проверки точки и луча не должны пересобирать env по 2-3 раза).
+	var env: Dictionary = _ai_env()
+	var destination: Vector2 = ai_follow_destination_global(leader, env)
+	# 039: не идём за лидером в непроходимую клетку (его вытолкнуло в скалу) — отцепляемся.
+	if not _point_passable(destination, env):
+		_detach_and_rebuild_path()
+		return
 	var map_zoom_scale: float = map_scale()
 	if global_position.distance_to(destination) / map_zoom_scale <= GROUP_FOLLOW_STOP_PX:
 		# Догнал точку следования (лидер стоит или путь кончился): тормозим, а не перелетаем и не разворачиваемся.
 		velocity = velocity.move_toward(Vector2.ZERO, MOVEMENT_DECELERATION * map_zoom_scale * delta)
 		_update_visual_direction()
 		return
-	_steer_to(destination, delta)
+	_steer_to(destination, delta, env)
 
 ## Точка прицела лежит внутри арта у лицевой стороны, и жук с боковой стороны шёл бы поперёк базы.
 ## Поэтому в original_lite все жуки идут к ближайшей точке края базы; classic остаётся на attack_aim_global.
@@ -961,7 +1045,7 @@ func _ai_skip_path_start_if_behind() -> void:
 		return
 	var frame: Node2D = get_parent() as Node2D
 	var here: Vector2 = frame.to_local(global_position) if frame != null else global_position
-	if here.distance_to(path_points[1]) <= path_points[0].distance_to(path_points[1]):
+	if _should_skip_first_path_point(here, path_points[0], path_points[1]):
 		path_index = 1
 
 ## APPROACH: идём к клетке атаки (ближник) или на дистанцию attack_reach (дальник).

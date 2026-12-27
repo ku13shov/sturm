@@ -52,10 +52,11 @@ func _usage() -> String:
   --level N                          уровень жука (по умолчанию 0)
   --boss                             босс (визуальный масштаб)
   --towers none|random|path.json     башни: без, случайные или JSON [{building_id, cell:[x,y], level}]
-  --scenario default|column|towers_ring|far_shot сценарий поля при --towers none
+  --scenario default|column|towers_ring|far_shot|narrow сценарий поля при --towers none
                                      (column: колонна 5 солдат правее базы;
                                      towers_ring (031a): кольцо башен с разной защитой, слабая под перекрёстным огнём;
-                                     far_shot (035): зум/камера со стороны спавна, щит базы, по умолчанию eye_shooter ур.20)
+                                     far_shot (035): зум/камера со стороны спавна, щит базы, по умолчанию eye_shooter ур.20;
+                                     narrow (039): стена скал поперёк подхода к базе с проходом в 1 клетку)
   --zoom F                           зум карты для far_shot (0.75..1.5, по умолчанию 1.0)
   --shield                           установить щит на базу в far_shot
   --tower-count N                    сколько случайных башен (по умолчанию 4)
@@ -63,6 +64,8 @@ func _usage() -> String:
   --mode original_lite|classic       режим ИИ (по умолчанию original_lite)
   --groups on|off                    031b: группы 1-3 с лидером, вся волна сразу, лимит 30 (только original_lite;
 									 по умолчанию off — по одному с --spawn-interval)
+  --follow on|off                    выставляет GameBalance.BUG_GROUP_FOLLOW_ENABLED (следование за лидером;
+                                     без аргумента остаётся значение по умолчанию из GameBalance)
   --seed N                           сид (по умолчанию 1)
   --duration SEC                     длительность прогона (по умолчанию 45)
   --spawn-interval SEC               интервал спавна (по умолчанию 0.4)
@@ -85,6 +88,7 @@ func _parse_args(raw_args: PackedStringArray) -> Dictionary:
 		"tower_ids": "163",
 		"mode": "original_lite",
 		"groups": "off",
+		"follow": "",
 		"seed": 1,
 		"duration": 45.0,
 		"spawn_interval": DEFAULT_SPAWN_INTERVAL_SEC,
@@ -172,6 +176,11 @@ func _run_all() -> void:
 	if mode_text != GameBalance.BUG_AI_MODE_CLASSIC:
 		mode_text = GameBalance.BUG_AI_MODE_LITE
 	GameBalance.BUG_AI_MODE = mode_text
+	var follow_text: String = str(_args.get("follow", "")).strip_edges().to_lower()
+	if follow_text == "on":
+		GameBalance.BUG_GROUP_FOLLOW_ENABLED = true
+	elif follow_text == "off":
+		GameBalance.BUG_GROUP_FOLLOW_ENABLED = false
 	var cycle_seed: int = int(_args.get("seed", 1))
 	for side_index: int in _parse_sides(str(_args.get("side", "all"))):
 		await _run_one(side_index, mode_text, cycle_seed)
@@ -181,6 +190,12 @@ func _run_all() -> void:
 func _run_one(side: int, mode_text: String, seed_value: int) -> void:
 	await get_tree().process_frame
 	seed(seed_value)
+	# 039: --follow on|off выставляет флаг на прогон (в том числе при прямом вызове _run_one из тестов).
+	var follow_text: String = str(_args.get("follow", "")).strip_edges().to_lower()
+	if follow_text == "on":
+		GameBalance.BUG_GROUP_FOLLOW_ENABLED = true
+	elif follow_text == "off":
+		GameBalance.BUG_GROUP_FOLLOW_ENABLED = false
 	var packed: PackedScene = load(GAME_SCENE_PATH) as PackedScene
 	if packed == null:
 		push_error("bug_sim: cannot load %s" % GAME_SCENE_PATH)
@@ -245,6 +260,9 @@ func _run_one(side: int, mode_text: String, seed_value: int) -> void:
 		"reversals": 0,
 		"events_written": 0,
 		"groups": GameBalance.BUG_AI_MODE == GameBalance.BUG_AI_MODE_LITE and str(_args.get("groups", "off")) == "on",
+		"follow": GameBalance.BUG_GROUP_FOLLOW_ENABLED,
+		"walk_stops": 0,
+		"backtracks": 0,
 		"next_group_id": 0,
 		"max_alive": 0,
 		"group_spread_max": 0.0,
@@ -306,7 +324,7 @@ func _run_one(side: int, mode_text: String, seed_value: int) -> void:
 			var bug: GrayboxBug = bug_value as GrayboxBug
 			var key: String = str(bug.get_meta("sim_id", bug.name))
 			seen_keys[key] = true
-			_observe_bug(scene, run, bug, key, sim_time, dt)
+			_observe_bug(scene, run, bug, key, sim_time, dt, alive_nodes)
 		_observe_group_metrics(run, alive_nodes, sim_time, tick_ms)
 		# Смерти/пропажи.
 		var records: Dictionary = run["bugs"] as Dictionary
@@ -344,9 +362,41 @@ func _run_one(side: int, mode_text: String, seed_value: int) -> void:
 	await get_tree().process_frame
 
 
+## Сценарий narrow (039): поперёк подхода от стороны спавна к базе ставится стена скал (ядро на сетке)
+## с проходом в 1 клетку. Проверка остановок в узком проходе.
+func _apply_narrow_scenario(scene: GrayboxVerticalSlice, side: int) -> void:
+	var base_cell: Vector2i = scene._cell_from_position(scene.base.position)
+	var directions: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
+	var forward: Vector2i = directions[clampi(side, 0, directions.size() - 1)]
+	var spawn_cell: Vector2i = scene._cell_from_position(scene.side_spawn_positions[clampi(side, 0, scene.side_spawn_positions.size() - 1)])
+	# Стена поперёк направления к спавну: при forward по X стена вертикальная (x = wall_center.x),
+	# при forward по Y — горизонтальная (y = wall_center.y). Проход в 1 клетку на линии спавна.
+	var wall_center: Vector2i = base_cell + forward * 10
+	var gap: Vector2i = wall_center
+	if forward.x != 0:
+		gap.y = clampi(spawn_cell.y, 2, MapGrid.HEIGHT - 3)
+		for y: int in MapGrid.HEIGHT:
+			if y != gap.y:
+				scene.grid.set_rock_core(Vector2i(wall_center.x, y), true)
+	else:
+		gap.x = clampi(spawn_cell.x, 2, MapGrid.WIDTH - 3)
+		for x: int in MapGrid.WIDTH:
+			if x != gap.x:
+				scene.grid.set_rock_core(Vector2i(x, wall_center.y), true)
+	for offset: Vector2i in [Vector2i.ZERO, -forward, forward]:
+		var cell: Vector2i = gap + offset
+		scene.grid.set_rock_core(cell, false)
+		scene.grid.set_rock_buffer(cell, false)
+	print("[bug_sim] narrow: wall=%s gap=%s forward=%s" % [str(wall_center), str(gap), str(forward)])
+
+
 ## Сценарий far_shot (035): зум и камера как у игрока на другой стороне, база по желанию со щитом.
 func _apply_scenario_setup(scene: GrayboxVerticalSlice, side: int) -> void:
-	if str(_args.get("scenario", "default")).strip_edges().to_lower() != "far_shot":
+	var scenario: String = str(_args.get("scenario", "default")).strip_edges().to_lower()
+	if scenario == "narrow":
+		_apply_narrow_scenario(scene, side)
+		return
+	if scenario != "far_shot":
 		return
 	var zoom: float = clampf(float(_args.get("zoom", 1.0)), scene.MIN_MAP_ZOOM, scene.MAX_MAP_ZOOM)
 	var focus: Vector2 = scene.base.global_position
@@ -539,7 +589,16 @@ func _spawn_one(scene: GrayboxVerticalSlice, run: Dictionary, side: int, bug_id:
 		"last_attack_cell": BugAiLite.NO_CELL,
 		"fight_started": false,
 		"first_target_label": "",
-		"first_attack_cell": ""
+		"first_attack_cell": "",
+		# 039: события остановок и откатов от базы.
+		"observe_pos": spawn_position,
+		"stop_time": 0.0,
+		"stop_reported": false,
+		"base_dist_min": INF,
+		"backtrack_active": false,
+		"backtracks": 0,
+		"ever_leader": false,
+		"ever_follower": false
 	}
 	_write_event(spawn_time, key, "spawn", "pos=(%.1f,%.1f)" % [spawn_position.x, spawn_position.y])
 
@@ -599,13 +658,52 @@ func _observe_group_metrics(run: Dictionary, alive_nodes: Array, sim_time: float
 		run["time_to_clear_wave"] = sim_time
 
 
-func _observe_bug(scene: GrayboxVerticalSlice, run: Dictionary, bug: GrayboxBug, key: String, sim_time: float, dt: float) -> void:
+func _observe_bug(scene: GrayboxVerticalSlice, run: Dictionary, bug: GrayboxBug, key: String, sim_time: float, dt: float, alive_nodes: Array = []) -> void:
 	var records: Dictionary = run["bugs"] as Dictionary
 	if not records.has(key):
 		return
 	var record: Dictionary = records[key] as Dictionary
 	var state_now: int = bug.ai_state if bug.ai_env_provider.is_valid() else -1
 	var state_label: String = _state_name(state_now) if state_now >= 0 else "classic"
+	# 039: роль в группе на спавне (лидер/последователь/одиночка) для событий и сводки.
+	if bug.group_id >= 0 and bug.group_index == 0:
+		record["ever_leader"] = true
+	if bug.group_id >= 0 and bug.group_index > 0:
+		record["ever_follower"] = true
+	# 039: walk_stops — скорость < 20% нормальной дольше 0.5 с вне FIGHT.
+	var map_scale_now: float = maxf(bug.map_scale(), 0.01)
+	var obs_pos: Vector2 = bug.position
+	var prev_obs_pos: Vector2 = record.get("observe_pos", obs_pos) as Vector2
+	record["observe_pos"] = obs_pos
+	var current_speed: float = obs_pos.distance_to(prev_obs_pos) / map_scale_now / maxf(dt, 0.0001)
+	var normal_speed: float = maxf(bug.speed, 1.0)
+	var fighting_now: bool = state_now == GrayboxBug.AiState.FIGHT
+	if fighting_now:
+		record["stop_time"] = 0.0
+		record["stop_reported"] = false
+	elif current_speed < normal_speed * 0.2:
+		var stop_time: float = float(record.get("stop_time", 0.0)) + dt
+		record["stop_time"] = stop_time
+		if stop_time >= 0.5 and not bool(record.get("stop_reported", false)):
+			record["stop_reported"] = true
+			run["walk_stops"] = int(run["walk_stops"]) + 1
+			record["walk_stops"] = int(record.get("walk_stops", 0)) + 1
+			var stop_base_dist: float = _sim_base_distance_map(scene, bug)
+			_write_event(sim_time, key, "walk_stop", "state=%s pos=(%.1f,%.1f) speed=%.1f/%.1f %s" % [state_label, bug.position.x, bug.position.y, current_speed, normal_speed, _sim_bug_context(scene, bug, key, alive_nodes, stop_base_dist, state_now)])
+	else:
+		record["stop_time"] = 0.0
+		record["stop_reported"] = false
+	# 039: backtracks — расстояние до базы выросло больше чем на клетку после минимума.
+	var base_dist: float = _sim_base_distance_map(scene, bug)
+	var base_dist_min: float = float(record.get("base_dist_min", INF))
+	if base_dist < base_dist_min:
+		record["base_dist_min"] = base_dist
+		record["backtrack_active"] = false
+	elif base_dist > base_dist_min + float(MapGrid.CELL_SIZE) and not bool(record.get("backtrack_active", false)):
+		record["backtrack_active"] = true
+		record["backtracks"] = int(record.get("backtracks", 0)) + 1
+		run["backtracks"] = int(run["backtracks"]) + 1
+		_write_event(sim_time, key, "backtrack", "state=%s pos=(%.1f,%.1f) base_d=%.1f min_d=%.1f rise=%.1f %s" % [state_label, bug.position.x, bug.position.y, base_dist, base_dist_min, base_dist - base_dist_min, _sim_bug_context(scene, bug, key, alive_nodes, base_dist, state_now)])
 	# Переходы состояний.
 	if state_now != int(record.get("last_state", -1)):
 		if state_now >= 0 and ai_debug_sim:
@@ -741,6 +839,100 @@ func _observe_bug(scene: GrayboxVerticalSlice, run: Dictionary, bug: GrayboxBug,
 		record["sample_pos"] = bug.position
 
 
+## 039: расстояние до базы в единицах карты по площадке/контуру (не зависит от броска range_cells).
+func _sim_base_distance_map(scene: GrayboxVerticalSlice, bug: GrayboxBug) -> float:
+	var base_node: GrayboxBase = null
+	if is_instance_valid(bug.ai_base) and bug.ai_base is GrayboxBase:
+		base_node = bug.ai_base as GrayboxBase
+	elif is_instance_valid(scene.base):
+		base_node = scene.base
+	if base_node == null:
+		return INF
+	var map_scale_now: float = maxf(bug.map_scale(), 0.01)
+	if base_node.has_attack_footprint():
+		return base_node.attack_footprint_distance_global(bug.global_position) / map_scale_now
+	if base_node.attack_edge_set:
+		return base_node.attack_edge_distance_global(bug.global_position) / map_scale_now
+	return bug.global_position.distance_to(base_node.global_position) / map_scale_now
+
+
+## 039: снимок окружения жука для события: роль в группе, соседи в радиусе расталкивания, причина.
+func _sim_bug_context(scene: GrayboxVerticalSlice, bug: GrayboxBug, key: String, alive_nodes: Array, base_dist: float, state_now: int) -> String:
+	var role: String = "solo"
+	if bug.is_group_follower():
+		role = "follower"
+	elif bug.group_id >= 0:
+		role = "leader"
+	else:
+		for other_value: Variant in alive_nodes:
+			var other_bug: GrayboxBug = other_value as GrayboxBug
+			if other_bug != null and other_bug != bug and other_bug.leader_id == bug.get_instance_id():
+				role = "leader"
+				break
+	var leader_distance: float = -1.0
+	if bug.is_group_follower():
+		var leader: GrayboxBug = bug.group_leader_bug()
+		if leader != null:
+			leader_distance = bug.position.distance_to(leader.position)
+	var neighbors: int = 0
+	var near_walk: int = 0
+	var near_fight: int = 0
+	var nearest_dist: float = INF
+	var nearest_key: String = "-"
+	var nearest_state: String = "-"
+	for other_value: Variant in alive_nodes:
+		var other: GrayboxBug = other_value as GrayboxBug
+		if other == null or other == bug or not is_instance_valid(other):
+			continue
+		var distance: float = bug.position.distance_to(other.position)
+		if distance < 44.0:
+			neighbors += 1
+			if other.ai_env_provider.is_valid() and other.ai_state == GrayboxBug.AiState.FIGHT:
+				near_fight += 1
+			else:
+				near_walk += 1
+			if distance < nearest_dist:
+				nearest_dist = distance
+				nearest_key = str(other.get_meta("sim_id", other.name))
+				nearest_state = _state_name(other.ai_state) if other.ai_env_provider.is_valid() else "classic"
+	var nearest_text: String = "%.1f" % nearest_dist if neighbors > 0 else "-1.0"
+	var reason: String = _sim_stop_reason(scene, bug, role, state_now, neighbors, nearest_dist, base_dist)
+	return "role=%s group=%d leader_d=%.1f neighbors=%d(walk=%d,fight=%d) nearest=%s:%s/%s base_d=%.1f reason=%s" % [
+		role, bug.group_id, leader_distance, neighbors, near_walk, near_fight, nearest_key, nearest_text, nearest_state, base_dist, reason
+	]
+
+
+func _sim_stop_reason(scene: GrayboxVerticalSlice, bug: GrayboxBug, role: String, state_now: int, neighbors: int, nearest_dist: float, base_dist: float) -> String:
+	if role == "follower":
+		var leader: GrayboxBug = bug.group_leader_bug()
+		if leader == null:
+			return "follower_no_leader"
+		if leader.ai_state != GrayboxBug.AiState.WALK:
+			return "leader_not_walk"
+		var dest: Vector2 = bug.ai_follow_destination_global(leader)
+		var dest_dist: float = bug.global_position.distance_to(dest) / maxf(bug.map_scale(), 0.01)
+		if dest_dist <= bug.GROUP_FOLLOW_STOP_PX + 4.0:
+			return "follow_stop"
+		if not bug._group_follow_line_passable(leader):
+			return "follow_rock_line"
+		if neighbors > 0:
+			return "crowd_push"
+		return "follow_steer"
+	if state_now == GrayboxBug.AiState.APPROACH:
+		return "crowd_push" if neighbors > 0 else "approach"
+	if state_now == GrayboxBug.AiState.WALK:
+		if bug._ai_blocked_timer > 0.0:
+			return "blocked_building"
+		if base_dist <= 40.0:
+			return "near_base"
+		if neighbors > 0:
+			return "crowd_push"
+		return "walk_steer"
+	if neighbors > 0:
+		return "crowd_push"
+	return "other"
+
+
 func _target_label(scene: GrayboxVerticalSlice, node: Variant, bug: GrayboxBug) -> String:
 	if not (node is Node) or not is_instance_valid(node as Node):
 		return "none"
@@ -858,9 +1050,17 @@ func _print_summary(run: Dictionary, sim_time: float, scene: GrayboxVerticalSlic
 	var physics_ms: float = float(run["physics_ms_total"]) / maxf(float(run["physics_ticks"]), 1.0)
 	var physics_ms_30: float = float(run["physics_ms_30_total"]) / float(run["physics_ticks_30"]) if int(run["physics_ticks_30"]) > 0 else -1.0
 	print("groups=%s max_alive=%d group_spread_max=%.2f time_to_clear_wave=%.2f bugs_damaged_same_time=%d physics_ms=%.3f physics_ms_30=%.3f" % ["on" if bool(run["groups"]) else "off", int(run["max_alive"]), float(run["group_spread_max"]), float(run["time_to_clear_wave"]), int(run["bugs_damaged_same_time"]), physics_ms, physics_ms_30])
+	var leaders_total: int = 0
+	var followers_total: int = 0
 	var state_changes_total: int = 0
 	for record_value: Variant in records.values():
-		state_changes_total += int((record_value as Dictionary).get("state_changes", 0))
+		var record_data: Dictionary = record_value as Dictionary
+		state_changes_total += int(record_data.get("state_changes", 0))
+		if bool(record_data.get("ever_leader", false)):
+			leaders_total += 1
+		if bool(record_data.get("ever_follower", false)):
+			followers_total += 1
+	print("follow=%s leaders=%d followers=%d walk_stops=%d backtracks=%d" % ["on" if bool(run.get("follow", false)) else "off", leaders_total, followers_total, int(run["walk_stops"]), int(run["backtracks"])])
 	print("state_changes=%d (на жука %.1f) base_edge_dist_at_hit: см. events.csv" % [state_changes_total, float(state_changes_total) / maxf(float(records.size()), 1.0)])
 	print("avg_path_len=%.1f avg_shortest=%.1f path_ratio=%.2f" % [total_path / maxf(float(count_path), 1.0), total_shortest / maxf(float(count_path), 1.0), ratio])
 	for key_value: Variant in records.keys():
@@ -912,6 +1112,11 @@ func _print_summary(run: Dictionary, sim_time: float, scene: GrayboxVerticalSlic
 			"avg_path_len": "%.1f" % (total_path / maxf(float(count_path), 1.0)),
 			"avg_shortest": "%.1f" % (total_shortest / maxf(float(count_path), 1.0)),
 			"max_alive": int(run["max_alive"]),
+			"follow": "on" if bool(run.get("follow", false)) else "off",
+			"leaders": leaders_total,
+			"followers": followers_total,
+			"walk_stops": int(run["walk_stops"]),
+			"backtracks": int(run["backtracks"]),
 			"group_spread_max": "%.2f" % float(run["group_spread_max"]),
 			"time_to_clear_wave": "%.2f" % float(run["time_to_clear_wave"]),
 			"bugs_damaged_same_time": int(run["bugs_damaged_same_time"]),

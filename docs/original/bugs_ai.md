@@ -148,6 +148,51 @@
 
 Средний тик всего прогона после чуть ниже (у «до» 30 A* путей при спавне дороже), но на установившихся 30 живых в WALK после дороже на ~0.5 мс/тик (следование групп); бюджет тика 60 Гц — 16.7 мс. В 45-жуковой волне (60 с, top, сиды 1-3): средний тик 2.56-2.78 → 2.43-2.71, `max_alive` 30.
 
+## Сделано в 039 (разворот у базы, остановки в проходах)
+
+Причины найдены по событиям `walk_stop`/`backtrack`/`stuck` (до правок, `original_lite --groups on`, сиды 1–10, 4 стороны, 60 с, `--towers none`):
+- `follow on`, 8 basic: `walk_stops=24`, `backtracks=4`, `stuck=2`, `reversals=61`, `first_hit_base=20.54`, `group_spread_max=6.49`; 27 basic: `walk_stops=110`, `backtracks=7`, `stuck=1`, `reversals=307`, `first_hit_base=19.88`, `group_spread_max=10.11`. `follow off` (40 прогонов): 8 basic `walk_stops/backtracks/stuck = 0/0/0`, `reversals=46`, `first_hit_base=20.20`; 27 basic `0/0/0`, `reversals=257`, `first_hit_base=19.38`; `goal_switches=0` везде.
+- 1) **Разворот у базы** (`backtrack`, `near_base`): после отцепления у базы `_detach_and_rebuild_path()` строил путь к `base_goal_cell`, хотя жук уже был в этой клетке или ближе к базе, чем её центр; путь начинался позади.
+- 2) **Разворот/круг далеко от базы** (`backtrack`): точка следования `leader_point + follow_offset` попадала в клетку скалы; жук заходил в непроходимую клетку, а `_rebuild_path()` начинал путь с её центра позади/сбоку.
+- 3) **Остановка в проходе/на пути** (`walk_stop`, причина `follow_stop`): упреждение `GROUP_FOLLOW_AHEAD_PX=48` замирало на текущем узле пути лидера (и на последней клетке у базы), последователь доходил до точки и вставал в `GROUP_FOLLOW_STOP_PX=2`, пока лидер не пройдёт узел/край. В `narrow` до правок (24 прогона: 8/27 basic, `follow on`, сиды 1–3, 4 стороны): 27 basic `walk_stops=14` (все `follow_stop`), `backtracks=5`, `reversals=105`, 8 basic `walk_stops=2` (`follow_stop`), `reversals=16`.
+- 4) **Проход сквозь скалы**: путь из одной точки и оттеснение не перестраивали путь, а steering вёл к непроходимой точке назначения.
+
+Правки (`scripts/graybox_bug.gd`): `_detach_and_rebuild_path` не строит путь к `base_goal_cell`, если жук в этой клетке или ближе к базе, чем её центр (`_at_or_past_base_goal_cell`), а идёт к краю/площадке напрямую; `_rebuild_path`/`_should_skip_first_path_point` пропускают первую точку (центр клетки жука), если жук уже в этой клетке; `_group_leader_point_local` считает упреждение 48 px вперёд по ломаной оставшегося пути лидера с переходом на следующие отрезки, а после конца пути продолжает к `_lite_base_walk_point()` лидера; `ai_follow_destination_global` проверяет `follow_offset`, точку и луч на проходимость/скалы (fallback — точка лидера без разброса, затем текущая позиция лидера), в `_lite_follow_walk` непроходимая точка назначения ведёт к отцеплению; env берётся один раз на кадр и переиспользуется в проверках и `_steer_to`. `_ai_env()` без провайдера возвращает `{}` (`classic` не затронут). `BUG_GROUP_FOLLOW_ENABLED` по умолчанию не менялся (`false`), код лидера сохранён.
+
+Симулятор 039: `--follow on|off` (выставляет `BUG_GROUP_FOLLOW_ENABLED` на прогон), метрики/события `walk_stops`/`walk_stop` и `backtracks`/`backtrack` (в событии: время, жук, состояние, позиция, роль, группа, `leader_d`, соседи, ближайший жук, `base_d`, причина), `--scenario narrow` (стена скал в 10 клетках от базы, проход 1 клетка на линии спавна); `docs/bug_sim.md`.
+
+### Симулятор 039: follow on/off (160 прогонов: 8/27 basic, сиды 1–10, 4 стороны, 60 с, `original_lite --groups on --towers none`)
+
+| Серия | follow | walk_stops | backtracks | stuck | reversals | first_hit_base (сред.) | group_spread_max (макс / сред.) |
+|---|---|---|---|---|---|---|---|
+| 8 basic | off | 0 | 0 | 0 | 46 | 20.20 | 0 / 0 |
+| 8 basic | on | 0 | 0 | 0 | 64 | 20.50 | 6.45 / 2.86 |
+| 27 basic | off | 0 | 0 | 0 | 257 | 19.38 | 0 / 0 |
+| 27 basic | on | 0 | 0 | 0 | 347 | 19.89 | 10.07 / 5.47 |
+
+- При `follow off` лидеров и последователей нет (`leaders=followers=0`), `max_alive` не выше 8/27; `goal_switches=0` везде; `walk_stops/backtracks/stuck=0` в обоих режимах.
+- На `follow on` `reversals` немного выше, чем до правок (8 basic 61→64, 27 basic 307→347): последователи больше не встают (110→0 `walk_stops`), поэтому в плотной толпе у базы чаще меняют направление между сэмплами 0.25 с; `backtracks=0` — от базы никто не уходит; средний `first_hit_base` не изменился (20.54→20.50, 19.88→19.89); `group_spread_max` не вырос (6.49→6.45, 10.11→10.07).
+- `narrow` после правок (8/27 basic, `follow on/off`, сиды 1–3, 48 прогонов): `walk_stops=0`, `stuck=0`; `backtracks=1` у 27 basic на каждый режим — оба `crowd_push` (физическое вытеснение в проходе), не разворот маршрута. `reversals` 8: 14/15 (off/on), 27: 84/134; `first_hit_base` 8: 20.59/20.76, 27: 19.75/20.36. До правок у 27 basic on было `walk_stops=14`, `backtracks=5`, `reversals=105`, `first_hit_base=20.18`, spread 9.48; у 8 basic on — `walk_stops=2`, `reversals=16`, `first_hit_base=20.79`, spread 4.06.
+- `physics_ms_30` (30 basic, top, сиды 1–5, 10 с, `--groups on`): `follow off` 10.1 мс/тик (9.96–10.32), `follow on` 10.9 мс/тик (10.61–11.24) — на нагруженной машине абсолютные значения выше прошлых 3.15, сравнение только on/off в одном замере: разница +0.8 мс/тик (в 031b было +0.5).
+
+### Матрица 031b-fix с `towers_ring` (108 прогонов: 4 стороны × сиды 1–3 × 60 с)
+
+До = `original_lite --groups off --spawn-interval 0.8`, после = `--groups on`; вместо `--towers random` — `--scenario towers_ring` (башни стоят на маршруте). Таблица 031b-fix снята до правок расталкивания WALK и без `follow`: на HEAD до 039 `reversals`/`group_spread_max` уже были других порядков (r8 on 61, r27 on 307; spread 6.49/10.11), поэтому ниже before/after одного замера, а не сравнение с «0→0» старой таблицы.
+
+| Серия (после) | follow | stuck | goal_switches | reversals до→после | max_alive до→после | group_spread_max после (макс, диапазон) | bugs_damaged_same_time до→после (сумма/макс) |
+|---|---|---|---|---|---|---|---|
+| 8 basic | off | 0 | 0 | 0→14 | 8→8 | 0 | 0→0 (0) |
+| 8 basic | on | 0 | 0 | 0→14 | 8→8 | 5.22 (1.77–5.22) | 0→0 (0) |
+| 45 basic | off | 0 | 0 | 1→102 | 44–45→30 | 0 | 0→0 (0) |
+| 45 basic | on | 0 | 0 | 1→105 | 44–45→30 | 7.77 (4.13–7.77) | 0→0 (0) |
+| 8 basic + towers_ring | off | 0 | 0 | 9→10 | 8→8 | 0 | 24→23 (2) |
+| 8 basic + towers_ring | on | 0 | 0 | 9→16 | 8→8 | 5.22 (1.38–5.22) | 24→24 (2) |
+
+- `stuck=0`/`goal_switches=0` везде, `far_shot_assert=ok` в lite-прогонах. `walk_stops=0` и в default, и в `towers_ring`; `backtracks` в `towers_ring`: до 12, после off 14 / on 16 — все в `APPROACH` (отход к клетке атаки башни/толкучка, причина `approach`/`crowd_push`), не у базы.
+- `first_hit_base` 8 basic: follow on — раньше 10/12, позже 2/12 (bottom s2 +0.12 с, left s1 +0.33 с), follow off — раньше 9/12, позже 3/12; 45 basic: follow on — раньше 11/12, равно 1/12, позже 0; follow off — раньше 12/12. Позитивный сдвиг против старой таблицы — из-за более раннего старта в «до» и правки пропуска первой точки пути.
+- `8 basic + towers_ring`: башни на маршруте, поэтому в отличие от старой `--towers random` жуки бьют 3–4 башни (в 11/12 прогонов `buildings_targeted=4`, в одном 2), `hits_by_building` суммарно 3331 (off) / 3646 (on), по базе 418/392; top s1–s3 при follow on и s1/s2 при off до базы не доходят (`first_hit_base=-1`) — бьют башни 157/163 до конца 60 с. `bugs_damaged_same_time` 24→23/24 (по 2 в прогоне с уроном) — следствие `towers_ring` на маршруте, а не регрессия.
+- Тесты: `run_tests res://tests` — 195/195.
+
 ## Что не разобрано
 
 - Разобрано 2026-12-20 в `bugs_ea.md`: `lc`, `ic`, `jc`, `V()`, `O()`, `D()`, `rA[14]` (0/10/20) и вся формула `EA()`; портируется в 031a.

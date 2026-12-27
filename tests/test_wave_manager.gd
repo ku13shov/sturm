@@ -849,6 +849,14 @@ func test_lite_group_spawn_leader_followers_and_deterministic_offsets() -> void:
 	assert(follower_1.path_points == leader_a.path_points)
 	assert(follower_1.path_index == leader_a.path_index)
 	assert(follower_1.position != start_position)
+	# 039: упреждение продолжается по следующему отрезку пути, а не замирает на узле (walk_stop у последователя).
+	leader_a.set_physics_process(false)
+	follower_1.set_physics_process(false)
+	leader_a.path_points = [leader_a.position + Vector2(20.0, 0.0), leader_a.position + Vector2(120.0, 0.0)]
+	leader_a.path_index = 0
+	var across_corner: Vector2 = follower_1.ai_follow_point_global(leader_a)
+	var expected_corner: Vector2 = leader_a.get_parent().to_global(leader_a.position + Vector2(GrayboxBug.GROUP_FOLLOW_AHEAD_PX, 0.0))
+	assert(across_corner.is_equal_approx(expected_corner))
 	GameBalance.BUG_GROUP_FOLLOW_ENABLED = false
 	GameBalance.BUG_AI_MODE = old_mode
 	game.queue_free()
