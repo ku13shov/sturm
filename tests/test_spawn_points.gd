@@ -74,10 +74,14 @@ func test_side_spawn_points_on_base_axes_within_six_cells_and_reachable() -> voi
 		game._update_spawn_marker_blink()
 		assert(not game.spawn_side_markers[1].visible)
 		assert(not game.spawn_side_markers[3].visible)
+		# Закрытые стороны не мигают и без тревоги; точки стоят по центрам краёв.
 		game.attack_alarm_active = false
 		game._update_spawn_marker_blink()
-		for marker: Label in game.spawn_side_markers:
-			assert(not marker.visible)
+		assert(not game.spawn_side_markers[1].visible)
+		assert(not game.spawn_side_markers[3].visible)
+		var top: Label = game.spawn_side_markers[0]
+		assert(is_equal_approx(top.position.x, (minimap.size.x - top.size.x) * 0.5))
+		assert(is_equal_approx(top.position.y, 0.0))
 	await _cleanup(game)
 
 func test_side_spawn_point_shifts_along_edge_around_rock() -> void:
@@ -115,16 +119,14 @@ func test_wave_start_hud_and_debug_spawn_sides_counts() -> void:
 	game._on_wave_started(wave_number, count)
 	var plan: Array = game._current_wave_side_plan
 	assert(plan.size() >= 2)
-	var expected_parts: Array[String] = []
 	var expected_debug_parts: Array[String] = []
 	for index: int in range(plan.size()):
 		var side: int = int((plan[index] as Dictionary)["side"])
 		var percent: int = roundi(float((plan[index] as Dictionary)["share"]) * 100.0)
-		expected_parts.append("%s %d%%" % [SIDE_NAMES_RU[side], percent])
 		var planned: int = int(game._current_wave_side_counts[index])
 		expected_debug_parts.append("%s %d%% (0/%d)" % [SIDE_NAMES_RU[side], percent, planned])
-	var expected_line: String = "Атака %d • %s" % [wave_number, ", ".join(expected_parts)]
-	assert(game.status_label.text.begins_with(expected_line))
+	# Игрок не видит стороны и доли.
+	assert(game.status_label.text == "Атака %d" % wave_number)
 	# Отдельной видимой плашки сторон в HUD нет (по решению пользователя): только «Замеры» дебаг-меню.
 	assert(game.get_node_or_null("Playfield/WaveSidesPlate") == null)
 	assert(game.debug_spawn_sides_label != null)
@@ -151,8 +153,12 @@ func test_wave_start_hud_and_debug_spawn_sides_counts() -> void:
 	game._setup_spawn_planner(20261219)
 	game._on_wave_started(16, 8)
 	assert(game.status_label.text.begins_with("Атака 16 • "))
-	assert(game.status_label.text.contains("%"))
+	assert(not game.status_label.text.contains("%"))
 	assert(game.status_label.text.contains(GrayboxVerticalSlice.COMMANDER_NEW_SIDE_LINE))
+	# Новое направление: окно командира, игра стоит до подтверждения.
+	assert(game.commander_intro.visible and game.intro_pending and get_tree().paused)
+	game._on_intro_confirmed()
+	assert(not game.commander_intro.visible and not game.intro_pending and not get_tree().paused)
 	assert(game.debug_spawn_sides_label.text.contains("100%"))
 	assert(game.debug_spawn_sides_label.is_visible_in_tree())
 	await _cleanup(game)
@@ -179,8 +185,7 @@ func test_wave_80_boss_split_sides_debug_line() -> void:
 	var regular_counts: Array[int] = game._current_wave_side_counts
 	assert(regular_counts.size() == 2)
 	assert(regular_counts[0] + regular_counts[1] == count - 1)
-	var expected_line: String = "Атака 80 • %s 60%% + босс, %s 40%%" % [SIDE_NAMES_RU[main_side], SIDE_NAMES_RU[other_side]]
-	assert(game.status_label.text.begins_with(expected_line))
+	assert(game.status_label.text == "Атака 80")
 	var expected_debug: String = "спавн: стороны и счётчики по волне: %s 60%% + босс (0/%d), %s 40%% (0/%d) (создано/план)" % [
 		SIDE_NAMES_RU[main_side], regular_counts[0] + 1, SIDE_NAMES_RU[other_side], regular_counts[1]
 	]
@@ -220,8 +225,7 @@ func test_boss_wave_with_non_main_sides_spawns_boss_on_main() -> void:
 	assert(game._current_wave_side_counts[0] == count - 1)
 	assert(game._marker_sides_visible[regular_side])
 	assert(game._marker_sides_visible[main_side])
-	assert(game.status_label.text.begins_with(
-		"Атака 50 • %s 100%%, босс %s" % [SIDE_NAMES_RU[regular_side], SIDE_NAMES_RU[main_side]]))
+	assert(game.status_label.text == "Атака 50")
 	assert(game.debug_spawn_sides_label.text.begins_with(
 		"спавн: стороны и счётчики по волне: %s 100%% (0/%d), %s босс (0/1)" % [SIDE_NAMES_RU[regular_side], count - 1, SIDE_NAMES_RU[main_side]]))
 	await _show_debug_perf_tab(game)

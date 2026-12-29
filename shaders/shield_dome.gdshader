@@ -41,10 +41,15 @@ void fragment() {
 		discard;
 	}
 	vec2 tuv = vec2(u, v) / TEX;
-	vec4 a = texture(tex_a, tuv);
-	vec4 b = texture(tex_b, tuv);
-	vec3 col = mix(a.rgb, b.rgb, clamp(stage_mix, 0.0, 1.0));
-	float lum = sample_lum(a);
+	// 036c: вне перехода стадий (почти всегда) вторая текстура не читается — вдвое меньше выборок на пиксель.
+	vec4 tex;
+	if (stage_mix >= 0.999) {
+		tex = texture(tex_b, tuv);
+	} else {
+		tex = mix(texture(tex_a, tuv), texture(tex_b, tuv), clamp(stage_mix, 0.0, 1.0));
+	}
+	vec3 col = tex.rgb;
+	float lum = sample_lum(tex);
 
 	if (wave_enabled > 0.5) {
 		float phase = fract(time_s / max(wave_period, 0.01));

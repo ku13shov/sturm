@@ -76,15 +76,19 @@ func start() -> void:
 	_start_next_wave()
 
 func _process(delta: float) -> void:
+	PerfSection.begin("волны")
 	if not running or finished:
+		PerfSection.end()
 		return
 	if opening_timer > 0.0:
 		opening_timer = maxf(opening_timer - delta, 0.0)
+		PerfSection.end()
 		return
 	if pending_spawns > 0:
 		if _group_spawn_enabled():
 			# 031b: в original_lite вся волна выходит группами в один тик, лимит BUG_MAX_ALIVE.
 			_spawn_wave_groups()
+			PerfSection.end()
 			return
 		spawn_timer = maxf(spawn_timer - delta, 0.0)
 		if spawn_timer <= 0.0:
@@ -93,15 +97,19 @@ func _process(delta: float) -> void:
 			spawn_requested.emit(spawn_index)
 			spawn_index += 1
 			spawn_timer = spawn_interval
+		PerfSection.end()
 		return
 	if active_enemies > 0:
+		PerfSection.end()
 		return
 	if next_wave_timer > 0.0:
 		next_wave_timer = maxf(next_wave_timer - delta, 0.0)
 		if next_wave_timer <= 0.0:
 			_start_next_wave()
+		PerfSection.end()
 		return
 	_start_next_wave()
+	PerfSection.end()
 
 func _group_spawn_enabled() -> bool:
 	return GameBalance.BUG_AI_MODE == GameBalance.BUG_AI_MODE_LITE

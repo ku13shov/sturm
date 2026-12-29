@@ -267,8 +267,10 @@ func _resolve_row(velocity_now: Vector2) -> void:
 		_set_row(new_row, flip)
 
 func _process(delta: float) -> void:
+	PerfSection.begin("жуки визуал")
 	_process_visual(delta)
 	_sync_silhouette_shadow()
+	PerfSection.end()
 
 func _sync_silhouette_shadow() -> void:
 	if silhouette_shadow == null:

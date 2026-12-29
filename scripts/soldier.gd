@@ -66,6 +66,7 @@ var sheet_visual: SoldierSheetVisual
 static var sheet_assets_missing: bool = false
 
 func _ready() -> void:
+	set_process(Engine.is_editor_hint())
 	set_visual_scale(sprite_scale)
 	if not Engine.is_editor_hint() and is_instance_valid(shadow):
 		shadow.visible = false  # старая градиентная тень почти не видна, лишний спрайт на солдата

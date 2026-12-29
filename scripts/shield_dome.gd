@@ -8,6 +8,11 @@ const TEX_SIZE: float = 1254.0
 const TEX_CENTER: Vector2 = Vector2(627.0, 775.0)
 ## Центр спрайта текстуры (627, 627) выше центра нижнего эллипса (627, 775) на 148 px.
 const TEX_VERTICAL_SHIFT: float = 148.0
+## 036c: видимая область арта (общая для всех 3 стадий, с запасом 2-4 px по краям).
+## Спрайт рисует только её: ~51% квадрата 1254x1254 — прозрачные пиксели, которые шейдер
+## всё равно считал (пиксельный fill-rate на GPU). Центр области (627, 682).
+const DOME_REGION_RECT: Rect2 = Rect2(108.0, 308.0, 1038.0, 748.0)
+const DOME_REGION_CENTER: Vector2 = Vector2(627.0, 682.0)
 const BASE_RX: float = 475.0
 const BASE_RY: float = 237.5
 const BASE_WIDTH: float = 950.0
@@ -73,6 +78,46 @@ const FIT_DEFAULTS: Dictionary = {
 
 static var fit_config: Dictionary = {}
 static var _hex_cells: Array[Dictionary] = []
+## 036c: общий аддитивный материал кольца/сот на все купола: одинаковый материал позволяет
+## объединять их в один батч (раньше на каждый купол создавалось два своих CanvasItemMaterial).
+static var _additive_material: CanvasItemMaterial
+
+static func _get_additive_material() -> CanvasItemMaterial:
+	if _additive_material == null:
+		_additive_material = CanvasItemMaterial.new()
+		_additive_material.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	return _additive_material
+
+## 036d: прогрев шейдера и всех 3 текстур купола на старте (один кадр, brightness=0 — аддитивно
+## чёрные пиксели не меняют картинку). Убирает разовый рывок 100+ мс при первом появлении купола
+## (компиляция шейдера и загрузка текстур в GPU на телефоне).
+static func warmup(parent: Node) -> void:
+	if parent == null or not parent.is_inside_tree():
+		return
+	var layer := CanvasLayer.new()
+	layer.name = "ShieldDomeWarmup"
+	layer.layer = 1
+	for i: int in range(STAGE_TEXTURES.size()):
+		var tex: Texture2D = STAGE_TEXTURES[i] as Texture2D
+		if tex == null:
+			continue
+		var mat := ShaderMaterial.new()
+		mat.shader = SHIELD_SHADER
+		mat.set_shader_parameter("tex_a", tex)
+		mat.set_shader_parameter("tex_b", tex)
+		mat.set_shader_parameter("stage_mix", 1.0)
+		mat.set_shader_parameter("brightness", 0.0)
+		mat.set_shader_parameter("wave_enabled", 0.0)
+		mat.set_shader_parameter("flash_progress", -1.0)
+		var sprite := Sprite2D.new()
+		sprite.texture = tex
+		sprite.material = mat
+		sprite.position = Vector2(4.0 + 20.0 * float(i), 4.0)
+		sprite.scale = Vector2(0.01, 0.01)
+		layer.add_child(sprite)
+	parent.add_child(layer)
+	var timer: SceneTreeTimer = parent.get_tree().create_timer(0.1)
+	timer.timeout.connect(layer.queue_free)
 
 class BackRing extends Node2D:
 	var dome: ShieldDome
@@ -112,6 +157,24 @@ var _stage_mix: float = 1.0
 var _flash_progress: float = -1.0
 var _flash_center: Vector2 = Vector2(627.0, 640.0)
 var _prev_hit_flash: float = 0.0
+# 036: кэш отправленных в шейдер параметров и готовой дуги кольца (перерисовка только при смене).
+var _shader_tex_a: Texture2D = null
+var _shader_tex_b: Texture2D = null
+var _shader_stage_mix: float = -1.0
+var _shader_wave_enabled: float = -1.0
+var _shader_flash_progress: float = -2.0
+var _shader_flash_center: Vector2 = Vector2(-1.0, -1.0)
+var _ring_points: PackedVector2Array = PackedVector2Array()
+var _ring_drawn_scale: float = -1.0
+# 036d: соты монтажа готовятся один раз на refresh_fit: точки/UV/контур и порядок появления.
+# В _draw_mount_hexes полные соты рисуются одним draw_mesh (кэш-меш пересобирается только при
+# появлении новой полной соты), проявляющиеся 1-3 соты — одним triangle_array; нет draw_polygon
+# и сборки массивов на каждую соту каждый кадр (на телефоне это давало до 4.8 мс в секции
+# «купол отрисовка» в конце монтажа и, как следствие, просадку FPS).
+const MOUNT_FULL_AGE: float = 0.08 * 0.999
+var _mount_cells: Array[Dictionary] = []
+var _mount_full_mesh: ArrayMesh
+var _mount_full_count: int = -1
 var _break_active: bool = false
 var _break_t: float = 0.0
 var _break_texture: Texture2D
@@ -221,10 +284,13 @@ func setup(center_px: Vector2, width_px: float, shield_ref: BuildingShield, grou
 func _build_nodes() -> void:
 	_material = ShaderMaterial.new()
 	_material.shader = SHIELD_SHADER
+	_material.set_shader_parameter("flash_alpha", FLASH_ALPHA)
 	_sprite = Sprite2D.new()
 	_sprite.name = "DomeSprite"
 	_sprite.centered = true
 	_sprite.texture = STAGE_TEXTURES[STAGE_FULL] as Texture2D
+	_sprite.region_enabled = true
+	_sprite.region_rect = DOME_REGION_RECT
 	_sprite.material = _material
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_sprite.z_index = 0
@@ -235,19 +301,16 @@ func _build_nodes() -> void:
 	_ring.name = "BackRing"
 	_ring.dome = self
 	_ring.z_index = -4
-	var ring_material: CanvasItemMaterial = CanvasItemMaterial.new()
-	ring_material.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
-	_ring.material = ring_material
+	_ring.material = _get_additive_material()
 	_ring.visible = false
+	_ring.modulate = Color(1.0, 1.0, 1.0, 0.0)
 	add_child(_ring)
 
 	_hex_layer = HexLayer.new()
 	_hex_layer.name = "HexLayer"
 	_hex_layer.dome = self
 	_hex_layer.z_index = 0
-	var hex_material: CanvasItemMaterial = CanvasItemMaterial.new()
-	hex_material.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
-	_hex_layer.material = hex_material
+	_hex_layer.material = _get_additive_material()
 	_hex_layer.visible = false
 	add_child(_hex_layer)
 
@@ -257,22 +320,104 @@ func refresh_fit() -> void:
 	_height_scale = maxf(float(cfg.get("height", FIT_DEFAULT_HEIGHT)), 0.1)
 	ellipse_width = building_width * width_k
 	_scale_x = ellipse_width / BASE_WIDTH
+	if not is_equal_approx(_scale_x, _ring_drawn_scale):
+		_ring_drawn_scale = _scale_x
+		var rx: float = BASE_RX * _scale_x
+		var ry: float = BASE_RY * _scale_x
+		var steps: int = 32
+		_ring_points = PackedVector2Array()
+		_ring_points.resize(steps + 1)
+		for k: int in range(steps + 1):
+			var angle: float = PI + PI * float(k) / float(steps)
+			_ring_points[k] = Vector2(cos(angle) * rx, sin(angle) * ry)
+		if _ring != null:
+			_ring.queue_redraw()
 	position = base_position + Vector2(0.0, float(cfg.get("y", FIT_DEFAULT_Y)))
 	if _sprite != null:
 		var sy: float = _scale_x * maxf(_height_scale, 1.0)
 		_sprite.scale = Vector2(_scale_x, sy)
-		_sprite.position = Vector2(0.0, -TEX_VERTICAL_SHIFT * sy)
+		# 036c: область рисуется вместо полной текстуры; сдвиг компенсирует смещение её центра
+		# относительно центра текстуры (627, 627), чтобы купол остался на прежнем месте.
+		var region_shift: Vector2 = DOME_REGION_CENTER - Vector2(TEX_SIZE * 0.5, TEX_SIZE * 0.5)
+		_sprite.position = Vector2(region_shift.x * _scale_x, (region_shift.y - TEX_VERTICAL_SHIFT) * sy)
 	if _material != null:
 		_material.set_shader_parameter("scale_x", _scale_x)
 		_material.set_shader_parameter("scale_y", _scale_x * maxf(_height_scale, 1.0))
 		_material.set_shader_parameter("height_scale", _height_scale)
+	_build_mount_cells()
+
+func _build_mount_cells() -> void:
+	_mount_cells.clear()
+	_mount_full_mesh = null
+	_mount_full_count = -1
+	var texture: Texture2D = STAGE_TEXTURES[STAGE_FULL] as Texture2D
+	if texture == null:
+		return
+	var tex_size: Vector2 = texture.get_size()
+	for cell: Dictionary in ShieldDome.get_hex_cells():
+		var verts: PackedVector2Array = cell["vertices"] as PackedVector2Array
+		var pts: PackedVector2Array = PackedVector2Array()
+		var uvs: PackedVector2Array = PackedVector2Array()
+		for v: Vector2 in verts:
+			pts.append(_tex_to_local(v))
+			uvs.append(v / tex_size)
+		var outline: PackedVector2Array = PackedVector2Array()
+		outline.append_array(pts)
+		outline.append(pts[0])
+		_mount_cells.append({
+			"order": float(cell["order"]),
+			"pts": pts,
+			"uvs": uvs,
+			"outline": outline,
+		})
+	_mount_cells.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["order"]) < float(b["order"]))
+
+func _make_tri_mesh(tri_pts: PackedVector2Array, tri_uvs: PackedVector2Array) -> ArrayMesh:
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = tri_pts
+	arrays[Mesh.ARRAY_TEX_UV] = tri_uvs
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+func _rebuild_mount_full_mesh(full_count: int) -> void:
+	_mount_full_count = full_count
+	_mount_full_mesh = null
+	if full_count <= 0:
+		return
+	var tri_pts: PackedVector2Array = PackedVector2Array()
+	var tri_uvs: PackedVector2Array = PackedVector2Array()
+	for i: int in range(full_count):
+		var cell: Dictionary = _mount_cells[i]
+		var pts: PackedVector2Array = cell["pts"] as PackedVector2Array
+		var uvs: PackedVector2Array = cell["uvs"] as PackedVector2Array
+		for tri: int in 4:
+			tri_pts.append(pts[0])
+			tri_pts.append(pts[tri + 1])
+			tri_pts.append(pts[tri + 2])
+			tri_uvs.append(uvs[0])
+			tri_uvs.append(uvs[tri + 1])
+			tri_uvs.append(uvs[tri + 2])
+	_mount_full_mesh = _make_tri_mesh(tri_pts, tri_uvs)
 
 func _process(delta: float) -> void:
-	_time += delta
+	PerfSection.begin("купол щита")
 	var installed: bool = shield != null and shield.is_installed()
 	var mounting: bool = shield != null and shield.is_mounting()
-
 	var hit_flash: float = shield.hit_flash if shield != null else 0.0
+
+	# 036: щит не установлен, монтажа/срыва/вспышки нет — купол ничего не показывает, выходим сразу.
+	if not installed and not mounting and not _break_active and _flash_progress < 0.0 and not _was_installed and hit_flash <= _prev_hit_flash + 0.0001:
+		if _sprite.visible or _ring.visible or _hex_layer.visible or _stage != -1:
+			_sprite.visible = false
+			_ring.visible = false
+			_hex_layer.visible = false
+			_stage = -1
+		PerfSection.end()
+		return
+
+	_time += delta
 	if hit_flash > _prev_hit_flash + 0.0001:
 		_flash_progress = 0.0
 		_flash_center = _pick_flash_center()
@@ -301,6 +446,9 @@ func _process(delta: float) -> void:
 			_break_t = 0.0
 
 	_stage_mix = minf(1.0, _stage_mix + delta / STAGE_TRANSITION_TIME)
+	# 036c: переход стадий завершён — tex_a больше не нужен, шейдер читает одну текстуру.
+	if _stage_mix >= 1.0 and _tex_a != _tex_b:
+		_tex_a = _tex_b
 
 	_sprite.visible = installed
 	_ring.visible = installed
@@ -311,18 +459,33 @@ func _process(delta: float) -> void:
 		var brightness: float = ShieldDome.compute_brightness(ratio, _time)
 		if not powered:
 			brightness *= UNPOWERED_BRIGHTNESS * _unpowered_flicker()
-		_material.set_shader_parameter("tex_a", _tex_a)
-		_material.set_shader_parameter("tex_b", _tex_b)
-		_material.set_shader_parameter("stage_mix", _stage_mix)
+		# 036: в шейдер шлём только изменившиеся параметры (текстуры стадии, вспышка, волна — по событию).
+		if _shader_tex_a != _tex_a:
+			_shader_tex_a = _tex_a
+			_material.set_shader_parameter("tex_a", _tex_a)
+		if _shader_tex_b != _tex_b:
+			_shader_tex_b = _tex_b
+			_material.set_shader_parameter("tex_b", _tex_b)
+		if _shader_stage_mix != _stage_mix:
+			_shader_stage_mix = _stage_mix
+			_material.set_shader_parameter("stage_mix", _stage_mix)
 		_material.set_shader_parameter("brightness", brightness)
-		_material.set_shader_parameter("wave_enabled", 1.0 if powered else 0.0)
 		_material.set_shader_parameter("time_s", _time)
-		_material.set_shader_parameter("flash_progress", _flash_progress)
-		_material.set_shader_parameter("flash_center", _flash_center)
-		_material.set_shader_parameter("flash_alpha", FLASH_ALPHA)
-		_ring.queue_redraw()
+		var wave_enabled: float = 1.0 if powered else 0.0
+		if _shader_wave_enabled != wave_enabled:
+			_shader_wave_enabled = wave_enabled
+			_material.set_shader_parameter("wave_enabled", wave_enabled)
+		if _shader_flash_progress != _flash_progress:
+			_shader_flash_progress = _flash_progress
+			_material.set_shader_parameter("flash_progress", _flash_progress)
+		if _flash_progress >= 0.0 and _shader_flash_center != _flash_center:
+			_shader_flash_center = _flash_center
+			_material.set_shader_parameter("flash_center", _flash_center)
+		# 036: кольцо рисуется один раз (кэш дуги), яркость — через modulate.a, без queue_redraw каждый кадр.
+		_ring.modulate = Color(1.0, 1.0, 1.0, clampf(brightness * RING_ALPHA_K, 0.0, 1.0))
 	if mounting or _break_active:
 		_hex_layer.queue_redraw()
+	PerfSection.end()
 
 func _update_stage() -> void:
 	var ratio: float = clampf(shield.points / maxf(shield.capacity, 1.0), 0.0, 1.0)
@@ -361,67 +524,80 @@ func _tex_to_local(p: Vector2) -> Vector2:
 		y = (p.y - TEX_CENTER.y) * _scale_x
 	return Vector2(x, y)
 
-func _current_brightness() -> float:
-	if shield == null or not shield.is_installed():
-		return 0.0
-	var ratio: float = clampf(shield.points / maxf(shield.capacity, 1.0), 0.0, 1.0)
-	var brightness: float = ShieldDome.compute_brightness(ratio, _time)
-	if not powered:
-		brightness *= UNPOWERED_BRIGHTNESS * _unpowered_flicker()
-	return brightness
-
 func _draw_back_ring(canvas: CanvasItem) -> void:
-	var brightness: float = _current_brightness()
-	if brightness <= 0.0:
+	PerfSection.begin("купол отрисовка")
+	if _ring_points.is_empty():
+		PerfSection.end()
 		return
-	var rx: float = BASE_RX * _scale_x
-	var ry: float = BASE_RY * _scale_x
-	var points: PackedVector2Array = PackedVector2Array()
-	var steps: int = 32
-	for k: int in range(steps + 1):
-		var angle: float = PI + PI * float(k) / float(steps)
-		points.append(Vector2(cos(angle) * rx, sin(angle) * ry))
-	var alpha: float = clampf(brightness * RING_ALPHA_K, 0.0, 1.0)
-	canvas.draw_polyline(points, Color(RING_COLOR.r, RING_COLOR.g, RING_COLOR.b, alpha * 0.10), 6.0, true)
-	canvas.draw_polyline(points, Color(RING_COLOR.r, RING_COLOR.g, RING_COLOR.b, alpha * 0.22), 3.0, true)
-	canvas.draw_polyline(points, Color(RING_COLOR.r, RING_COLOR.g, RING_COLOR.b, alpha), RING_WIDTH, true)
+	# Яркость (brightness * RING_ALPHA_K) приходит через _ring.modulate.a — результат тот же, что при перерисовке.
+	canvas.draw_polyline(_ring_points, Color(RING_COLOR.r, RING_COLOR.g, RING_COLOR.b, 0.10), 6.0, true)
+	canvas.draw_polyline(_ring_points, Color(RING_COLOR.r, RING_COLOR.g, RING_COLOR.b, 0.22), 3.0, true)
+	canvas.draw_polyline(_ring_points, Color(RING_COLOR.r, RING_COLOR.g, RING_COLOR.b, 1.0), RING_WIDTH, true)
+	PerfSection.end()
 
 func _draw_hex_layer(canvas: CanvasItem) -> void:
+	PerfSection.begin("купол отрисовка")
 	if shield == null:
+		PerfSection.end()
 		return
 	if shield.is_mounting():
 		_draw_mount_hexes(canvas)
 	elif _break_active:
 		_draw_break_hexes(canvas)
+	PerfSection.end()
 
 func _draw_mount_hexes(canvas: CanvasItem) -> void:
 	var progress: float = shield.mount_progress()
-	var cells: Array[Dictionary] = ShieldDome.get_hex_cells()
 	var texture: Texture2D = STAGE_TEXTURES[STAGE_FULL] as Texture2D
-	var tex_size: Vector2 = texture.get_size() if texture != null else Vector2.ONE
-	for cell: Dictionary in cells:
+	if texture == null:
+		return
+	var count: int = _mount_cells.size()
+	# Соты отсортированы по order: полные (alpha >= 0.999) — префикс, затем 1-3 проявляющихся.
+	var full_count: int = 0
+	while full_count < count and progress - float(_mount_cells[full_count]["order"]) >= MOUNT_FULL_AGE:
+		full_count += 1
+	if full_count != _mount_full_count:
+		_rebuild_mount_full_mesh(full_count)
+	if full_count > 0 and _mount_full_mesh != null:
+		canvas.draw_mesh(_mount_full_mesh, texture, Transform2D.IDENTITY, Color(1.0, 1.0, 1.0, 1.0))
+	var points: PackedVector2Array = PackedVector2Array()
+	var uvs: PackedVector2Array = PackedVector2Array()
+	var colors: PackedColorArray = PackedColorArray()
+	var idx: int = full_count
+	while idx < count:
+		var cell: Dictionary = _mount_cells[idx]
 		var order: float = float(cell["order"])
 		if progress < order:
-			continue
+			break
 		var age: float = progress - order
 		var alpha: float = clampf(age / 0.08, 0.0, 1.0)
-		if alpha <= 0.0:
-			continue
-		var verts: PackedVector2Array = cell["vertices"] as PackedVector2Array
-		var points: PackedVector2Array = PackedVector2Array()
-		var uvs: PackedVector2Array = PackedVector2Array()
-		for v: Vector2 in verts:
-			points.append(_tex_to_local(v))
-			uvs.append(v / tex_size)
-		var colors: PackedColorArray = PackedColorArray()
-		for _i: int in range(points.size()):
-			colors.append(Color(1.0, 1.0, 1.0, alpha))
-		canvas.draw_polygon(points, colors, uvs, texture)
-		if age < 0.09:
-			var outline: PackedVector2Array = PackedVector2Array(points)
-			outline.append(points[0])
-			var outline_alpha: float = 1.0 - age / 0.09
-			canvas.draw_polyline(outline, Color(HEX_OUTLINE_COLOR.r, HEX_OUTLINE_COLOR.g, HEX_OUTLINE_COLOR.b, outline_alpha), 1.0, true)
+		if alpha > 0.0:
+			var pts: PackedVector2Array = cell["pts"] as PackedVector2Array
+			var cuv: PackedVector2Array = cell["uvs"] as PackedVector2Array
+			var col := Color(1.0, 1.0, 1.0, alpha)
+			for tri: int in 4:
+				points.append(pts[0])
+				points.append(pts[tri + 1])
+				points.append(pts[tri + 2])
+				uvs.append(cuv[0])
+				uvs.append(cuv[tri + 1])
+				uvs.append(cuv[tri + 2])
+				colors.append(col)
+				colors.append(col)
+				colors.append(col)
+		idx += 1
+	if not points.is_empty():
+		RenderingServer.canvas_item_add_triangle_array(canvas.get_canvas_item(), PackedInt32Array(), points, colors, uvs, PackedInt32Array(), PackedFloat32Array(), texture.get_rid())
+	# Контур гаснет 0.09 прогресса; таких сот не больше пары, идём с конца появившихся.
+	var oi: int = idx - 1
+	while oi >= 0:
+		var ocell: Dictionary = _mount_cells[oi]
+		var age: float = progress - float(ocell["order"])
+		if age >= 0.09:
+			break
+		var outline_alpha: float = 1.0 - age / 0.09
+		canvas.draw_polyline(ocell["outline"] as PackedVector2Array, Color(HEX_OUTLINE_COLOR.r, HEX_OUTLINE_COLOR.g, HEX_OUTLINE_COLOR.b, outline_alpha), 1.0, true)
+		oi -= 1
 
 func _draw_break_hexes(canvas: CanvasItem) -> void:
 	var n: float = clampf(_break_t / BREAK_TIME, 0.0, 1.0)

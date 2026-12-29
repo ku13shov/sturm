@@ -135,14 +135,17 @@ func _add_laser_decal() -> void:
 
 
 func _process(delta: float) -> void:
+	PerfSection.begin("башни")
 	_power_scan_t -= delta
 	if _power_scan_t <= 0.0:
 		_power_scan_t = POWER_SCAN_INTERVAL_S
 		_refresh_power()
+	PerfSection.end()
 	var cooldown_before: float = cooldown
 	super._process(delta)
 	if not _visual_active():
 		return
+	PerfSection.begin("башни")
 	# Выстрел случился в этом кадре: база выставила cooldown = fire_interval и показала ShotLine.
 	if cooldown > cooldown_before and shot_line.points.size() >= 2:
 		laser_visual.play_shot(to_global(shot_line.points[1]))
@@ -156,6 +159,7 @@ func _process(delta: float) -> void:
 	if _has_target and cooldown <= CHARGE_LEAD_S:
 		hint = clampf(1.0 - cooldown / CHARGE_LEAD_S, 0.0, 1.0)
 	laser_visual.set_charge_hint(hint)
+	PerfSection.end()
 
 
 ## Базовый _set_state красит всю башню (красный при повреждении, голубой при апгрейде): для нового вида это не нужно.

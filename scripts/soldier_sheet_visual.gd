@@ -278,6 +278,7 @@ func on_hit() -> void:
 	body_sprite.material = _hit_material
 
 func _process(delta: float) -> void:
+	PerfSection.begin("башни визуал")
 	_clock += delta
 	if shot_time >= 0.0:
 		shot_time += delta
@@ -290,6 +291,7 @@ func _process(delta: float) -> void:
 	_update_frame()
 	_update_glow()
 	_update_hit(delta)
+	PerfSection.end()
 
 func _update_frame() -> void:
 	if not available:

@@ -56,7 +56,6 @@ func _layout_playfield_children(width: float, height: float) -> void:
 	var mini_caption: Control = mini_map.get_node("MiniMapCaption") as Control
 	mini_caption.visible = false
 	var attack_marker_node: Control = mini_map.get_node("AttackMarker") as Control
-	attack_marker_node.position = Vector2(48.0, 2.0)
 	attack_marker_node.size = Vector2(16.0, 18.0)
 	var entities: Node2D = playfield.get_node("Entities") as Node2D
 	if not get_parent().has_meta("portrait_entities_position_initialized"):

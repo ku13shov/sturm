@@ -118,6 +118,8 @@ var debug_selection_cooldown: float = 0.0
 var debug_build_buttons: Dictionary = {}
 ## P1 (PERF_PLAN): экран замеров для снятия скриншотов на устройстве. Только отладка, на игру не влияет.
 var debug_perf_row: DEBUG_MENU_TYPE.DebugToggleRow
+var debug_perf_log_row: DEBUG_MENU_TYPE.DebugToggleRow
+var debug_perf_log_info_label: Label
 var debug_dust_row: DEBUG_MENU_TYPE.DebugToggleRow
 ## P3-диагностика: кнопка по кругу прячет по одной группе объектов (только отрисовка, логика игры не меняется),
 ## чтобы по панели замеров увидеть, сколько draw calls и FPS стоит каждая группа.
@@ -134,9 +136,45 @@ const DEBUG_HIDE_LABELS: Array[String] = [
 	"без камешков", "без скал", "без декораций", "без тумана", "без земли",
 	"без свечений солдат", "без барьеров ур.2", "без полосок и свечений тумбы",
 	"без свечений жуков", "без теней жуков", "низкое разрешение (432 px)",
+	"без щитов (купола)",
 ]
 ## Метка сборки: показывается в панели замеров, чтобы на телефоне было видно, какая версия установлена.
-const PERF_BUILD_TAG: String = "P3b-3 + Compatibility 2026-11-21"
+const PERF_BUILD_TAG: String = "036d + Compatibility 2026-12-29"
+## Запись замеров (036): раз в 5 с строка в perf_log.csv, только вручную кнопкой в «Замерах».
+const PERF_LOG_PATH: String = "user://perf_log.csv"
+## 036b: на Android user:// — внутренняя папка приложения (/data/data/<pkg>/files), её не видит файловый менеджер.
+## Поэтому сначала пробуем Download, затем внешнюю папку Android/data/<pkg>/files, и только потом user://.
+const PERF_LOG_INTERVAL: float = 5.0
+var perf_log_actual_path: String = PERF_LOG_PATH
+var perf_log_rows: int = 0
+const PERF_LOG_SECTIONS: Array[String] = [
+	"process", "жуки", "жуки ИИ", "жуки путь", "жуки визуал", "жуки глубина",
+	"башни", "башни визуал", "башни прицел", "башни выстрел",
+	"снаряды", "щиты", "купол щита", "купол отрисовка", "база", "земля",
+	"миникарта", "HUD", "HUD карточка", "метки", "туман", "эффекты", "волны",
+	"стройка", "исследования", "замеры", "отладка",
+]
+var perf_log_recording: bool = false
+var perf_log_file: FileAccess
+var perf_log_timer: float = 0.0
+var perf_log_elapsed: float = 0.0
+var perf_log_frames: int = 0
+var perf_log_process_sum_ms: float = 0.0
+var perf_log_process_max_ms: float = 0.0
+var perf_log_physics_sum_ms: float = 0.0
+var perf_log_section_sums: Dictionary = {}
+var perf_log_section_samples: int = 0
+var perf_counters_cache: Dictionary = {}
+## 036: счётчики и сигналы считаются инкрементально (бюджет узлов на кадр), без пиков на сотни мс.
+var perf_signals_count: int = 0
+var _perf_obj_scan_nodes: Array[Node] = []
+var _perf_obj_scan_next: Array[int] = []
+var _perf_obj_scan_acc: Dictionary = {}
+var _perf_obj_scan_started: bool = false
+var _perf_sig_scan_nodes: Array[Node] = []
+var _perf_sig_scan_next: Array[int] = []
+var _perf_sig_scan_acc: int = 0
+var _perf_sig_scan_started: bool = false
 ## Сохранённый режим масштабирования окна: нужен, чтобы режим 15 мог вернуть нативное разрешение.
 var debug_saved_scale_mode: int = -1
 var perf_stats_label: Label
@@ -734,6 +772,10 @@ func _setup_debug_controls() -> void:
 
 	var perf_tab: VBoxContainer = menu.add_tab("Замеры")
 	debug_perf_row = menu.add_toggle(perf_tab, "Замеры FPS", perf_stats_enabled, _on_debug_perf_pressed)
+	debug_perf_log_row = menu.add_toggle(perf_tab, "Запись в perf_log.csv", perf_log_recording, _on_debug_perf_log_pressed)
+	menu.add_button(perf_tab, "Копировать perf_log в буфер", _on_debug_perf_copy_pressed)
+	debug_perf_log_info_label = menu.add_info_label(perf_tab)
+	_update_perf_log_info()
 	debug_dust_row = menu.add_toggle(perf_tab, "Пыль и дымка", _debug_dust_effects_enabled(), _on_debug_dust_pressed)
 	debug_groups_row = menu.add_cycle(perf_tab, "Скрыть", DEBUG_HIDE_LABELS, debug_hide_mode, _on_debug_groups_pressed)
 	debug_far_shots_label = menu.add_info_label(perf_tab)
@@ -981,6 +1023,14 @@ func _apply_debug_hide() -> void:
 			if debug_saved_scale_mode < 0:
 				debug_saved_scale_mode = int(get_window().content_scale_mode)
 				get_window().content_scale_mode = Window.CONTENT_SCALE_MODE_VIEWPORT
+		16:
+			# 033: только отрисовка куполов (логика щитов продолжает работать).
+			if is_instance_valid(base) and is_instance_valid(base.shield_dome):
+				_debug_hide_item(base.shield_dome)
+			for tower_node: Node in towers.get_children():
+				var shield_tower: GrayboxTower = tower_node as GrayboxTower
+				if shield_tower != null and is_instance_valid(shield_tower.shield_dome):
+					_debug_hide_item(shield_tower.shield_dome)
 
 ## Режимы 13-14: прячет у жуков свечение (GlowAnimatedSprite2D) или тень по силуэту (SilhouetteShadow).
 func _debug_hide_bug_parts(node: Node, mode: int) -> void:
@@ -1115,12 +1165,313 @@ func _on_debug_perf_pressed() -> void:
 		debug_perf_row.set_value(perf_stats_enabled)
 	perf_worst_frame_ms = 0.0
 	perf_stats_cooldown = 0.0
+	PerfSection.set_enabled(perf_stats_enabled or perf_log_recording)
 	if is_instance_valid(perf_stats_label):
 		perf_stats_label.visible = perf_stats_enabled
 
-func _update_perf_stats(delta: float) -> void:
-	if not perf_stats_enabled:
+func _on_debug_perf_log_pressed() -> void:
+	if perf_log_recording:
+		_stop_perf_log()
+	else:
+		_start_perf_log()
+	if is_instance_valid(debug_perf_log_row):
+		debug_perf_log_row.set_value(perf_log_recording)
+	PerfSection.set_enabled(perf_stats_enabled or perf_log_recording)
+
+## 036b: внешняя папка приложения на Android (Android/data/<pkg>/files), доступна приложению без прав.
+## Сначала через AndroidRuntime.getExternalFilesDir(null), потом разбор пути user:// как запасной вариант.
+func _android_external_files_dir() -> String:
+	if not OS.has_feature("android"):
+		return ""
+	if Engine.has_singleton("AndroidRuntime"):
+		var runtime: Variant = Engine.get_singleton("AndroidRuntime")
+		if runtime != null:
+			var activity: Variant = runtime.getActivity()
+			if activity != null:
+				var files_dir: Variant = activity.getExternalFilesDir(null)
+				if files_dir != null:
+					var ext_path: String = str(files_dir.getAbsolutePath())
+					if not ext_path.is_empty():
+						return ext_path
+	var user_dir: String = OS.get_user_data_dir()
+	for prefix: String in ["/data/data/", "/data/user/0/", "/data/user_de/0/"]:
+		if user_dir.begins_with(prefix):
+			var rest: String = user_dir.substr(prefix.length())
+			var slash: int = rest.find("/")
+			var pkg: String = rest.substr(0, slash) if slash > 0 else rest
+			if not pkg.is_empty():
+				return "/storage/emulated/0/Android/data/%s/files" % pkg
+	return ""
+
+## 036b: путь для записи лога, доступный файловому менеджеру/ПК. На ПК — user:// как раньше.
+func _open_perf_log_file() -> FileAccess:
+	var candidates: Array[String] = [PERF_LOG_PATH]
+	if OS.has_feature("android"):
+		candidates.clear()
+		# 1) Общая папка Download (на Android 11+ обычно закрыта scoped storage — тогда пропустится).
+		candidates.append("/storage/emulated/0/Download/perf_log.csv")
+		# 2) Внешняя папка приложения: Android/data/<pkg>/files/perf_log.csv.
+		var ext_dir: String = _android_external_files_dir()
+		if not ext_dir.is_empty():
+			DirAccess.make_dir_recursive_absolute(ext_dir)
+			candidates.append(ext_dir.path_join("perf_log.csv"))
+		# 3) Внутренняя папка user:// (может быть не видна файловому менеджеру).
+		candidates.append(PERF_LOG_PATH)
+	for path: String in candidates:
+		var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+		if file != null:
+			perf_log_actual_path = path
+			return file
+	perf_log_actual_path = PERF_LOG_PATH
+	return null
+
+const PERF_LOG_SHORT_ANDROID_DATA: String = "Android/data"
+
+func _perf_log_short_path() -> String:
+	if perf_log_actual_path.begins_with("user://"):
+		return "user://"
+	if perf_log_actual_path.contains("/Download/"):
+		return "Download"
+	if perf_log_actual_path.contains("/Android/data/"):
+		return PERF_LOG_SHORT_ANDROID_DATA
+	return "perf_log.csv"
+
+func _update_perf_log_info() -> void:
+	if not is_instance_valid(debug_perf_log_info_label):
 		return
+	if perf_log_recording:
+		debug_perf_log_info_label.text = "лог: %d стр. → %s" % [perf_log_rows, _perf_log_short_path()]
+	else:
+		debug_perf_log_info_label.text = "лог: выкл"
+
+func _start_perf_log() -> void:
+	if perf_log_file != null:
+		perf_log_file.close()
+	perf_log_file = _open_perf_log_file()
+	perf_log_recording = perf_log_file != null
+	perf_log_timer = 0.0
+	perf_log_elapsed = 0.0
+	perf_log_frames = 0
+	perf_log_rows = 0
+	perf_log_process_sum_ms = 0.0
+	perf_log_process_max_ms = 0.0
+	perf_log_physics_sum_ms = 0.0
+	perf_log_section_sums.clear()
+	perf_log_section_samples = 0
+	if perf_log_file != null:
+		RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
+		var header: PackedStringArray = PackedStringArray(["time_s", "wave", "fps", "process_ms", "process_max_ms", "physics_ms", "render_cpu_ms", "nodes", "objects", "resources", "orphans", "draw_calls"])
+		for section_name: String in PERF_LOG_SECTIONS:
+			header.append("ms:" + section_name)
+		header.append_array(PackedStringArray(["bugs", "projectiles", "effects", "particles", "decals", "tweens", "signals", "shields_installed", "shields_mounting", "shield_domes", "towers", "hide_mode"]))
+		perf_log_file.store_line(",".join(header))
+		perf_log_file.flush()
+		print("[perf_log] запись начата: %s" % perf_log_actual_path)
+	_update_perf_log_info()
+
+func _stop_perf_log() -> void:
+	if perf_log_file != null:
+		perf_log_file.close()
+		perf_log_file = null
+	perf_log_recording = false
+	print("[perf_log] запись остановлена: %s" % perf_log_actual_path)
+	_update_perf_log_info()
+
+func _on_debug_perf_copy_pressed() -> void:
+	var path: String = perf_log_actual_path if FileAccess.file_exists(perf_log_actual_path) else PERF_LOG_PATH
+	if not FileAccess.file_exists(path):
+		_update_hud("perf_log.csv ещё не создан — включите запись")
+		if is_instance_valid(debug_perf_log_info_label):
+			debug_perf_log_info_label.text = "копия: лог ещё не создан"
+		return
+	var text: String = FileAccess.get_file_as_string(path)
+	if text.is_empty():
+		_update_hud("perf_log.csv пуст")
+		if is_instance_valid(debug_perf_log_info_label):
+			debug_perf_log_info_label.text = "копия: лог пуст"
+		return
+	var lines: PackedStringArray = text.split("\n", false)
+	var rows: int = maxi(lines.size() - 1, 0)
+	var note: String = "%d строк" % rows
+	if lines.size() > 241:
+		var tail: Array[String] = [lines[0]]
+		for index: int in range(lines.size() - 240, lines.size()):
+			tail.append(lines[index])
+		text = "\n".join(PackedStringArray(tail)) + "\n"
+		note = "последние 240 строк"
+	DisplayServer.clipboard_set(text)
+	_update_hud("perf_log.csv в буфере: %s" % note)
+	if is_instance_valid(debug_perf_log_info_label):
+		debug_perf_log_info_label.text = "в буфере: %s" % note
+
+func _write_perf_log_row() -> void:
+	if perf_log_file == null:
+		return
+	var counters: Dictionary = perf_counters_cache if not perf_counters_cache.is_empty() else _perf_counters()
+	var frames: float = float(maxi(perf_log_frames, 1))
+	var elapsed: float = maxf(perf_log_elapsed, 0.001)
+	var sections_samples: float = float(maxi(perf_log_section_samples, 1))
+	var row: PackedStringArray = PackedStringArray()
+	row.append("%.1f" % play_time)
+	row.append(str(wave_manager.wave_number))
+	row.append("%.1f" % (float(perf_log_frames) / elapsed))
+	row.append("%.2f" % (perf_log_process_sum_ms / frames))
+	row.append("%.2f" % perf_log_process_max_ms)
+	row.append("%.2f" % (perf_log_physics_sum_ms / frames))
+	row.append("%.2f" % RenderingServer.viewport_get_measured_render_time_cpu(get_viewport().get_viewport_rid()))
+	row.append(str(int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))))
+	row.append(str(int(Performance.get_monitor(Performance.OBJECT_COUNT))))
+	row.append(str(int(Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT))))
+	row.append(str(int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT))))
+	row.append(str(int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))))
+	for section_name: String in PERF_LOG_SECTIONS:
+		row.append("%.2f" % (float(perf_log_section_sums.get(section_name, 0.0)) / sections_samples))
+	row.append(str(int(counters.get("жуки", 0))))
+	row.append(str(int(counters.get("снаряды", 0))))
+	row.append(str(int(counters.get("эффекты", 0))))
+	row.append(str(int(counters.get("частицы", 0))))
+	row.append(str(int(counters.get("декали", 0))))
+	row.append(str(int(counters.get("твины", 0))))
+	row.append(str(int(counters.get("сигналы", 0))))
+	row.append(str(int(counters.get("щиты_установлено", 0))))
+	row.append(str(int(counters.get("щиты_монтаж", 0))))
+	row.append(str(int(counters.get("купола", 0))))
+	row.append(str(towers.get_child_count()))
+	row.append(str(debug_hide_mode))
+	perf_log_file.store_line(",".join(row))
+	perf_log_file.flush()
+	perf_log_rows += 1
+	_update_perf_log_info()
+	perf_log_timer = 0.0
+	perf_log_elapsed = 0.0
+	perf_log_frames = 0
+	perf_log_process_sum_ms = 0.0
+	perf_log_process_max_ms = 0.0
+	perf_log_physics_sum_ms = 0.0
+	perf_log_section_sums.clear()
+	perf_log_section_samples = 0
+
+func _perf_empty_counters() -> Dictionary:
+	return {
+		"жуки": 0,
+		"снаряды": 0,
+		"эффекты": 0,
+		"частицы": 0,
+		"декали": 0,
+		"твины": get_tree().get_processed_tweens().size(),
+		"сигналы": 0,
+		"щиты_установлено": 0,
+		"щиты_монтаж": 0,
+		"купола": 0,
+	}
+
+func _perf_count_node(node: Node, counters: Dictionary) -> void:
+	if node is GrayboxBug:
+		counters["жуки"] = int(counters["жуки"]) + 1
+	elif node is BugProjectile:
+		counters["снаряды"] = int(counters["снаряды"]) + 1
+	elif node is SoldierDeathFx or node is SoldierPadDeathFx or node is RepairFx or node is ConstructionSiteV2:
+		counters["эффекты"] = int(counters["эффекты"]) + 1
+	elif node is CPUParticles2D or node is GPUParticles2D:
+		counters["частицы"] = int(counters["частицы"]) + 1
+	elif node is GroundDecal or node is GroundWear:
+		counters["декали"] = int(counters["декали"]) + 1
+	elif node is ShieldDome:
+		counters["купола"] = int(counters["купола"]) + 1
+		var dome: ShieldDome = node as ShieldDome
+		if dome.shield != null:
+			if dome.shield.is_installed():
+				counters["щиты_установлено"] = int(counters["щиты_установлено"]) + 1
+			elif dome.shield.is_mounting():
+				counters["щиты_монтаж"] = int(counters["щиты_монтаж"]) + 1
+
+## Синхронный снимок счётчиков объектов (без обхода встроенных сигналов; сигналы — последнее значение сканера).
+func _perf_counters() -> Dictionary:
+	var counters: Dictionary = _perf_empty_counters()
+	var stack: Array[Node] = [self]
+	while not stack.is_empty():
+		var node: Node = stack.pop_back()
+		_perf_count_node(node, counters)
+		for i: int in range(node.get_child_count() - 1, -1, -1):
+			stack.append(node.get_child(i))
+	counters["сигналы"] = perf_signals_count
+	return counters
+
+func _perf_scan_objects_step(budget: int) -> void:
+	if not _perf_obj_scan_started:
+		_perf_obj_scan_nodes.clear()
+		_perf_obj_scan_next.clear()
+		_perf_obj_scan_nodes.append(self)
+		_perf_obj_scan_next.append(0)
+		_perf_obj_scan_acc = _perf_empty_counters()
+		_perf_obj_scan_started = true
+	var processed: int = 0
+	while processed < budget and not _perf_obj_scan_nodes.is_empty():
+		var top: int = _perf_obj_scan_nodes.size() - 1
+		var node: Node = _perf_obj_scan_nodes[top]
+		var next_index: int = _perf_obj_scan_next[top]
+		if not is_instance_valid(node):
+			_perf_obj_scan_nodes.pop_back()
+			_perf_obj_scan_next.pop_back()
+			processed += 1
+			continue
+		if next_index == 0:
+			_perf_count_node(node, _perf_obj_scan_acc)
+		if next_index < node.get_child_count():
+			_perf_obj_scan_next[top] = next_index + 1
+			_perf_obj_scan_nodes.append(node.get_child(next_index))
+			_perf_obj_scan_next.append(0)
+		else:
+			_perf_obj_scan_nodes.pop_back()
+			_perf_obj_scan_next.pop_back()
+		processed += 1
+	if _perf_obj_scan_nodes.is_empty():
+		_perf_obj_scan_started = false
+		_perf_obj_scan_acc["сигналы"] = perf_signals_count
+		perf_counters_cache = _perf_obj_scan_acc
+
+## 036: все подключения к методам узла одним вызовом (get_signal_list() по всем узлам стоит десятки мс).
+func _perf_node_signal_count(node: Node) -> int:
+	return node.get_incoming_connections().size()
+
+func _perf_scan_signals_step(budget: int) -> void:
+	if not _perf_sig_scan_started:
+		_perf_sig_scan_nodes.clear()
+		_perf_sig_scan_next.clear()
+		_perf_sig_scan_nodes.append(self)
+		_perf_sig_scan_next.append(0)
+		_perf_sig_scan_acc = 0
+		_perf_sig_scan_started = true
+	var processed: int = 0
+	while processed < budget and not _perf_sig_scan_nodes.is_empty():
+		var top: int = _perf_sig_scan_nodes.size() - 1
+		var node: Node = _perf_sig_scan_nodes[top]
+		var next_index: int = _perf_sig_scan_next[top]
+		if not is_instance_valid(node):
+			_perf_sig_scan_nodes.pop_back()
+			_perf_sig_scan_next.pop_back()
+			processed += 1
+			continue
+		if next_index == 0:
+			_perf_sig_scan_acc += _perf_node_signal_count(node)
+		if next_index < node.get_child_count():
+			_perf_sig_scan_next[top] = next_index + 1
+			_perf_sig_scan_nodes.append(node.get_child(next_index))
+			_perf_sig_scan_next.append(0)
+		else:
+			_perf_sig_scan_nodes.pop_back()
+			_perf_sig_scan_next.pop_back()
+		processed += 1
+	if _perf_sig_scan_nodes.is_empty():
+		_perf_sig_scan_started = false
+		perf_signals_count = _perf_sig_scan_acc
+
+func _update_perf_stats(delta: float) -> void:
+	if not perf_stats_enabled and not perf_log_recording:
+		return
+	# 036: счётчики узлов и сигналов обновляются порциями, без длинных пиков в одном кадре.
+	_perf_scan_objects_step(128)
+	_perf_scan_signals_step(16)
 	perf_worst_frame_ms = maxf(perf_worst_frame_ms, delta * 1000.0)
 	var process_ms_now: float = Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
 	var physics_ms_now: float = Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
@@ -1129,11 +1480,34 @@ func _update_perf_stats(delta: float) -> void:
 	perf_physics_sum_ms += physics_ms_now
 	perf_physics_max_ms = maxf(perf_physics_max_ms, physics_ms_now)
 	perf_sample_count += 1
+	if perf_log_recording:
+		perf_log_timer += delta
+		perf_log_elapsed += delta
+		perf_log_frames += 1
+		perf_log_process_sum_ms += process_ms_now
+		perf_log_process_max_ms = maxf(perf_log_process_max_ms, process_ms_now)
+		perf_log_physics_sum_ms += physics_ms_now
+		if perf_log_timer >= PERF_LOG_INTERVAL:
+			_write_perf_log_row()
 	perf_stats_cooldown -= delta
 	if perf_stats_cooldown > 0.0:
 		return
 	perf_stats_cooldown = 0.5
 	var sample_count: float = float(maxi(perf_sample_count, 1))
+	if perf_log_recording:
+		perf_log_section_samples += 1
+		for section_name: String in PERF_LOG_SECTIONS:
+			perf_log_section_sums[section_name] = float(perf_log_section_sums.get(section_name, 0.0)) + PerfSection.avg_ms(section_name)
+	if perf_counters_cache.is_empty():
+		perf_counters_cache = _perf_counters()
+	if not perf_stats_enabled:
+		perf_worst_frame_ms = 0.0
+		perf_process_sum_ms = 0.0
+		perf_process_max_ms = 0.0
+		perf_physics_sum_ms = 0.0
+		perf_physics_max_ms = 0.0
+		perf_sample_count = 0
+		return
 	if not is_instance_valid(perf_stats_label):
 		perf_stats_label = Label.new()
 		perf_stats_label.name = "PerfStatsLabel"
@@ -1149,10 +1523,17 @@ func _update_perf_stats(delta: float) -> void:
 	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	var seconds: int = int(play_time)
 	var mb: float = 1048576.0
-	perf_stats_label.text = "t %d:%02d  атака %d\nFPS %d  худший кадр %.0f мс\nprocess ср %.1f / макс %.0f мс\nphysics ср %.1f / макс %.0f мс\nузлы %d  объекты %d\norphan %d  ресурсы %d\ndraw calls %d  объекты рендера %d\nрендер cpu %.1f / gpu %.1f мс\nпамять %.0f МБ  видео %.0f МБ\nжуки %d  здания %d\nзастряли: %s\nдальние выстрелы отменены: %d\nскрыто: %s\nсборка: %s" % [
+	var top_text: String = ""
+	var top_items: Array[Dictionary] = PerfSection.top(6, ["process"])
+	for item: Dictionary in top_items:
+		top_text += "\n  %s  %.2f мс" % [String(item["name"]), float(item["ms"])]
+	if top_text.is_empty():
+		top_text = "\n  (нет данных)"
+	var counters: Dictionary = perf_counters_cache
+	perf_stats_label.text = "t %d:%02d  атака %d\nFPS %d  худший кадр %.0f мс\nprocess ср %.1f / макс %.0f мс (слайс %.2f)\nphysics ср %.1f / макс %.0f мс\nузлы %d  объекты %d\norphan %d  ресурсы %d\ndraw calls %d  объекты рендера %d\nрендер cpu %.1f / gpu %.1f мс\nпамять %.0f МБ  видео %.0f МБ\nжуки %d  здания %d\nтоп-6 по времени:%s\nобъекты: жуки %d  снаряды %d  эффекты %d\nчастицы %d  декали %d  твины %d  сигналы %d\nщиты: %d устан. / %d монтаж (куполов %d)\nзапись: %s\nзастряли: %s\nдальние отменены: %d\nскрыто: %s\nсборка: %s" % [
 		seconds / 60, seconds % 60, wave_manager.wave_number,
 		Engine.get_frames_per_second(), perf_worst_frame_ms,
-		perf_process_sum_ms / sample_count, perf_process_max_ms,
+		perf_process_sum_ms / sample_count, perf_process_max_ms, PerfSection.avg_ms("process"),
 		perf_physics_sum_ms / sample_count, perf_physics_max_ms,
 		int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)),
 		int(Performance.get_monitor(Performance.OBJECT_COUNT)),
@@ -1164,7 +1545,12 @@ func _update_perf_stats(delta: float) -> void:
 		RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid()),
 		Performance.get_monitor(Performance.MEMORY_STATIC) / mb,
 		Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / mb,
-		enemies.get_child_count(), towers.get_child_count(), _perf_stuck_report(), far_shots_cancelled, DEBUG_HIDE_LABELS[debug_hide_mode], PERF_BUILD_TAG]
+		enemies.get_child_count(), towers.get_child_count(), top_text,
+		int(counters.get("жуки", 0)), int(counters.get("снаряды", 0)), int(counters.get("эффекты", 0)),
+		int(counters.get("частицы", 0)), int(counters.get("декали", 0)), int(counters.get("твины", 0)), int(counters.get("сигналы", 0)),
+		int(counters.get("щиты_установлено", 0)), int(counters.get("щиты_монтаж", 0)), int(counters.get("купола", 0)),
+		("вкл (%d стр.) → %s" % [perf_log_rows, _perf_log_short_path()]) if perf_log_recording else "выкл",
+		_perf_stuck_report(), far_shots_cancelled, DEBUG_HIDE_LABELS[debug_hide_mode], PERF_BUILD_TAG]
 	perf_worst_frame_ms = 0.0
 	perf_process_sum_ms = 0.0
 	perf_process_max_ms = 0.0
@@ -1203,6 +1589,9 @@ func _refresh_debug_menu_state() -> void:
 		debug_research_row.set_value(research_speed > 1.0)
 	if is_instance_valid(debug_perf_row):
 		debug_perf_row.set_value(perf_stats_enabled)
+	if is_instance_valid(debug_perf_log_row):
+		debug_perf_log_row.set_value(perf_log_recording)
+	_update_perf_log_info()
 	if is_instance_valid(debug_dust_row):
 		debug_dust_row.set_value(_debug_dust_effects_enabled())
 	if is_instance_valid(debug_groups_row):
@@ -1560,6 +1949,17 @@ func _ready() -> void:
 		_update_continue_button()
 	_update_spawn_marker()
 	_initialize_fog_mask()
+	ShieldDome.warmup(self)
+
+func _show_new_side_notice() -> void:
+	_new_side_notice_open = true
+	intro_pending = true
+	commander_intro.process_mode = Node.PROCESS_MODE_ALWAYS
+	(commander_intro as CommanderIntro).say(COMMANDER_NEW_SIDE_LINE, CommanderIntro.Mood.ALERT)
+	commander_intro.visible = true
+	get_tree().paused = true
+
+var _new_side_notice_open: bool = false
 
 func _on_intro_confirmed() -> void:
 	if not intro_pending:
@@ -1567,6 +1967,9 @@ func _on_intro_confirmed() -> void:
 	intro_pending = false
 	commander_intro.visible = false
 	get_tree().paused = false
+	if _new_side_notice_open:
+		_new_side_notice_open = false
+		return
 	base.visual_play_landing()
 	wave_manager.start()
 	_update_hud("Атака Марса началась")
@@ -2442,6 +2845,8 @@ func _update_bug_depth_vs_base() -> void:
 		enemy.z_index = want
 
 func _process(_delta: float) -> void:
+	PerfSection.new_frame()
+	PerfSection.begin("process")
 	if not is_instance_valid(fps_label):
 		fps_label = Label.new()
 		fps_label.name = "FPSLabel"
@@ -2451,19 +2856,34 @@ func _process(_delta: float) -> void:
 		fps_label.add_theme_font_size_override("font_size", 12)
 		minimap_control.add_child(fps_label)
 	fps_label.text = "FPS: %d" % Engine.get_frames_per_second()
+	PerfSection.begin("замеры")
 	_update_perf_stats(_delta)
+	PerfSection.end()
+	PerfSection.begin("отладка")
 	_tick_debug_hide(_delta)
 	_tick_debug_menu_info(_delta)
+	PerfSection.end()
 	if not game_over and not game_paused and not intro_pending:
 		play_time += _delta
+		PerfSection.begin("исследования")
 		_process_research(_delta)
+		PerfSection.end()
+		PerfSection.begin("щиты")
 		_process_building_shields(_delta)
+		PerfSection.end()
+	PerfSection.begin("стройка")
 	_process_construction(_delta)
 	_process_base_upgrade(_delta)
-	_update_bug_depth_vs_base()
 	_process_repairs(_delta)
+	PerfSection.end()
+	PerfSection.begin("жуки глубина")
+	_update_bug_depth_vs_base()
+	PerfSection.end()
+	PerfSection.begin("туман")
 	if is_instance_valid(fog_mask) and playfield.size.x > 0.0 and playfield.size.y > 0.0:
 		_update_fog_mask_uniforms()
+	PerfSection.end()
+	PerfSection.begin("HUD")
 	if next_wave_button.visible and wave_manager.next_wave_timer > 0.0:
 		next_wave_button.text = "Начать атаку %d  •  %.0f" % [wave_manager.wave_number + 1, ceilf(wave_manager.next_wave_timer)]
 	elif next_wave_button.visible:
@@ -2485,9 +2905,15 @@ func _process(_delta: float) -> void:
 	_process_research_popup_refresh(_delta)
 	_update_building_palette()
 	build_button.disabled = (not build_mode and (not SUPPORTED_BUILDING_IDS.has(selected_building_id) or credits < _build_cost_at(selected_building_id, selected_build_level) or base_selected))
+	PerfSection.end()
+	PerfSection.begin("метки")
 	_update_build_preview()
 	_update_map_edge_indicators()
+	PerfSection.end()
+	PerfSection.begin("миникарта")
 	_update_minimap()
+	PerfSection.end()
+	PerfSection.end()
 
 func _select_building_from_palette(building_id: int) -> void:
 	if not BUILD_PALETTE_SUPPORTED_IDS.has(building_id):
@@ -2940,19 +3366,21 @@ func _shield_dome_of(target: Node) -> ShieldDome:
 
 func _process_building_shields(delta: float) -> void:
 	var powered: bool = _energy_station_powered()
+	# 036: уровень исследования щита один на кадр, а не на каждое здание.
+	var shield_level: int = research.level("shield")
 	if is_instance_valid(base):
-		_tick_building_shield(base, base.building_shield, base.shield_dome, delta, powered)
+		_tick_building_shield(base, base.building_shield, base.shield_dome, delta, powered, shield_level)
 	for tower_node: Node in towers.get_children():
 		var tower: GrayboxTower = tower_node as GrayboxTower
 		if is_instance_valid(tower) and not tower.is_queued_for_deletion():
-			_tick_building_shield(tower, tower.shield, tower.shield_dome, delta, powered)
+			_tick_building_shield(tower, tower.shield, tower.shield_dome, delta, powered, shield_level)
 
-func _tick_building_shield(target: Node, shield: BuildingShield, dome: ShieldDome, delta: float, powered: bool) -> void:
+func _tick_building_shield(target: Node, shield: BuildingShield, dome: ShieldDome, delta: float, powered: bool, shield_level: int) -> void:
 	if dome != null:
 		dome.powered = powered
 	if shield == null:
 		return
-	shield.tick(delta, powered, research.level("shield"))
+	shield.tick(delta, powered, shield_level)
 	if shield.mounted_now:
 		shield.mounted_now = false
 		var installed_capacity: int = int(round(shield.capacity))
@@ -3860,8 +4288,7 @@ func _setup_spawn_planner(seed_value: int) -> void:
 	_current_wave_side_counts.clear()
 	_current_wave_boss_side = -1
 	_current_wave_spawned_counts = [0, 0, 0, 0]
-	for side: int in range(_marker_sides_visible.size()):
-		_marker_sides_visible[side] = false
+	_show_open_sides(0)
 	_update_spawn_marker()
 	_update_spawn_sides_label()
 
@@ -3963,18 +4390,42 @@ func _update_spawn_marker() -> void:
 	if debug_spawn_mode > 0:
 		_position_spawn_marker(attack_marker, active_spawn_position)
 		return
-	for side: int in range(mini(side_spawn_positions.size(), spawn_side_markers.size())):
-		_position_spawn_marker(spawn_side_markers[side], side_spawn_positions[side])
+	for side: int in range(spawn_side_markers.size()):
+		_position_side_marker(spawn_side_markers[side], side)
 
-## Мигающая метка: показывает точки всех сторон, задействованных в текущей волне.
+## Точка стороны на миникарте — по центру своего края, независимо от реального места спавна.
+func _position_side_marker(marker: Label, side: int) -> void:
+	var anchors: Array[Vector2] = [Vector2(0.5, 0.0), Vector2(1.0, 0.5), Vector2(0.5, 1.0), Vector2(0.0, 0.5)]
+	# Без центрирования глиф «●» прижат к левому краю метки и точка смещена от оси миникарты.
+	marker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	marker.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	# Привязка якорями к краю: позиция верна при любом размере миникарты.
+	var marker_size: Vector2 = marker.size
+	var anchor: Vector2 = anchors[side]
+	marker.anchor_left = anchor.x
+	marker.anchor_right = anchor.x
+	marker.anchor_top = anchor.y
+	marker.anchor_bottom = anchor.y
+	marker.offset_left = -marker_size.x * anchor.x
+	marker.offset_right = marker_size.x * (1.0 - anchor.x)
+	marker.offset_top = -marker_size.y * anchor.y
+	marker.offset_bottom = marker_size.y * (1.0 - anchor.y)
+
+## Мигают постоянно все открытые стороны: игрок не знает заранее, откуда придёт волна.
 func _update_spawn_marker_blink() -> void:
-	var blink: bool = attack_alarm_active and fmod(float(Time.get_ticks_msec()), 700.0) < 350.0
+	var blink: bool = fmod(float(Time.get_ticks_msec()), 700.0) < 350.0
 	if debug_spawn_mode > 0:
 		for index: int in range(spawn_side_markers.size()):
-			spawn_side_markers[index].visible = blink and index == 0
+			spawn_side_markers[index].visible = blink and attack_alarm_active and index == 0
 		return
 	for side: int in range(spawn_side_markers.size()):
 		spawn_side_markers[side].visible = blink and _marker_sides_visible[side]
+
+## Отмечает на миникарте все стороны, открытые в этом цикле.
+func _show_open_sides(cycle_index: int) -> void:
+	var open_sides: Array = spawn_planner.cycle_plan(cycle_index).get("active_sides", []) as Array
+	for side: int in range(_marker_sides_visible.size()):
+		_marker_sides_visible[side] = open_sides.has(side)
 
 func _random_edge_spawn() -> Vector2:
 	var side: int = randi_range(0, 3)
@@ -4195,38 +4646,11 @@ func _apply_wave_side_plan(wave_number: int, enemy_count: int) -> int:
 	var regular_count: int = maxi(enemy_count - 1, 0) if _current_wave_boss_side >= 0 else maxi(enemy_count, 0)
 	_current_wave_side_counts = SPAWN_SIDE_PLANNER_TYPE.distribute_counts(regular_count, _current_wave_side_plan)
 	_current_wave_spawned_counts = [0, 0, 0, 0]
-	for side: int in range(_marker_sides_visible.size()):
-		_marker_sides_visible[side] = false
-	for item: Dictionary in _current_wave_side_plan:
-		var item_side: int = int(item.get("side", 0))
-		if item_side >= 0 and item_side < _marker_sides_visible.size():
-			_marker_sides_visible[item_side] = true
-	if _current_wave_boss_side >= 0 and _current_wave_boss_side < _marker_sides_visible.size():
-		_marker_sides_visible[_current_wave_boss_side] = true
+	_show_open_sides((wave_number - 1) / SPAWN_SIDE_PLANNER_TYPE.WAVES_PER_CYCLE)
 	var cycle_index: int = (wave_number - 1) / SPAWN_SIDE_PLANNER_TYPE.WAVES_PER_CYCLE
 	var opened_side: int = spawn_planner.opened_side_for_cycle(cycle_index)
-	if opened_side >= 0 and opened_side < _marker_sides_visible.size():
-		_marker_sides_visible[opened_side] = true
 	active_spawn_position = side_spawn_positions[spawn_planner.main_side] if not side_spawn_positions.is_empty() else Vector2.ZERO
 	return opened_side
-
-## 034: строка HUD старта волны со сторонами и долями: «Атака 80 • сверху 60%, справа 40%».
-func _wave_side_hud_line(wave_number: int) -> String:
-	var parts: Array[String] = []
-	var sides_in_plan: Array[int] = []
-	for item_value: Variant in _current_wave_side_plan:
-		var item: Dictionary = item_value as Dictionary
-		var side: int = clampi(int(item.get("side", spawn_planner.main_side)), 0, SIDE_NAMES_RU.size() - 1)
-		sides_in_plan.append(side)
-		var percent: int = roundi(float(item.get("share", 0.0)) * 100.0)
-		parts.append("%s %d%%%s" % [SIDE_NAMES_RU[side], percent, _wave_side_boss_marker(side)])
-	# Босс на главной стороне, даже если обычные жуки волны идут с другой стороны.
-	if _current_wave_boss_side >= 0 and not sides_in_plan.has(_current_wave_boss_side):
-		var boss_side: int = clampi(_current_wave_boss_side, 0, SIDE_NAMES_RU.size() - 1)
-		parts.append("босс %s" % SIDE_NAMES_RU[boss_side])
-	if parts.is_empty():
-		return "Атака %d" % wave_number
-	return "Атака %d • %s" % [wave_number, ", ".join(parts)]
 
 func _on_wave_started(started_wave: int, enemy_count: int) -> void:
 	# 031b: у каждой волны свои группы и свои лидеры.
@@ -4251,13 +4675,15 @@ func _on_wave_started(started_wave: int, enemy_count: int) -> void:
 	var wave_in_cycle: int = (started_wave - 1) % SPAWN_SIDE_PLANNER_TYPE.WAVES_PER_CYCLE
 	var cycle_index: int = (started_wave - 1) / SPAWN_SIDE_PLANNER_TYPE.WAVES_PER_CYCLE
 	if debug_spawn_mode == 0 and not _current_wave_side_plan.is_empty():
-		var attack_line: String = _wave_side_hud_line(started_wave)
+		var attack_line: String = "Атака %d" % started_wave
 		if opened_side >= 0 and wave_in_cycle == 0 and cycle_index > 0:
 			# Новая точка спавна: реплика командира дополняет строку сторон в существующем канале HUD.
 			attack_line = "%s • %s" % [attack_line, COMMANDER_NEW_SIDE_LINE]
+			_show_new_side_notice()
 		_update_hud(attack_line)
 	elif debug_spawn_mode == 0 and opened_side >= 0 and wave_in_cycle == 0 and cycle_index > 0:
 		_update_hud(COMMANDER_NEW_SIDE_LINE)
+		_show_new_side_notice()
 	else:
 		_update_hud("Атака %d началась • противников: %d" % [started_wave, enemy_count])
 
@@ -4673,6 +5099,7 @@ func _cell_is_valid(cell: Vector2i) -> bool:
 	return grid != null and grid.is_valid_cell(cell)
 
 func _bug_ai_env(bug: GrayboxBug) -> Dictionary:
+	PerfSection.begin("жуки путь")
 	var occupied: Array[Vector2i] = []
 	var standing: Array[Vector2i] = []
 	for other_node: Node in get_tree().get_nodes_in_group("graybox_enemies"):
@@ -4687,7 +5114,7 @@ func _bug_ai_env(bug: GrayboxBug) -> Dictionary:
 			standing.append(other_cell)
 		if other.ai_attack_cell != BugAiLite.NO_CELL and not occupied.has(other.ai_attack_cell):
 			occupied.append(other.ai_attack_cell)
-	return {
+	var env: Dictionary = {
 		"bug_cell": _cell_from_position(entities.to_local(bug.global_position)),
 		"buildings": _bug_ai_buildings(),
 		"occupied": occupied,
@@ -4698,10 +5125,19 @@ func _bug_ai_env(bug: GrayboxBug) -> Dictionary:
 		"cell_of_local": Callable(self, "_cell_from_position"),
 		"cell_valid": Callable(self, "_cell_is_valid")
 	}
+	PerfSection.end()
+	return env
+
 
 ## Путь жука к клетке атаки в рамке entities. Пустой массив: прямая видимость свободна (идти напрямую).
 ## null: пути нет, жук остаётся в WALK.
 func _bug_ai_attack_path(from_global_position: Vector2, goal_cell: Vector2i) -> Variant:
+	PerfSection.begin("жуки путь")
+	var result: Variant = _bug_ai_attack_path_inner(from_global_position, goal_cell)
+	PerfSection.end()
+	return result
+
+func _bug_ai_attack_path_inner(from_global_position: Vector2, goal_cell: Vector2i) -> Variant:
 	var start_position: Vector2 = entities.to_local(from_global_position)
 	var raw_start_cell: Vector2i = _cell_from_position(start_position)
 	var start_cell: Vector2i = Vector2i(
@@ -4940,12 +5376,15 @@ func _load_icon_texture(path: String) -> Texture2D:
 	return texture
 
 func _update_tower_info() -> void:
+	PerfSection.begin("HUD карточка")
 	_sync_range_display()
 	if base_selected and is_instance_valid(base):
 		tower_info_label.text = "Центральная база\nОЖ: %.0f / %.0f   О: %.0f" % [base.health, base.max_health, base.defense + base.research_armor_bonus]
+		PerfSection.end()
 		return
 	if not is_instance_valid(selected_tower):
 		tower_info_label.text = "Здание не выбрано"
+		PerfSection.end()
 		return
 	var tower_name: String = _display_building_name(selected_tower.building_id, "Оборонительное сооружение")
 	var profile: Dictionary = GameBalance.BUILDINGS.get(selected_tower.building_id, {})
@@ -4957,6 +5396,7 @@ func _update_tower_info() -> void:
 	if profile.has("radius"):
 		stats_text += "   Р: %.0f" % (selected_tower.radius_value + selected_tower.research_radius_bonus)
 	tower_info_label.text = "%s\nУровень: %d\n%s / %.0f" % [tower_name, selected_tower.upgrade_level + 1, stats_text, selected_tower.max_health]
+	PerfSection.end()
 
 func _update_building_palette() -> void:
 	building_151_button.text = "%s\nПостроить %d $" % [BUILDING_REGISTRY.display_name(ENERGY_STATION_ID), _build_cost(ENERGY_STATION_ID)]
@@ -4985,4 +5425,6 @@ func _display_building_name(building_id: int, fallback_name: String) -> String:
 	return display_name if not display_name.is_empty() else fallback_name.replace("_", " ").capitalize()
 
 func _update_hud(message: String) -> void:
+	PerfSection.begin("HUD")
 	status_label.text = message
+	PerfSection.end()

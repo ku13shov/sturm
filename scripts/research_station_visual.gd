@@ -71,6 +71,8 @@ var _anchors: Dictionary = {}
 
 var _add_mat: CanvasItemMaterial
 var _flash_mat: ShaderMaterial
+var _flash_mat_on: bool = false
+var _flash_param: float = -1.0
 var _art: Node2D
 var _frame: Node2D
 var _body: Sprite2D
@@ -828,7 +830,9 @@ func _burst_dust(k: float) -> void:
 # ---------------- покадровое обновление ----------------
 
 func _process(delta: float) -> void:
+	PerfSection.begin("башни визуал")
 	if not available:
+		PerfSection.end()
 		return
 	_t += delta
 	_flash = maxf(0.0, _flash - delta * 3.0)
@@ -840,9 +844,16 @@ func _process(delta: float) -> void:
 		_prev.visible = _prev_a > 0.0
 		_prev.modulate.a = _prev_a
 	var flashing: bool = _flash > 0.0
-	_flash_mat.set_shader_parameter("hit_flash", clampf(_flash, 0.0, 1.0) * 0.55)
-	_body.material = _flash_mat if flashing else null
-	_prev.material = _flash_mat if flashing else null
+	if flashing:
+		var fv: float = clampf(_flash, 0.0, 1.0) * 0.55
+		if not _flash_mat_on or fv != _flash_param:
+			_flash_param = fv
+			_flash_mat.set_shader_parameter("hit_flash", fv)
+	# 036: материал вспышки назначается только при смене состояния (в покое не трогаем material каждый кадр).
+	if flashing != _flash_mat_on:
+		_flash_mat_on = flashing
+		_body.material = _flash_mat if flashing else null
+		_prev.material = _flash_mat if flashing else null
 	match _state:
 		State.ALIVE:
 			_update_fx()
@@ -871,9 +882,15 @@ func _process(delta: float) -> void:
 				modulate.a = clampf(1.0 - (_pt - debris_seconds) / 1.5, 0.0, 1.0)
 				if _pt > debris_seconds + 1.5 and free_when_done:
 					queue_free()
+	PerfSection.end()
 
 
 func _apply_shake() -> void:
+	# 036c: в покое не дёргаем art каждый кадр (randf и запись позиции) — возвращаем только один раз.
+	if _shake <= 0.0:
+		if _art.position != offset_game_px:
+			_art.position = offset_game_px
+		return
 	var off := Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * _shake
 	_art.position = offset_game_px + off * _art.scale.x
 
@@ -939,21 +956,32 @@ func _draw_screen(soft: Texture2D, anchor: Vector2, radius: float, tilt: float, 
 	_draw_glow(soft, anchor, radius * 1.3, Color(0.235, 1.0, 0.78), sweep_a * 0.18)
 	var angle: float = fmod(_t / sweep_s * TAU, TAU)
 	var col := Color(0.235, 1.0, 0.78)
+	# 036c: все 14 секторов веера одним вызовом (было 14 draw_colored_polygon = 14 draw calls за кадр).
+	var pts := PackedVector2Array()
+	var cols := PackedColorArray()
 	for i: int in 14:
 		var a0: float = angle - float(i + 1) * 0.09
 		var a1: float = angle - float(i) * 0.09
 		var alpha: float = sweep_a * (1.0 - float(i) / 14.0) * 0.35
 		if alpha <= 0.003:
 			continue
-		var poly := PackedVector2Array()
-		poly.append(anchor)
+		var c := Color(col.r, col.g, col.b, alpha)
+		var arc: Array[Vector2] = []
 		var steps: int = 4
 		for s: int in range(steps + 1):
 			var ang: float = lerpf(a0, a1, float(s) / float(steps))
 			var dx: float = cos(ang) * radius
 			var dy: float = sin(ang) * radius
-			poly.append(anchor + Vector2(dx, dy + tilt * dx))
-		_lights.draw_colored_polygon(poly, Color(col, alpha))
+			arc.append(anchor + Vector2(dx, dy + tilt * dx))
+		for s: int in steps:
+			pts.append(anchor)
+			pts.append(arc[s])
+			pts.append(arc[s + 1])
+			cols.append(c)
+			cols.append(c)
+			cols.append(c)
+	if not pts.is_empty():
+		RenderingServer.canvas_item_add_triangle_array(_lights.get_canvas_item(), PackedInt32Array(), pts, cols)
 
 
 func _draw_leds(soft: Texture2D, m: float, _fl: float) -> void:

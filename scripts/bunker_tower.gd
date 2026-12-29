@@ -130,6 +130,7 @@ var _spark_list: Array[Dictionary] = []
 var _hit_sparks: Array[Polygon2D] = []
 var _hit_spark_index := 0
 var _flash_mat: ShaderMaterial
+var _flash_param: float = -1.0
 var _add_mat: CanvasItemMaterial
 var _shards: Array[Dictionary] = []
 
@@ -523,7 +524,9 @@ func _update_tracer(progress: float, g: Gun, from: Vector2, to: Vector2, dir: Ve
 
 
 func _process(delta: float) -> void:
+	PerfSection.begin("башни визуал")
 	if not available:
+		PerfSection.end()
 		return
 	_t += delta
 	_flash = maxf(0.0, _flash - delta * 3.0)
@@ -533,7 +536,10 @@ func _process(delta: float) -> void:
 	_prev_a = maxf(0.0, _prev_a - delta * 3.0)
 	_prev.visible = _prev_a > 0.0
 	_prev.modulate.a = _prev_a
-	_flash_mat.set_shader_parameter("hit_flash", clampf(_flash, 0.0, 1.0) * 0.55)
+	var flash_value: float = clampf(_flash, 0.0, 1.0) * 0.55
+	if flash_value != _flash_param:
+		_flash_param = flash_value
+		_flash_mat.set_shader_parameter("hit_flash", flash_value)
 	_update_sparks(delta, _state == State.SHORT)
 	match _state:
 		State.ALIVE:
@@ -563,6 +569,7 @@ func _process(delta: float) -> void:
 					queue_free()
 	if debug_muzzle_points:
 		queue_redraw()
+	PerfSection.end()
 
 
 func _lamp_alive() -> Array:

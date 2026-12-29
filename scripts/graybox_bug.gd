@@ -455,6 +455,7 @@ func _line_passable_to_global(dest_global: Vector2, env: Dictionary = {}) -> boo
 	return true
 
 func _rebuild_path() -> void:
+	PerfSection.begin("жуки путь")
 	_path_retarget_allowed_at_ms = Time.get_ticks_msec() + PATH_RETARGET_COOLDOWN_MS
 	_stale_repath_at_ms = -1
 	path_target = target
@@ -474,6 +475,7 @@ func _rebuild_path() -> void:
 		var here: Vector2 = frame.to_local(global_position) if frame != null else global_position
 		if _should_skip_first_path_point(here, new_points[0], new_points[1]):
 			path_index = 1
+	PerfSection.end()
 
 ## 039: первая точка пути — центр клетки жука. Её пропускаем, если жук уже в этой клетке (в т.ч. когда
 ## его вытолкнуло в непроходимую клетку и центр позади/сбоку) или он ближе ко второй точке, чем первая.
@@ -587,6 +589,7 @@ func _target_is_alive() -> bool:
 	return float(target.get("health")) > 0.0
 
 func _physics_process(delta: float) -> void:
+	PerfSection.begin("жуки")
 	_tick_base_fade(delta)
 	attack_animation_remaining = maxf(attack_animation_remaining - delta, 0.0)
 	if secondary_target_engaged and not _target_is_alive():
@@ -598,9 +601,11 @@ func _physics_process(delta: float) -> void:
 		path_index = 0
 	if Time.get_ticks_msec() / 1000.0 < paralyzed_until:
 		velocity = Vector2.ZERO
+		PerfSection.end()
 		return
 	if ai_env_provider.is_valid():
 		_lite_process(delta)
+		PerfSection.end()
 		return
 	if target_provider.is_valid() and not base_engaged and not secondary_target_engaged:
 		var fallback_target: Node2D = target if is_instance_valid(target) else null
@@ -609,6 +614,7 @@ func _physics_process(delta: float) -> void:
 			target = nearby_target as Node2D
 	if not is_instance_valid(target) or not _target_is_alive():
 		velocity = Vector2.ZERO
+		PerfSection.end()
 		return
 	_refresh_path_for_target()
 	_refresh_path_if_stale()
@@ -637,6 +643,7 @@ func _physics_process(delta: float) -> void:
 			last_hit_ms = Time.get_ticks_msec()
 			attack_cooldown = attack_interval
 			attack_animation_remaining = attack_animation_duration
+	PerfSection.end()
 
 ## Один шаг движения к aim_position по path_points (путь по сетке в обход скал строится для любой цели).
 ## Когда путь закончился или пустой (прямая видимость свободна), идём к цели напрямую.
@@ -761,6 +768,7 @@ func _ai_filter_ignored(buildings: Array) -> Array:
 	return kept
 
 func _lite_process(delta: float) -> void:
+	PerfSection.begin("жуки ИИ")
 	attack_cooldown = maxf(attack_cooldown - delta, 0.0)
 	_ai_blocked_timer = maxf(_ai_blocked_timer - delta, 0.0)
 	if _ai_ignore_timer > 0.0:
@@ -774,6 +782,7 @@ func _lite_process(delta: float) -> void:
 			_lite_approach(delta)
 		_:
 			_lite_fight(delta)
+	PerfSection.end()
 
 ## WALK: путь к базе идёт только вокруг скал, здания его не искривляют (слой движения original_lite).
 ## Раз в 0.25 с: сначала блокирующее здание на пути впереди (обязательная цель), затем окно 7x7.

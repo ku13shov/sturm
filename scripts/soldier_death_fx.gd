@@ -165,12 +165,15 @@ func _spawn_sparks(sources: Array, anchor: Vector2) -> void:
 			})
 
 func _process(delta: float) -> void:
+	PerfSection.begin("эффекты")
 	time_alive += delta
 	if time_alive >= DURATION + 0.05:
 		queue_free()
+		PerfSection.end()
 		return
 	_apply(time_alive / DURATION)
 	spark_layer.queue_redraw()
+	PerfSection.end()
 
 func _smooth(value: float) -> float:
 	var clamped: float = clampf(value, 0.0, 1.0)

@@ -77,6 +77,7 @@ var _fx := {}
 var _strips: Array[Sprite2D] = []
 var _glows: Array[Sprite2D] = []
 var _spark_list: Array[Dictionary] = []
+var _sparks_drawn: bool = false
 var _spark_layer: Node2D
 var _dust: CPUParticles2D
 var _smoke: CPUParticles2D
@@ -214,6 +215,12 @@ func _make_puffs(smoke: bool) -> CPUParticles2D:
 ## Искры замыкания, как в студии: стартуют на полосках, летят вверх с разбросом,
 ## падают под гравитацией, живут 0.25-0.55 с, сначала белые, потом жёлтые.
 func _update_sparks(delta: float, emit: bool) -> void:
+	# 036c: в покое слой искр не перерисовываем каждый кадр (пустой queue_redraw у всех тумб).
+	if not emit and _spark_list.is_empty():
+		if _sparks_drawn:
+			_sparks_drawn = false
+			_spark_layer.queue_redraw()
+		return
 	if emit:
 		var want := delta * 90.0
 		var count := int(want) + (1 if randf() < fmod(want, 1.0) else 0)
@@ -237,6 +244,7 @@ func _update_sparks(delta: float, emit: bool) -> void:
 		v.y += GRAVITY * delta
 		s["v"] = v
 	_spark_layer.queue_redraw()
+	_sparks_drawn = not _spark_list.is_empty()
 
 
 func _draw_sparks() -> void:
@@ -599,10 +607,12 @@ func _sync_shadow_scale() -> void:
 # ---------------- внутренности ----------------
 
 func _process(delta: float) -> void:
+	PerfSection.begin("башни визуал")
 	_t += delta
 	_sync_shadow_scale()
 	if Engine.is_editor_hint():
 		_apply_lamp(_lamp_alive())
+		PerfSection.end()
 		return
 	_flash = maxf(0.0, _flash - delta * 3.0)
 	_repair_t = maxf(0.0, _repair_t - delta)
@@ -633,6 +643,7 @@ func _process(delta: float) -> void:
 				modulate.a = clampf(1.0 - (_pt - debris_seconds) / 1.5, 0.0, 1.0)
 				if _pt > debris_seconds + 1.5 and free_when_done:
 					queue_free()
+	PerfSection.end()
 
 
 func _lamp_alive() -> Array:

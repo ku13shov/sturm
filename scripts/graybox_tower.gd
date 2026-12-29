@@ -90,6 +90,7 @@ func _add_ground_decal() -> void:
 func _ready() -> void:
 	if use_new_soldier_visual:
 		_add_ground_decal()
+		_hide_legacy_runtime_sprites()
 	if use_new_soldier_visual and is_instance_valid(legacy_soldier_sprite):
 		legacy_soldier_sprite.visible = false
 	if is_instance_valid(new_soldier_visual):
@@ -192,26 +193,34 @@ func _hide_legacy_runtime_sprites() -> void:
 			(child as Sprite2D).visible = false
 
 func _process(delta: float) -> void:
-	if use_new_soldier_visual:
-		_hide_legacy_runtime_sprites()
+	PerfSection.begin("башни")
 	if not combat_enabled:
+		PerfSection.end()
 		return
+	# 036: цель ищем один раз за кадр (было два вызова _find_target() при готовом выстреле).
+	var target: GrayboxBug = null
+	var target_found: bool = false
 	if use_new_soldier_visual and is_instance_valid(new_soldier_visual):
-		var visual_target: GrayboxBug = _find_target()
-		new_soldier_visual.call("set_target", visual_target.global_position if is_instance_valid(visual_target) else global_position + Vector2.DOWN)
+		target = _find_target()
+		target_found = true
+		new_soldier_visual.call("set_target", target.global_position if is_instance_valid(target) else global_position + Vector2.DOWN)
 	cooldown = maxf(cooldown - delta, 0.0)
 	shot_timer = maxf(shot_timer - delta, 0.0)
 	if shot_timer <= 0.0:
 		shot_line.visible = false
 	if cooldown > 0.0:
+		PerfSection.end()
 		return
-	var target: GrayboxBug = _find_target()
+	if not target_found:
+		target = _find_target()
 	if not is_instance_valid(target):
 		if use_new_soldier_visual and is_instance_valid(new_soldier_visual):
 			new_soldier_visual.call("set_target", global_position + Vector2.DOWN)
+		PerfSection.end()
 		return
 	if use_new_soldier_visual and is_instance_valid(new_soldier_visual):
 		new_soldier_visual.call("set_target", target.global_position)
+	PerfSection.begin("башни выстрел")
 	target.take_typed_damage(attack_value(), damage_channel)
 	cooldown = fire_interval
 	shot_timer = 0.08
@@ -220,6 +229,8 @@ func _process(delta: float) -> void:
 	if not use_new_soldier_visual or use_legacy_tracer:
 		shot_line.points = PackedVector2Array([Vector2.ZERO, to_local(target.global_position)])
 		shot_line.visible = true
+	PerfSection.end()
+	PerfSection.end()
 
 func take_damage(amount: float) -> void:
 	if amount <= 0.0 or health <= 0.0:
@@ -318,6 +329,7 @@ func upgrade(animate_visual: bool = true) -> bool:
 	return true
 
 func _find_target() -> GrayboxBug:
+	PerfSection.begin("башни прицел")
 	var best_target: GrayboxBug
 	var best_distance: float = range_px()
 	var parent_node: Node2D = get_parent() as Node2D
@@ -330,4 +342,5 @@ func _find_target() -> GrayboxBug:
 		if distance <= best_distance:
 			best_distance = distance
 			best_target = candidate
+	PerfSection.end()
 	return best_target

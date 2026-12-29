@@ -50,6 +50,7 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	PerfSection.begin("эффекты")
 	_time += delta
 	_hold_t = maxf(0.0, _hold_t - delta)
 	var active := _hold_t > 0.0
@@ -75,6 +76,7 @@ func _process(delta: float) -> void:
 	queue_redraw()
 	if not active and _alpha <= 0.0 and _plus.is_empty() and _sparks.is_empty():
 		set_process(false)
+	PerfSection.end()
 
 
 func _draw() -> void:

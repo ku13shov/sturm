@@ -110,9 +110,11 @@ func _build_effects() -> void:
 
 
 func _process(delta: float) -> void:
+	PerfSection.begin("земля")
 	_time += delta
 	_update_haze(delta)
 	_update_devil(delta)
+	PerfSection.end()
 
 
 func _make_soft_texture() -> Texture2D:

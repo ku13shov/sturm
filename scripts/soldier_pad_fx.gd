@@ -144,6 +144,7 @@ func _ready() -> void:
 	_phase = randf() * GLOW_PERIOD
 
 func _process(delta: float) -> void:
+	PerfSection.begin("башни визуал")
 	_clock += delta
 	var gain: float = 1.0
 	if _build_time >= 0.0:
@@ -155,6 +156,7 @@ func _process(delta: float) -> void:
 			_build_time = -1.0
 	var pulse: float = GLOW_MIN + (1.0 - GLOW_MIN) * (0.5 + 0.5 * sin(TAU * (_clock + _phase) / GLOW_PERIOD))
 	glow.modulate = Color(1.0, 1.0, 1.0, pulse * gain)
+	PerfSection.end()
 
 ## Тумба падает на место с лёгким сжатием, поднимает пыль, затем по очереди загораются полоски.
 func play_build_in() -> void:

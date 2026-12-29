@@ -53,7 +53,10 @@ var _resolved: bool = false
 var _age: float = 0.0
 var _damage_done: bool = false
 var _finished: bool = false
+var _beam_cleared: bool = false
 var _sparks: CPUParticles2D
+## 036c: один общий аддитивный материал на все лучи и искры (раньше создавался новый на каждый выстрел).
+static var _additive_material_cache: CanvasItemMaterial
 
 func _init() -> void:
 	rng.randomize()
@@ -90,17 +93,22 @@ func _ready() -> void:
 		_build_beam_sparks()
 
 func _physics_process(delta: float) -> void:
+	PerfSection.begin("снаряды")
 	if style == "beam":
 		_process_beam(delta)
+		PerfSection.end()
 		return
 	if _resolved:
+		PerfSection.end()
 		return
 	var step: float = speed_px_s * delta
 	if step >= _distance_left:
 		_land()
+		PerfSection.end()
 		return
 	_distance_left -= step
 	position += direction * step
+	PerfSection.end()
 
 func _land() -> void:
 	if _resolved:
@@ -122,7 +130,12 @@ func _process_beam(delta: float) -> void:
 		_finished = true
 		if is_inside_tree():
 			queue_free()
-	queue_redraw()
+	# 036c: после исчезновения луча (0.18 с) узел ещё живёт ради искр — повторные перерисовки
+	# пустой геометрии не нужны. Один последний queue_redraw стирает нарисованный луч.
+	if not _beam_cleared:
+		if _age >= BEAM_DURATION:
+			_beam_cleared = true
+		queue_redraw()
 
 ## Пик луча: урон-снимок один раз, как у снаряда (цель могла погибнуть до попадания).
 func _apply_beam_hit() -> void:
@@ -177,9 +190,10 @@ func _target_is_alive() -> bool:
 	return health_value != null and float(health_value) > 0.0
 
 static func _additive_material() -> CanvasItemMaterial:
-	var mat := CanvasItemMaterial.new()
-	mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
-	return mat
+	if _additive_material_cache == null:
+		_additive_material_cache = CanvasItemMaterial.new()
+		_additive_material_cache.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	return _additive_material_cache
 
 static func _soft_texture() -> GradientTexture2D:
 	if _soft_tex == null:

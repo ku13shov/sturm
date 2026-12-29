@@ -374,7 +374,9 @@ func _step(dt: float) -> void:
 			_glows.remove_at(i)
 
 func _process(delta: float) -> void:
+	PerfSection.begin("эффекты")
 	if _finished:
+		PerfSection.end()
 		return
 	var dt: float = minf(delta, 0.05)
 	_t += dt
@@ -383,6 +385,7 @@ func _process(delta: float) -> void:
 	_flash = maxf(0.0, _flash - dt * 3.0)
 	_main.queue_redraw()
 	_add.queue_redraw()
+	PerfSection.end()
 
 # ---------------------------------------------------------------- геометрия крана
 

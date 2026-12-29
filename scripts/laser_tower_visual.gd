@@ -63,9 +63,33 @@ var _hatch_pt := Vector2.ZERO
 var _fire_pts: Array[Vector2] = []
 var _spark_pts := PackedVector2Array()
 var _shards: Array[Dictionary] = []
+# 036c: параметры отрисовки эффектов, разобранные один раз на стадию (в _draw_fx не читаем JSON-словари и строки каждый кадр).
+var _fx_dm := 1.0
+var _fx_hm := 1.0
+var _a_ped := 0.9
+var _r_ped := 31.0
+var _c_ped := Color(1, 1, 1)
+var _r_hatch := 10.0
+var _c_hatch := Color(1, 1, 1)
+var _r_bloom := 51.0
+var _a_bloom := 0.55
+var _c_bloom := Color(1, 1, 1)
+var _r_flash := 41.0
+var _a_flash := 0.9
+var _c_flash := Color(1, 1, 1)
+var _a_beam := 0.95
+var _beam_lin: Array[Color] = []
+var _beam_alpha: Array[float] = []
+var _beam_rad: Array[float] = []
+var _r_impact := 37.0
+var _a_impact := 0.9
+var _c_impact := Color(1, 1, 1)
+var _fire_r := 63.0
 
 var _add_mat: CanvasItemMaterial
 var _flash_mat: ShaderMaterial
+var _flash_mat_on: bool = false
+var _flash_param: float = -1.0
 var _art: Node2D
 var _ground: Node2D
 var _ped: Sprite2D
@@ -125,11 +149,21 @@ static func _v2(a: Variant, fallback := Vector2.ZERO) -> Vector2:
 	return fallback
 
 
+static var _col_cache: Dictionary = {}
+
+## 036c: цвет из строки парсится один раз на строку (в _draw_fx _col звался каждый кадр).
 static func _col(s: String, a: float = 1.0) -> Color:
-	var p: PackedStringArray = s.split(",")
-	if p.size() < 3:
-		return Color(1, 1, 1, a)
-	return Color(float(p[0]) / 255.0, float(p[1]) / 255.0, float(p[2]) / 255.0, a)
+	var base: Color
+	if _col_cache.has(s):
+		base = _col_cache[s] as Color
+	else:
+		var p: PackedStringArray = s.split(",")
+		if p.size() < 3:
+			base = Color(1, 1, 1)
+		else:
+			base = Color(float(p[0]) / 255.0, float(p[1]) / 255.0, float(p[2]) / 255.0)
+		_col_cache[s] = base
+	return Color(base.r, base.g, base.b, a)
 
 
 static func _rng(a: Variant, fb_a: float, fb_b: float) -> Vector2:
@@ -414,6 +448,43 @@ func _apply_stage(animate: bool) -> void:
 	var pp: Dictionary = ((_data["pedestal_points"] as Dictionary)[STAGE_KEYS[_stage]]) as Dictionary
 	_st_pt = _v2(pp.get("st"))
 	_hatch_pt = _v2(pp.get("hatch"))
+	# 036c: кэш параметров _draw_fx на стадию.
+	_fx_dm = _stage_mult("damaged_lens_and_beam")
+	_fx_hm = _stage_mult("hatch")
+	var pg: Dictionary = _data.get("pedestal_glow", {}) as Dictionary
+	_a_ped = float(pg.get("alpha", 0.9))
+	var also: Dictionary = pg.get("also", {}) as Dictionary
+	_r_ped = float(also.get("radius", 31.0))
+	_c_ped = _col(String(also.get("color", "43,211,238")))
+	var hd: Dictionary = _data.get("hatch", {}) as Dictionary
+	_r_hatch = float(hd.get("radius", 10.0))
+	_c_hatch = _col(String(hd.get("color", "90,230,255")))
+	var ll: Dictionary = _data.get("lens_light", {}) as Dictionary
+	var bl: Dictionary = ll.get("bloom", {}) as Dictionary
+	_r_bloom = float(bl.get("radius", 51.0))
+	_a_bloom = float(bl.get("alpha", 0.55))
+	_c_bloom = _col(String(bl.get("color", "43,211,238")))
+	var fl: Dictionary = ll.get("flash", {}) as Dictionary
+	_r_flash = float(fl.get("radius", 41.0))
+	_a_flash = float(fl.get("alpha", 0.9))
+	_c_flash = _col(String(fl.get("color", "200,250,255")))
+	var bm: Dictionary = _data.get("beam", {}) as Dictionary
+	_a_beam = float(bm.get("alpha", 0.95))
+	_beam_lin.clear()
+	_beam_alpha.clear()
+	_beam_rad.clear()
+	for l: Variant in (bm.get("layers", []) as Array):
+		var ld: Dictionary = l as Dictionary
+		_beam_lin.append(_col(String(ld.get("color", "255,255,255"))))
+		_beam_alpha.append(float(ld.get("alpha", 1.0)))
+		_beam_rad.append(float(ld.get("width", 2.0)))
+	var im: Dictionary = _data.get("impact", {}) as Dictionary
+	_r_impact = float(im.get("glow_radius", 37.0))
+	_a_impact = float(im.get("alpha", 0.9))
+	_c_impact = _col(String(im.get("color", "120,235,255")))
+	var bg: Dictionary = (_data.get("fire", {}) as Dictionary).get("base_glow", {}) as Dictionary
+	var grv: Variant = bg.get("radius", 63.0)
+	_fire_r = float(grv) if grv is float else 63.0
 
 
 func _stage_mult(block: String, key: String = "mult") -> float:
@@ -619,7 +690,9 @@ func _burst_dust(d: Dictionary) -> void:
 # ---------------- покадровое обновление ----------------
 
 func _process(delta: float) -> void:
+	PerfSection.begin("башни визуал")
 	if not available:
+		PerfSection.end()
 		return
 	_t += delta
 	_flash = maxf(0.0, _flash - delta * 3.0)
@@ -631,18 +704,32 @@ func _process(delta: float) -> void:
 	_ped_prev.visible = _xf > 0.0 and _state == State.ALIVE
 	_tw_prev.visible = _ped_prev.visible
 	if _flash_mat != null and _state == State.ALIVE:
-		_flash_mat.set_shader_parameter("hit_flash", clampf(_flash, 0.0, 1.0) * 0.55)
-		var m: ShaderMaterial = _flash_mat if _flash > 0.0 else null
-		_ped.material = m
-		_tw_idle.material = m
+		var flashing: bool = _flash > 0.0
+		if flashing:
+			var fv: float = clampf(_flash, 0.0, 1.0) * 0.55
+			if not _flash_mat_on or fv != _flash_param:
+				_flash_param = fv
+				_flash_mat.set_shader_parameter("hit_flash", fv)
+		# 036: материал вспышки назначается только при смене состояния (в покое не трогаем material каждый кадр).
+		if flashing != _flash_mat_on:
+			_flash_mat_on = flashing
+			var m: ShaderMaterial = _flash_mat if flashing else null
+			_ped.material = m
+			_tw_idle.material = m
 	if _state == State.ALIVE:
 		_update_shot(delta)
 		_update_damage_sparks(delta)
-		var off := Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * _shake
-		_art.position = offset_game_px - FOOT_REL * _s + off * _s
+		# 036c: в покое не дёргаем art каждый кадр (randf и запись позиции).
+		var rest: Vector2 = offset_game_px - FOOT_REL * _s
+		if _shake > 0.0:
+			var off := Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * _shake
+			_art.position = rest + off * _s
+		elif _art.position != rest:
+			_art.position = rest
 	else:
 		_update_death(delta)
 	_fx.queue_redraw()
+	PerfSection.end()
 
 
 func _update_shot(delta: float) -> void:
@@ -713,42 +800,31 @@ func _draw_fx() -> void:
 	if _state == State.DYING:
 		_draw_death_fx()
 		return
-	var dm: float = _stage_mult("damaged_lens_and_beam")
+	var dm: float = _fx_dm
 	var fk: float = _flicker()
-	var pg: Dictionary = _data.get("pedestal_glow", {})
-	var ga: float = clampf(float(pg.get("alpha", 0.9)) * (_c * 0.7 + _f * 0.5), 0.0, 1.0)
+	var ga: float = clampf(_a_ped * (_c * 0.7 + _f * 0.5), 0.0, 1.0)
 	if ga > 0.003:
-		var also: Dictionary = pg.get("also", {})
-		_blob(_st_pt, float(also.get("radius", 31.0)), _col(String(also.get("color", "43,211,238")), 0.5 * ga))
-	var hm: float = _stage_mult("hatch") * (1.0 if _powered else 0.0)
+		_blob(_st_pt, _r_ped, Color(_c_ped, 0.5 * ga))
+	var hm: float = _fx_hm * (1.0 if _powered else 0.0)
 	if hm > 0.0:
-		var hd: Dictionary = _data.get("hatch", {})
 		var ha := 0.8
 		var hk: float = 0.2 + 0.8 * pow(maxf(0.0, sin(_t * 1.4)), 6.0)
-		_blob(_hatch_pt, float(hd.get("radius", 10.0)), _col(String(hd.get("color", "90,230,255")), minf(1.0, (ha * hk + _f * 0.64) * hm)))
-	var ll: Dictionary = _data.get("lens_light", {})
-	var bl: Dictionary = ll.get("bloom", {})
-	_blob(_lens, float(bl.get("radius", 51.0)), _col(String(bl.get("color", "43,211,238")), float(bl.get("alpha", 0.55)) * (_c * 0.35 + _f * 0.65) * dm * fk))
-	var fl: Dictionary = ll.get("flash", {})
-	_blob(_lens, float(fl.get("radius", 41.0)), _col(String(fl.get("color", "200,250,255")), float(fl.get("alpha", 0.9)) * _b * dm * fk))
+		_blob(_hatch_pt, _r_hatch, Color(_c_hatch, minf(1.0, (ha * hk + _f * 0.64) * hm)))
+	_blob(_lens, _r_bloom, Color(_c_bloom, _a_bloom * (_c * 0.35 + _f * 0.65) * dm * fk))
+	_blob(_lens, _r_flash, Color(_c_flash, _a_flash * _b * dm * fk))
 	if _b > 0.003:
-		var bm: Dictionary = _data.get("beam", {})
 		var flick: float = 0.88 + 0.12 * sin(_t * 90.0)
 		var wk: float = 0.6 + 0.4 * _b
-		for l: Variant in (bm.get("layers", []) as Array):
-			var ld: Dictionary = l
-			var col: Color = _col(String(ld.get("color", "255,255,255")), float(ld.get("alpha", 1.0)) * float(bm.get("alpha", 0.95)) * _b * flick * dm * fk)
-			var w: float = float(ld.get("width", 2.0)) * wk
+		for i: int in _beam_lin.size():
+			var col: Color = Color(_beam_lin[i], _beam_alpha[i] * _a_beam * _b * flick * dm * fk)
+			var w: float = _beam_rad[i] * wk
 			_fx.draw_line(_lens, _tgt, col, w)
 			_fx.draw_circle(_lens, w * 0.5, col)
 			_fx.draw_circle(_tgt, w * 0.5, col)
-		var im: Dictionary = _data.get("impact", {})
-		_blob(_tgt, float(im.get("glow_radius", 37.0)), _col(String(im.get("color", "120,235,255")), float(im.get("alpha", 0.9)) * _b))
+		_blob(_tgt, _r_impact, Color(_c_impact, _a_impact * _b))
 	if _stage == 2:
-		var bg: Dictionary = (_data.get("fire", {}) as Dictionary).get("base_glow", {})
-		var gr: float = float(bg.get("radius", 63.0)) if bg.get("radius") is float else 63.0
 		for i: int in _fire_pts.size():
-			_blob(_fire_pts[i], gr, Color(1.0, 0.51, 0.157, 0.3 * (0.75 + 0.25 * sin(_t * 17.0 + float(i)))))
+			_blob(_fire_pts[i], _fire_r, Color(1.0, 0.51, 0.157, 0.3 * (0.75 + 0.25 * sin(_t * 17.0 + float(i)))))
 
 
 func _draw_ground() -> void:

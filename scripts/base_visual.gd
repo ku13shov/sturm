@@ -91,6 +91,27 @@ var _n_parts: Node2D
 var _a_parts: Node2D
 var _k: float = 0.12
 
+# 036c: кэш последних записанных значений — в покое не трогаем свойства/юниформы каждый кадр.
+var _beam_redrawn: bool = false
+var _parts_a_redrawn: bool = false
+var _e_state: int = -1
+var _c_mod_visible: int = -1
+var _c_mod_pos := Vector2.INF
+var _c_mod_scale := Vector2.INF
+var _c_mod_a: float = -1.0
+var _c_mod_z: int = -1
+var _c_mod_in_pos := Vector2.INF
+var _c_mod_alpha: float = -1.0
+var _c_prev_alpha: float = -1.0
+var _c_base_alpha: float = -1.0
+var _c_base_prev_alpha: float = -1.0
+var _c_grow_alpha: float = -1.0
+var _c_art_pos := Vector2.INF
+var _c_sh_c := Vector2.INF
+var _c_sh_r := Vector2.INF
+var _c_sh_a: float = -1.0
+var _scan_param_on: bool = false
+
 
 static func assets_available() -> bool:
 	return FileAccess.file_exists(CFG_PATH) and ResourceLoader.exists(GAME_DIR + "base_l1.webp") and ResourceLoader.exists(GAME_DIR + "module_docked.webp")
@@ -502,6 +523,7 @@ func _build_nodes() -> void:
 	var scm: ShaderMaterial = ShaderMaterial.new()
 	scm.shader = scan_sh
 	_scan.material = scm
+	scm.set_shader_parameter("bw", 60.0 / MOD_W)
 	_scan.texture = _tex(GAME_DIR + "module_smile_mask.webp")
 	_a_mod = _layer(_mod_in, _draw_mod_a, true)
 	_shard_layer = Node2D.new()
@@ -641,13 +663,19 @@ func _land_state(t: float) -> Dictionary:
 # ---------------------------------------------------------------- кадр
 
 func _process(delta: float) -> void:
+	PerfSection.begin("база")
 	if not available:
+		PerfSection.end()
 		return
 	_clk += delta
 	_atk_t = maxf(_atk_t - delta, 0.0)
 	if _sf > 0.0:
 		_sf = maxf(_sf - delta / FADE_S, 0.0)
-	_E = _state_mult()
+	if _sf > 0.0:
+		_E = _state_mult()
+	elif _e_state != _st:
+		_E = _state_mult()
+		_e_state = _st
 	if _mode == Mode.DYING:
 		_death_t += delta
 		_update_death()
@@ -658,8 +686,20 @@ func _process(delta: float) -> void:
 			collapse_finished.emit()
 	elif _mode == Mode.ALIVE:
 		_update_alive(delta)
-	for n: Node2D in [_n_idle, _a_idle, _a_beam, _a_mod, _n_parts, _a_parts]:
-		n.queue_redraw()
+	_n_idle.queue_redraw()
+	_a_idle.queue_redraw()
+	_a_mod.queue_redraw()
+	_n_parts.queue_redraw()
+	# 036c: луч апгрейда и слой огня/искр перерисовываем, только когда им есть что рисовать (и один раз на очистку).
+	var beam_on: bool = _mode == Mode.ALIVE and _up_active and _lift / maxf(float(_P.get("lift", 300.0)), 1.0) > 0.01
+	if beam_on or _beam_redrawn:
+		_a_beam.queue_redraw()
+	_beam_redrawn = beam_on
+	var parts_a_on: bool = _mode == Mode.DYING or float(_E.get("fire", 0.0)) > 0.01 or float(_E.get("spark", 0.0)) > 0.01
+	if parts_a_on or _parts_a_redrawn:
+		_a_parts.queue_redraw()
+	_parts_a_redrawn = parts_a_on
+	PerfSection.end()
 
 
 func _update_alive(delta: float) -> void:
@@ -673,42 +713,90 @@ func _update_alive(delta: float) -> void:
 	var off_y: float = _cur_off_y()
 	var m_top: float = off_y + float(_ls.oy) - _lift
 	var cx: float = _mod_x() + MOD_W * 0.5
-	_mod_root.visible = not _hold
-	_mod_root.position = Vector2(cx, m_top + MOD_H * 0.4)
-	_mod_root.scale = Vector2(float(_ls.sc), float(_ls.sc))
-	_mod_root.modulate.a = float(_ls.al)
-	_mod_root.z_index = 15 if _up_active else 0
-	_mod_in.position = Vector2(-MOD_W * 0.5, -MOD_H * 0.4)
-	_mod.modulate.a = 1.0 - _sf
-	_mod_prev.modulate.a = 1.0 if _sf > 0.0 else 0.0
-	_base.modulate.a = (1.0 - _sf) * _grow
-	_base_prev.modulate.a = _grow if _sf > 0.0 else 0.0
-	_n_idle.modulate.a = _grow
-	_a_idle.modulate.a = _grow
-	_n_parts.modulate.a = _grow
-	_a_parts.modulate.a = _grow
+	var vis: int = 0 if _hold else 1
+	if vis != _c_mod_visible:
+		_c_mod_visible = vis
+		_mod_root.visible = not _hold
+	var mod_pos := Vector2(cx, m_top + MOD_H * 0.4)
+	if mod_pos != _c_mod_pos:
+		_c_mod_pos = mod_pos
+		_mod_root.position = mod_pos
+	var mod_sc := Vector2(float(_ls.sc), float(_ls.sc))
+	if mod_sc != _c_mod_scale:
+		_c_mod_scale = mod_sc
+		_mod_root.scale = mod_sc
+	var mod_a: float = float(_ls.al)
+	if mod_a != _c_mod_a:
+		_c_mod_a = mod_a
+		_mod_root.modulate.a = mod_a
+	var mod_z: int = 15 if _up_active else 0
+	if mod_z != _c_mod_z:
+		_c_mod_z = mod_z
+		_mod_root.z_index = mod_z
+	var mod_in_pos := Vector2(-MOD_W * 0.5, -MOD_H * 0.4)
+	if mod_in_pos != _c_mod_in_pos:
+		_c_mod_in_pos = mod_in_pos
+		_mod_in.position = mod_in_pos
+	var mod_alpha: float = 1.0 - _sf
+	if mod_alpha != _c_mod_alpha:
+		_c_mod_alpha = mod_alpha
+		_mod.modulate.a = mod_alpha
+	var prev_alpha: float = 1.0 if _sf > 0.0 else 0.0
+	if prev_alpha != _c_prev_alpha:
+		_c_prev_alpha = prev_alpha
+		_mod_prev.modulate.a = prev_alpha
+	var base_alpha: float = (1.0 - _sf) * _grow
+	if base_alpha != _c_base_alpha:
+		_c_base_alpha = base_alpha
+		_base.modulate.a = base_alpha
+	var base_prev_alpha: float = _grow if _sf > 0.0 else 0.0
+	if base_prev_alpha != _c_base_prev_alpha:
+		_c_base_prev_alpha = base_prev_alpha
+		_base_prev.modulate.a = base_prev_alpha
+	if _grow != _c_grow_alpha:
+		_c_grow_alpha = _grow
+		_n_idle.modulate.a = _grow
+		_a_idle.modulate.a = _grow
+		_n_parts.modulate.a = _grow
+		_a_parts.modulate.a = _grow
 	# тень на основании
 	var q: float = maxf(0.0, float(_ls.prox))
 	var sh_a: float = float(_P.shA) * (0.35 + 0.65 * q) * float(_ls.al) * (1.0 - 0.6 * lf)
 	var shk: float = 1.0 + 0.35 * (1.0 - q) + 0.5 * lf
-	var sm: ShaderMaterial = _shadow.material as ShaderMaterial
-	sm.set_shader_parameter("c", Vector2((_mod_x() + MOD_W * 0.5) / SRC, (off_y + CUT - 60.0) / SRC))
-	sm.set_shader_parameter("r", Vector2(float(_P.shRx) * shk / SRC, float(_P.shRy) * shk / SRC))
-	sm.set_shader_parameter("a", sh_a * _grow)
-	_shadow.modulate.a = 1.0
-	# скан по «улыбке»
+	var sh_c := Vector2((_mod_x() + MOD_W * 0.5) / SRC, (off_y + CUT - 60.0) / SRC)
+	var sh_r := Vector2(float(_P.shRx) * shk / SRC, float(_P.shRy) * shk / SRC)
+	var sh_alpha: float = sh_a * _grow
+	if sh_c != _c_sh_c or sh_r != _c_sh_r or sh_alpha != _c_sh_a:
+		_c_sh_c = sh_c
+		_c_sh_r = sh_r
+		_c_sh_a = sh_alpha
+		var sm: ShaderMaterial = _shadow.material as ShaderMaterial
+		sm.set_shader_parameter("c", sh_c)
+		sm.set_shader_parameter("r", sh_r)
+		sm.set_shader_parameter("a", sh_alpha)
+	# скан по «улыбке»: в паузе (al = 0) юниформы не пишем
 	var ph: float = fposmod(_clk, float(_P.scanEvery)) / 0.9
-	var scm: ShaderMaterial = _scan.material as ShaderMaterial
 	var scan_al: float = 0.0
 	if ph < 1.0 and not _hold:
 		scan_al = minf(1.0, float(_P.scanA) * 1.6 * float(_E.scan)) * sin(PI * ph)
-	scm.set_shader_parameter("al", scan_al)
-	scm.set_shader_parameter("bx", (380.0 + 350.0 * ph) / MOD_W)
-	scm.set_shader_parameter("bw", 60.0 / MOD_W)
-	# тряска посадки
+	if scan_al > 0.0:
+		var scm: ShaderMaterial = _scan.material as ShaderMaterial
+		scm.set_shader_parameter("al", scan_al)
+		scm.set_shader_parameter("bx", (380.0 + 350.0 * ph) / MOD_W)
+		_scan_param_on = true
+	elif _scan_param_on:
+		_scan_param_on = false
+		var scm2: ShaderMaterial = _scan.material as ShaderMaterial
+		scm2.set_shader_parameter("al", 0.0)
+	# тряска посадки (затухает за ~2 с; дальше меньше 0.0001 px — не пишем)
 	var sk: float = float(_ls.sk)
 	var age: float = float(_ls.age)
-	_art.position = Vector2(sk * sin(age * 60.0), sk * cos(age * 47.0)) * _k if age >= 0.0 else Vector2.ZERO
+	var art_pos := Vector2.ZERO
+	if age >= 0.0 and age < 2.0:
+		art_pos = Vector2(sk * sin(age * 60.0), sk * cos(age * 47.0)) * _k
+	if art_pos != _c_art_pos:
+		_c_art_pos = art_pos
+		_art.position = art_pos
 
 
 # ---------------------------------------------------------------- рисование: огни
